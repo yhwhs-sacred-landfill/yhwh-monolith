@@ -127,7 +127,7 @@ const currentLevel = (tab = active()) => levelAt(currentEnergy(tab?.config), inS
 const backendLabel = agent => agent === 'codex' ? 'Codex' : agent === 'claude' ? 'Claude Code' : basename(agent);
 const nextLevelAside = createLevelAsides();
 const address = (value, nameIndex = 0) => addressCopy(value, currentLevel(), nameIndex);
-const closedTabs = [], recentTabs = [], shortcutHistory = [];
+const closedTabs = [], shortcutHistory = [];
 const keyModules = new Map();
 const filesNavigationKeys = { 'alt/left': 'back', 'alt/right': 'forward', 'alt/up': 'parent' };
 function promote(path, name) {
@@ -480,7 +480,6 @@ function activate(id) {
     if (document.activeElement === $('#file-title')) $('#file-title').blur();
   }
   activeId = id;
-  promote(recentTabs, id);
   for (const tab of tabs) {
     tab.document.hidden = tab.terminalElement.hidden = tab.id !== id;
     if (tab.eternalSession) tab.eternalSession.container.hidden = tab.id !== id;
@@ -1200,14 +1199,11 @@ async function closeTab(id = activeId) {
     tab.document.remove();
     tab.terminalElement.remove();
     tabs.splice(index, 1);
-    recentTabs.splice(recentTabs.indexOf(id), 1);
-    if (!tabs.length || (boot.binnamon && activeId === id)) {
-      try { await newWelcomeTab(tab.cwd, id); }
-      catch (error) {
-        if (activeId === id && tabs.length) activate(recentTabs[0]);
-        throw error;
-      }
-    } else if (activeId === id) activate(recentTabs[0]);
+    const selected = activeId === id;
+    const right = tabs[index];
+    if (selected && !right) $('#tabs').dispatchEvent(new Event('yhwh:activate-first-native-tab'));
+    if (!tabs.length) await newWelcomeTab(tab.cwd, id);
+    else if (selected) activate((right || tabs.at(-1)).id);
     else update();
     emit('close', { id });
   } finally { tab.closing = false; }
@@ -2666,6 +2662,10 @@ document.addEventListener('click', event => {
 $('#tabs').addEventListener('auxclick', event => {
   const tab = event.target.closest('[data-tab]');
   if (event.button === 1 && tab) { event.preventDefault(); closeTab(tab.dataset.tab).catch(error => notice(error.message)); }
+});
+$('#tabs').addEventListener('yhwh:activate-last-workspace-tab', () => {
+  const tab = tabs.at(-1);
+  if (tab) activate(tab.id);
 });
 $('#tabs').addEventListener('dragstart', event => {
   const tab = event.target.closest('[data-tab]'); if (!tab) return;

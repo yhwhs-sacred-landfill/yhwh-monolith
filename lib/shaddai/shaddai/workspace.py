@@ -272,7 +272,6 @@ class Workspace:
         self.return_focus = None
         self.quoted = False
         self.tabs, self.tab_index = [], 0
-        self.recent_tabs = []
         self.closed = []
         self.shell_number = 0
         self.search = SearchToolbar()
@@ -1372,9 +1371,6 @@ class Workspace:
                 path = world.directory(path) if path.is_relative_to(world.shared) else path
             self.browser.tree.reveal(path)
         self.restore_pane()
-        if self.tab.identifier in self.recent_tabs:
-            self.recent_tabs.remove(self.tab.identifier)
-        self.recent_tabs.insert(0, self.tab.identifier)
 
     def close_document(self):
         tab = self.tab
@@ -1391,14 +1387,11 @@ class Workspace:
             if tab.document.path:
                 self.closed.append((tab.document.path, self.browser.snapshot(clone=True)))
                 del self.closed[:-20]
-            self.tabs.remove(tab)
-            if tab.identifier in self.recent_tabs:
-                self.recent_tabs.remove(tab.identifier)
+            index = self.tabs.index(tab)
+            self.tabs.pop(index)
             if not self.tabs:
                 self.add_tab(Document())
-            previous = self.recent_tabs[0] if self.recent_tabs else None
-            index = next((i for i, item in enumerate(self.tabs) if item.identifier == previous), 0)
-            self.activate_tab(index)
+            self.activate_tab(min(index, len(self.tabs) - 1))
 
         self.flush_edits()
         self.confirm_discard([tab], close)
@@ -1598,7 +1591,7 @@ class Workspace:
     def close_shell(self):
         if self.shell:
             self.shells.pop(self.shell_index).close()
-            self.shell_index = max(0, self.shell_index - 1)
+            self.shell_index = min(self.shell_index, max(0, len(self.shells) - 1))
         if not self.shells and self.terminal_visible:
             self.toggle_terminal()
 

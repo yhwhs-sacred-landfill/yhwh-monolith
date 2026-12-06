@@ -54,6 +54,7 @@ async function main() {
       const firstTab = await page.evaluate(() => window.YHWH.active().id);
       await page.evaluate(() => window.YHWH.run('new-tab'));
       const secondTab = await page.evaluate(() => window.YHWH.active().id);
+      const thirdTab = await page.evaluate(async () => (await window.YHWH.newTab()).id);
       await page.keyboard.press('Control+1');
       await page.waitForFunction(id => window.YHWH.active().id === id, firstTab);
       await page.keyboard.press('Control+b');
@@ -62,6 +63,9 @@ async function main() {
       await page.keyboard.press('Alt+2');
       await page.waitForFunction(id => window.YHWH.active().id === id, secondTab);
       await initial.waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'Manage tabs' }).tap();
+      await page.locator('.mobile-tab-row').nth(1).getByRole('button', { name: /^Close / }).tap();
+      await page.waitForFunction(id => window.YHWH.active().id === id, thirdTab);
       await page.evaluate(() => window.YHWH.run('close-tab'));
       await page.waitForFunction(id => window.YHWH.active().id === id, firstTab);
       await page.keyboard.press('F12');

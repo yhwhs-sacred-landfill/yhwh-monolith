@@ -147,7 +147,7 @@ const path = require('node:path');
     await page.locator(`#tabs [data-tab="${first}"]`).click();
     await page.locator(`#tabs [data-tab="${third}"]`).click();
     await page.keyboard.press('Control+w');
-    await page.waitForFunction(id => window.YHWH.tabs.length === 2 && window.YHWH.active().id === id, first);
+    await page.waitForFunction(id => window.YHWH.tabs.length === 2 && window.YHWH.active().id === id, second);
     await page.keyboard.press('Control+Shift+t'); await page.waitForFunction(() => window.YHWH.tabs.length === 3);
     const current = await page.evaluate(() => window.YHWH.active().id);
     await page.locator(`#tabs [data-tab="${first}"]`).click({ button: 'middle' });

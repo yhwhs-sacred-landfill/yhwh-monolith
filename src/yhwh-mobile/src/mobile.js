@@ -151,7 +151,7 @@ export function installMobile(app, storage) {
     for (const button of toolbar.querySelectorAll('.mobile-editor-tools > button')) button.hidden = reading && button.dataset.command !== 'choose-view-mode';
   };
   new MutationObserver(sync).observe(document.querySelector('#navigation-area'), { attributes: true, attributeFilter: ['hidden'] });
-  for (const event of ['focus', 'tab', 'navigate', 'change', 'save', 'view']) app.on(event, sync);
+  for (const event of ['focus', 'tab', 'close', 'navigate', 'change', 'save', 'view']) app.on(event, sync);
   app.on('open', () => { closeDrawer(); closeSheets(); sync(); });
   let start;
   body.addEventListener('touchstart', event => {
@@ -178,7 +178,8 @@ export function installMobile(app, storage) {
     const dialog = sheet('Tabs'), content = dialog.querySelector('.mobile-sheet-content');
     for (const tab of app.tabs) {
       const row = document.createElement('div'); row.className = 'mobile-tab-row';
-      const button = document.createElement('button'); button.textContent = `${tab.dirty ? '● ' : ''}${tab.customTitle || tab.file?.name || tab.cwd.split('/').at(-1)}`; button.setAttribute('aria-current', String(tab.id === app.active().id));
+      const title = tab.customTitle || tab.file?.name || tab.cwd.split('/').at(-1) || tab.cwd;
+      const button = document.createElement('button'); button.textContent = `${tab.dirty ? '● ' : ''}${title}`; button.setAttribute('aria-current', String(tab.id === app.active().id));
       button.onclick = () => { document.querySelector(`#tabs [data-tab="${tab.id}"]`).click(); dialog.close(); };
       const close = document.createElement('button'); close.textContent = '×'; close.setAttribute('aria-label', `Close ${button.textContent}`);
       close.onclick = () => { dialog.close(); document.querySelector(`#tabs [data-close-tab="${tab.id}"]`).click(); };

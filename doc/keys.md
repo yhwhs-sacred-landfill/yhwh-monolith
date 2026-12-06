@@ -220,9 +220,11 @@ shell. Ctrl+Shift+W remains Quit.
 Ctrl+1–9 and Alt+1–9 select tabs by position from Files, the editor, Terminal,
 Initial, and Eternal. Pressing a number with no tab leaves the selection
 where it is. The Files toolbar and command palette switch between icon and list view.
-Ctrl+Shift+PageUp / PageDown move the active tab. Middle-click closes a tab;
-dragging reorders it. Closing a background tab retains the active tab; closing
-the final tab returns to the welcome screen after the normal unsaved-file check.
+Ctrl+Shift+PageUp / PageDown move the active tab. Middle-click closes a tab.
+Dragging reorders tabs. Closing the selected tab activates its right neighbor,
+or its left neighbor at the end of the bar. Closing a background tab retains
+the selection. Closing the final graphical workspace tab opens Welcome after
+the normal unsaved-file check.
 Reopening starts a new shell, since the closed shell process has exited.
 
 | Action | Default |
@@ -249,9 +251,9 @@ without Alt. Shift changes the jump to 3 seconds, Ctrl to 60 seconds, and
 Ctrl+Alt to 5 minutes. Up and Down adjust volume, Space toggles playback,
 `M` toggles mute, `[` and `]` change speed, `F` toggles fullscreen, and `Q`
 closes the video in the main pane.
-Opening a viewer focuses it. Closing a pane or tab restores the most recently
-used visible surface. Text fields, the terminal, and modal dialogs retain
-their normal input behavior.
+Opening a viewer focuses it. Closing a pane restores the most recently used
+visible surface. Selecting a tab restores focus within that tab. Text fields,
+the terminal, and modal dialogs retain their normal input behavior.
 
 Android and iOS share key capture, search, bundled defaults and tab behavior
 when their hardware keyboard delivers the combination. Shell pipelines and

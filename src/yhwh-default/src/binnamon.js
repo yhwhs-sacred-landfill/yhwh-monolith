@@ -15,8 +15,13 @@ export function mountBinnamon({ sync, showWelcome, newTab }) {
   let requestSerial;
   let dialogOpen = false;
 
+  appTabs.addEventListener('yhwh:activate-first-native-tab', () => {
+    const first = state.windows?.[0];
+    if (first && state.active === null && !state.desktop) actions.push({ action: 'activate', id: first.id });
+  });
   document.addEventListener('click', event => {
-    if ((state.active !== null || state.desktop) && !tabList.contains(event.target))
+    if ((state.active !== null || state.desktop) && !tabList.contains(event.target)
+      && !event.target.closest('#tabs [data-close-tab]'))
       actions.push({ action: 'home' });
   }, true);
 
@@ -81,6 +86,8 @@ export function mountBinnamon({ sync, showWelcome, newTab }) {
         requestSerial = state.request.serial;
         if (state.request.command === 'welcome') showWelcome();
         else if (state.request.command === 'new-tab') newTab();
+        else if (state.request.command === 'last-tab' && state.active === null && !state.desktop)
+          appTabs.dispatchEvent(new Event('yhwh:activate-last-workspace-tab'));
       }
     } catch (error) { console.error('Binnamon:', error.message); }
     setTimeout(update, 100);

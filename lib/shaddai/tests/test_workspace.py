@@ -686,6 +686,18 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
 
         tty.send(b"\x1b[")
         tty.exact_line("state-kept")
+
+        tty.send(b"\x1bT")
+        tty.shows("Shell 3")
+        tty.send(b"printf 'right-%s\\n' neighbor\r")
+        tty.exact_line("right-neighbor")
+        tty.send(b"\x1b[")
+        tty.exact_line("state-empty")
+        tty.send(b"\x1bw")
+        tty.exact_line("right-neighbor")
+        tty.send(b"\x1bw")
+        tty.exact_line("state-kept")
+
         tty.send(b'printf "\\033[?1049h\\033[H\\033[2Jalt-%s\\n" "screen"\r')
         tty.exact_line("alt-screen")
         tty.send(b'printf "\\033[?1049l"\r')
@@ -736,6 +748,26 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.shows("Shell 1")
         tty.send(b"stty size\r")
         tty.exact_line("9 45")
+        tty.quit()
+
+    def test_closing_a_document_tab_selects_its_neighbor(self):
+        root, tty = self.start("linux", args=["readme.txt"], env={"yhwh_terminal": "false"})
+        (root / "third.txt").write_text("Third tab content\n")
+        tty.shows("Plain text document")
+        for filename, text in ((b"alpha", "An Obsidian-style note"), (b"third", "Third tab content")):
+            tty.send(b"\x14\x0f")
+            tty.shows("Quick open")
+            tty.send(filename + b"\r")
+            tty.shows(text)
+
+        tty.send(b"\x1b1")
+        tty.shows("Plain text document")
+        tty.send(b"\x1b2")
+        tty.shows("An Obsidian-style note")
+        tty.send(b"\x17")
+        tty.shows("Third tab content")
+        tty.send(b"\x17")
+        tty.shows("Plain text document")
         tty.quit()
 
     def test_file_operations_keep_an_open_document_attached_to_its_new_path(self):
