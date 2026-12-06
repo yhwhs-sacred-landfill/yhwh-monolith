@@ -77,10 +77,12 @@ const { spawnSync } = require('node:child_process');
     console.log('✓ Obsidian displays the exact tab gap during a native tab move');
     const background = page.locator('[data-type="yhwh-navigator"] .yhwh');
     await evaluate(async () => {
+      app.setting.close();
       const plugin = app.plugins.plugins.yhwh;
       await plugin.selectLevel(100);
       plugin.mailPresence = { letters: [] };
     });
+    await page.bringToFront();
     const emailModal = page.locator('.modal:visible');
     await background.getByRole('button', { name: 'Read YHWH emails' }).click();
     const received = emailModal.locator('[data-mail-id="qohelet"]');
