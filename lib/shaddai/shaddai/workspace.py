@@ -34,8 +34,10 @@ from prompt_toolkit.layout import (
 )
 from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.layout.menus import CompletionsMenu
+from prompt_toolkit.layout.mouse_handlers import MouseHandlers
 from prompt_toolkit.layout.processors import ConditionalProcessor
 from prompt_toolkit.lexers import DynamicLexer, Lexer, PygmentsLexer, SimpleLexer
+from prompt_toolkit.mouse_events import MouseButton, MouseEventType
 from prompt_toolkit.search import start_search
 from prompt_toolkit.selection import SelectionState
 from prompt_toolkit.styles import DynamicStyle, Style
@@ -228,6 +230,15 @@ class Tab:
         return self.editor.text != self.document.saved
 
 
+@dataclass
+class TabDrag:
+    source: str
+    origin: Point
+    moved: bool = False
+    cancelled: bool = False
+    target_gap: int | None = None
+
+
 class Workspace:
     @property
     def zoom(self):
@@ -301,6 +312,7 @@ class Workspace:
         self.return_focus = None
         self.quoted = False
         self.tabs, self.tab_index = [], 0
+        self.tab_drag = None
         self.closed = []
         self.shell_number = 0
         self.search = SearchToolbar()
@@ -440,8 +452,9 @@ class Workspace:
             bar(lambda: [("class:heading", " YHWH songs "), ("", " Back ", clickable(self.close_song_picker))]),
             DynamicContainer(lambda: self.tab.song_picker.window),
         ])
+        self.document_tab_bar = bar(self.document_bar, lambda: self.tab_position(self.document_bar()))
         editor = HSplit([
-            bar(self.document_bar, lambda: self.tab_position(self.document_bar())),
+            self.document_tab_bar,
             DynamicContainer(lambda: song_picker if self.tab.song_picker else video if self.tab.video else editor_contents),
         ])
         terminal = HSplit([
@@ -625,6 +638,7 @@ class Workspace:
             self.quoted = False
 
     def after_render(self, app):
+        self.route_tab_mouse(app)
         if self.graphics:
             self.graphics.present(app, palette=self.config["ui"]["theme"] == "auto")
         if self.recording and self.recording_paint:
@@ -882,13 +896,28 @@ class Workspace:
              clickable(partial(self.browser.navigate, directory))) for name, directory in places
         ]
 
+    def document_tab_labels(self):
+        labels = []
+        for tab in self.tabs:
+            name = label(tab.document.name)
+            labels.append(f" {name[:27]}{'…' if len(name) > 27 else ''}{' •' if tab.dirty else ''} ")
+        return labels
+
     def document_bar(self):
         parts = []
-        for index, tab in enumerate(self.tabs):
+        drag = self.tab_drag
+        gap = drag.target_gap if drag else None
+        for index, (tab, title) in enumerate(zip(self.tabs, self.document_tab_labels())):
             style = "class:active" if tab is self.tab else "class:muted"
-            name = label(tab.document.name)
-            parts.append((style, f" {name[:27]}{'…' if len(name) > 27 else ''}{' •' if tab.dirty else ''} ",
-                          clickable(partial(self.switch_tab, index))))
+            if drag and drag.moved and not drag.cancelled and tab.identifier == drag.source:
+                style += " italic underline"
+            if index == gap:
+                parts.append(("class:heading", "┃"))
+                title = title[1:]
+            if gap == len(self.tabs) and index == gap - 1:
+                parts.extend([(style, title[:-1]), ("class:heading", "┃")])
+            else:
+                parts.append((style, title))
         parts.append(("class:heading", " + ", clickable(self.new_tab)))
         parts.append(("class:muted", " × ", clickable(self.close_document)))
         parts.append(("class:heading", " ↙ " if self.zoom == "editor" else " ↗ ",
@@ -901,6 +930,70 @@ class Workspace:
             if str(parent) != ".":
                 parts.append(("class:muted", f"  {label(parent)}"))
         return parts
+
+    def route_tab_mouse(self, app):
+        screen = app.renderer.last_rendered_screen
+        area = screen and screen.visible_windows_to_write_positions.get(self.document_tab_bar)
+        if not area or self.answer_action is not None or self.help_return is not None or not self.config["ui"]["mouse"]:
+            self.tab_drag = None
+            return
+
+        handlers = app.renderer.mouse_handlers
+        fallback = handlers.mouse_handlers[area.ypos][area.xpos]
+        right = area.xpos + area.width
+
+        def capture():
+            drag_handlers = MouseHandlers()
+            drag_handlers.set_mouse_handler_for_range(0, self.columns, 0, screen.height, route)
+            app.renderer.mouse_handlers = drag_handlers
+
+        def route(event):
+            point, action, button = event.position, event.event_type, event.button
+            in_bar = point.y == area.ypos and area.xpos <= point.x < right
+            down = action == MouseEventType.MOUSE_DOWN and button == MouseButton.LEFT
+            up = action == MouseEventType.MOUSE_UP and button in {MouseButton.LEFT, MouseButton.NONE}
+            index, gap = self.document_tab_hit(point.x - area.xpos + self.document_tab_bar.horizontal_scroll) if in_bar else (None, None)
+            drag = self.tab_drag
+            if down:
+                self.tab_drag = None
+                app.renderer.mouse_handlers = handlers
+                if index is not None:
+                    self.tab_drag = TabDrag(self.tabs[index].identifier, point)
+                    capture()
+                    return None
+            elif drag and up:
+                self.tab_drag = None
+                app.renderer.mouse_handlers = handlers
+                source = next((i for i, tab in enumerate(self.tabs) if tab.identifier == drag.source), None)
+                if source is not None and not drag.cancelled:
+                    if not drag.moved and point == drag.origin:
+                        self.switch_tab(source)
+                    elif gap is not None:
+                        self.reorder_tab(source, gap - (source < gap))
+                return None
+            elif drag:
+                if action == MouseEventType.MOUSE_MOVE and not drag.cancelled:
+                    drag.moved |= point != drag.origin
+                    source = next((i for i, tab in enumerate(self.tabs) if tab.identifier == drag.source), None)
+                    drag.target_gap = gap if drag.moved and source is not None and gap not in (source, source + 1) else None
+                return None
+            elif up and index is not None:
+                self.switch_tab(index)
+                return None
+            return fallback(event) if in_bar else NotImplemented
+
+        handlers.set_mouse_handler_for_range(area.xpos, right, area.ypos, area.ypos + 1, route)
+        if self.tab_drag:
+            capture()
+
+    def document_tab_hit(self, column):
+        start = 0
+        for index, title in enumerate(self.document_tab_labels()):
+            width = get_cwidth(title)
+            if column < start + width:
+                return index, index + (2 * (column - start) >= width)
+            start += width
+        return None, len(self.tabs)
 
     def terminal_modes(self):
         mode = self.tab.terminal_mode
@@ -977,7 +1070,7 @@ class Workspace:
         offset = 0
         for style, text, *_ in fragments:
             offset += len(text)
-            if style == "class:active":
+            if "class:active" in style.split():
                 return Point(offset - 1, 0)
         return Point(0, 0)
 
@@ -1421,9 +1514,16 @@ class Workspace:
 
     def move_tab(self, step):
         position = min(len(self.tabs) - 1, max(0, self.tab_index + step))
-        self.tabs.insert(position, self.tabs.pop(self.tab_index))
-        self.tab_index = position
-        self.publish_tab_session()
+        self.reorder_tab(self.tab_index, position)
+
+    def reorder_tab(self, source, position):
+        if source == position:
+            return
+        selected = self.tab
+        self.tabs.insert(position, self.tabs.pop(source))
+        self.tab_index = next(i for i, tab in enumerate(self.tabs) if tab is selected)
+        if self.window_session:
+            self.publish_tab_session()
 
     def activate_tab(self, index):
         self.reading = False
@@ -3783,6 +3883,11 @@ class Workspace:
         nano = editing & Condition(lambda: self.config.preferred_editor == "nano")
         vim = editing & Condition(lambda: self.config.preferred_editor == "vim")
         vim_normal = vim & vi_navigation_mode
+
+        @keys.add("escape", filter=Condition(lambda: self.tab_drag is not None and not self.tab_drag.cancelled), eager=True)
+        def cancel_tab_drag(event):
+            self.tab_drag.cancelled = True
+            self.tab_drag.target_gap = None
 
         @keys.add("escape", filter=answering & ~capturing, eager=~inbox_prompt)
         def cancel(event):

@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
+const { output } = require('../../lib/paths.cjs');
 
 async function waitForJSON(filename, predicate = Boolean) {
   for (let i = 0; i < 100; i++) {
@@ -20,6 +21,7 @@ async function waitForJSON(filename, predicate = Boolean) {
 
 async function main() {
   if (process.platform !== 'linux') return;
+  const qde = process.env.YHWH_TEST_QDE;
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'yhwh-desktop-tabs-'));
   const bridge = path.join(temp, 'bridge');
   const windowsFile = path.join(bridge, 'windows.json');
@@ -46,32 +48,102 @@ async function main() {
     };
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.YHWH_NATIVE_TERMINAL_DIR;
+    const entry = path.resolve(__dirname, '..');
+    if (qde) {
+      delete env.YHWH_BINNAMON_BRIDGE_DIR;
+      Object.assign(env, { QDE_SESSION: bridge, QDE_YHWH_APP: entry });
+    }
     app = await electron.launch({ executablePath: require('../../lib/electron.cjs')(),
-      args: [path.resolve(__dirname, '..'), '--disable-gpu', '--cwd', temp], env });
+      args: [qde || entry, '--disable-gpu', '--cwd', temp], env });
     const page = await app.firstWindow();
     await page.waitForFunction(() => window.YHWH?.active());
     await page.evaluate(async () => {
       for (let i = 0; i < 4; i++) await window.YHWH.newTab();
       await window.YHWH.run('expand-files');
     });
-    const mpv = page.locator('.binnamon-tabs [role="tab"]', { hasText: 'mpv' });
+    const tab = id => page.locator(`#tabs [data-tab-id="${id}"]`);
+    const mpv = tab('mpv');
+    const order = () => page.locator('#tabs [data-tab-id]').evaluateAll(tabs => tabs.map(tab => tab.dataset.tabId));
+    const workspace = await page.evaluate(() => window.YHWH.tabs.map(tab => tab.id));
     await mpv.waitFor();
     assert.equal(await page.locator('#focus-area').isHidden(), true);
     await waitForJSON(layoutFile, layout => layout.width > 0 && layout.tabKeySerial === 0);
     await page.keyboard.press('Control+6');
-    assert.deepEqual(await nextAction(), { action: 'activate', id: 'mpv' });
+    assert.deepEqual(await nextAction(), qde ? { action: 'activate', id: 'mpv', serial: 1 } : { action: 'activate', id: 'mpv' });
 
     await publish({ active: 'mpv', tabKeys: [{ serial: 1, combo: 'alt/7' }, { serial: 2, combo: 'ctrl/9' }] });
     await waitForJSON(layoutFile, layout => layout.tabKeySerial === 2);
-    assert.deepEqual(await nextAction(), { action: 'activate', id: 'vlc' });
+    assert.deepEqual(await nextAction(), qde ? { action: 'activate', id: 'vlc', serial: 2 } : { action: 'activate', id: 'vlc' });
     await publish({ active: 'vlc', tabKeys: [{ serial: 2, combo: 'ctrl/9' }, { serial: 3, combo: 'alt/2' }] });
     await page.waitForFunction(() => window.YHWH.active() === window.YHWH.tabs[1]);
     assert.equal((await nextAction()).action, 'home');
 
-    await publish({ desktop: true, tabKeys: [{ serial: 4, combo: 'ctrl/6' }, { serial: 5, combo: 'alt/7' }] });
-    await waitForJSON(layoutFile, layout => layout.tabKeySerial === 5);
-    assert.deepEqual(await nextAction(), { action: 'activate', id: 'mpv' });
-    console.log('✓ numbered shortcuts select native and internal tabs in Binnamon strip order');
+    if (!qde) {
+      await publish({ desktop: true, tabKeys: [{ serial: 4, combo: 'ctrl/6' }, { serial: 5, combo: 'alt/7' }] });
+      await waitForJSON(layoutFile, layout => layout.tabKeySerial === 5);
+      assert.deepEqual(await nextAction(), { action: 'activate', id: 'mpv' });
+      await tab('desktop').waitFor();
+    }
+
+    async function dragTo(from, to, fraction) {
+      const source = await tab(from).boundingBox(), target = await tab(to).boundingBox();
+      await page.mouse.move(source.x + source.width * .4, source.y + source.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(target.x + target.width * fraction, target.y + target.height / 2, { steps: 5 });
+    }
+    async function expectDrop(id, side) {
+      await tab(id).and(page.locator(`[data-tab-drop="${side}"]`)).waitFor();
+      assert.equal(await page.locator('.tab-drag-preview').count(), 1);
+    }
+    if (!qde) {
+      await dragTo('desktop', workspace[0], .2);
+      await expectDrop(workspace[0], 'before');
+      await page.mouse.up();
+      assert.equal((await order())[0], 'desktop');
+      await publish({ active: 'vlc' });
+      await tab('desktop').waitFor({ state: 'hidden' });
+      await publish({ desktop: true });
+      await tab('desktop').waitFor();
+      assert.equal((await order())[0], 'desktop');
+    }
+    await publish({ active: 'vlc' });
+    await tab('vlc').and(page.locator('[aria-selected="true"]')).waitFor();
+    await dragTo('mpv', workspace[0], .2);
+    await expectDrop(workspace[0], 'before');
+    assert.deepEqual(await order(), [...workspace, 'mpv', 'vlc']);
+    assert.equal(await mpv.evaluate(tab => tab.classList.contains('tab-drag-source')), true);
+    if (!qde) await page.screenshot({ path: output('default/screenshots/tab-drop.png') });
+    await page.mouse.up();
+    assert.deepEqual(await order(), ['mpv', ...workspace, 'vlc']);
+    assert.equal(await tab('vlc').getAttribute('aria-selected'), 'true');
+    await waitForJSON(layoutFile, layout => layout.tabOrder?.[0]?.id === 'mpv');
+
+    await dragTo('mpv', 'vlc', .72);
+    await expectDrop('vlc', 'after');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.equal(await page.locator('.tab-drag-preview, [data-tab-drop]').count(), 0);
+    assert.equal((await order())[0], 'mpv');
+
+    await dragTo('mpv', 'vlc', .72);
+    await expectDrop('vlc', 'after');
+    await page.mouse.up();
+    assert.deepEqual(await order(), [...workspace, 'vlc', 'mpv']);
+    await page.keyboard.press('Alt+6');
+    assert.equal((await nextAction()).id, 'vlc');
+
+    const list = page.locator('#tabs');
+    await list.evaluate(element => { element.style.maxWidth = '380px'; });
+    const bounds = await list.boundingBox(), first = await tab(workspace[0]).boundingBox();
+    await page.mouse.move(first.x + 20, first.y + first.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width - 3, bounds.y + bounds.height / 2, { steps: 5 });
+    await page.waitForFunction(() => document.querySelector('#tabs').scrollLeft > 200);
+    await page.mouse.move(bounds.x + 20, bounds.y + bounds.height + 20);
+    await page.mouse.up();
+    assert.deepEqual(await order(), [...workspace, 'vlc', 'mpv']);
+    assert.equal(await page.locator('.tab-drag-preview, [data-tab-drop], .tab-drag-source').count(), 0);
+    console.log(`✓ ${qde ? 'QDE' : 'Binnamon'} mixed tab order, precise drop markers, cancellation, edge scrolling and numbered shortcuts`);
   } finally {
     if (app) await app.close();
     await fs.rm(temp, { recursive: true, force: true });
