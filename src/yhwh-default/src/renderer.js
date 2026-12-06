@@ -871,6 +871,40 @@ function toggleFiles() {
   requestAnimationFrame(fitTerminal);
 }
 
+async function toggleMaximizedTerminal() {
+  if (boot.capabilities?.terminal === false) return;
+  const tab = active(), layout = paneLayout(tab);
+  if (layout.showTerminal && layout.terminalExpanded) {
+    const wasFocused = $('#terminal-panel').contains(document.activeElement);
+    layout.showTerminal = false;
+    update();
+    if (externalTab !== null && !visible($('#files'))) focusCurrent(tab);
+    else if (wasFocused) restoreFocus(tab);
+    return;
+  }
+  movePanel('terminal', 'bottom');
+  layout.documentExpanded = false;
+  layout.terminalExpanded = true;
+  await revealTerminal(tab, layout);
+}
+
+async function toggleFocusArea() {
+  const tab = active(), layout = paneLayout(tab);
+  const { showFiles, showTerminal, filesExpanded, terminalExpanded } = layout;
+  layout.documentExpanded = false;
+  if (showFiles || showTerminal) {
+    layout.focusAreaRestore = { showFiles, showTerminal, filesExpanded, terminalExpanded };
+    layout.showFiles = layout.showTerminal = false;
+    update(); focusCurrent(tab);
+    return;
+  }
+  const previous = layout.focusAreaRestore || { showFiles: true, showTerminal: true, filesExpanded, terminalExpanded };
+  layout.focusAreaRestore = null;
+  Object.assign(layout, { showFiles: previous.showFiles, filesExpanded: previous.filesExpanded, terminalExpanded: previous.terminalExpanded });
+  if (previous.showTerminal && boot.capabilities?.terminal !== false) await revealTerminal(tab, layout);
+  else { update(); restoreFocus(tab); }
+}
+
 function update() {
   const tab = active(); if (!tab) return;
   const layout = paneLayout(tab);
@@ -2347,12 +2381,14 @@ const definitions = [
     else { layout.showTerminal = false; update(); if (restore) restoreFocus(tab); }
   }],
   ['close-terminal', 'Close terminal', '', () => closePaneSession()],
-  ['expand-terminal', ui("expand-terminal"), ui("ctrl-shift-b"), async () => {
+  ['expand-terminal', ui("expand-terminal"), '', async () => {
     const tab = active(), layout = paneLayout(tab);
     movePanel('terminal', 'bottom');
     layout.terminalExpanded = !layout.terminalExpanded; layout.documentExpanded = false;
     await revealTerminal(tab, layout);
   }],
+  ['toggle-maximized-terminal', 'Toggle maximized terminal', 'Ctrl+Shift+B', toggleMaximizedTerminal],
+  ['toggle-focus-area', 'Expand or restore focus area', 'Ctrl+Shift+F', toggleFocusArea],
   ['terminal-bottom', 'Dock terminal below document', '', async () => { movePanel('terminal', 'bottom'); paneLayout(active()).expanded = ''; await revealTerminal(); }],
   ['toggle-navigation', ui("toggle-files-and-terminal-together"), ui("ctrl-shift-d"), async () => {
     const tab = active(), layout = paneLayout(tab);
@@ -2923,12 +2959,13 @@ $('#tabs').addEventListener('yhwh:desktop-tab-state', event => {
   if (externalTab === null && document.hasFocus()) restoreFocus(active());
 });
 $('#tabs').addEventListener('yhwh:desktop-tab-key', event => {
-  const chord = /^(ctrl|alt)\/([1-9])$/.exec(event.detail);
+  const chord = /^(?:(ctrl|alt)\/([1-9])|ctrl\/shift\/([bef]))$/.exec(event.detail);
   if (!chord) return;
-  const [, modifier, key] = chord;
+  const [, modifier, digit, letter] = chord;
   const target = document.hasFocus() ? document.activeElement : event.currentTarget;
   target.dispatchEvent(new KeyboardEvent('keydown', {
-    key, code: `Digit${key}`, ctrlKey: modifier === 'ctrl', altKey: modifier === 'alt', bubbles: true, cancelable: true,
+    key: digit || letter.toUpperCase(), code: digit ? `Digit${digit}` : `Key${letter.toUpperCase()}`,
+    ctrlKey: modifier !== 'alt', altKey: modifier === 'alt', shiftKey: Boolean(letter), bubbles: true, cancelable: true,
   }));
 });
 $('#tabs').addEventListener('dragstart', event => {
@@ -3215,7 +3252,8 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (!binding) return;
-  const workspaceControl = isWorkspaceNavigation(binding.command) || binding.kind === 'panel' || ['cycle-terminal', 'toggle-screen-recording'].includes(binding.command);
+  const workspaceControl = isWorkspaceNavigation(binding.command) || binding.kind === 'panel' ||
+    ['cycle-terminal', 'toggle-files', 'toggle-maximized-terminal', 'toggle-focus-area', 'toggle-screen-recording'].includes(binding.command);
   const native = ownsNativeKey(event);
   if (!custom) {
     if (nativeEternal && !workspaceControl &&

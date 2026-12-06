@@ -1,2 +1,2 @@
-// command: expand-terminal
-export default api => api.run('expand-terminal');
+// command: toggle-maximized-terminal
+export default api => api.run('toggle-maximized-terminal');

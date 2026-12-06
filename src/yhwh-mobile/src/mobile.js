@@ -219,7 +219,7 @@ export function installMobile(app, storage) {
     dialog.querySelector('.mobile-sheet-content').innerHTML = `<p>${location} Use Import files to copy files into the current folder, or Export or share file to send a saved file elsewhere.</p><p>Save edits before leaving. YHWH keeps a recovery draft if the operating system stops the app. Trash moves files to the hidden <code>.Trash</code> folder at the top of their storage location. Enable hidden files to recover them.</p><p>Keep exported backups of app files. Uninstalling removes app-owned files and settings. Use the Initial for programmable in-app commands, aliases and Words.</p>`;
   });
   command('open-guide', 'Open the mobile guide', () => app.run('mobile-guide'));
-  for (const id of ['cycle-terminal', 'toggle-terminal', 'expand-terminal', 'focus-terminal', 'toggle-navigation']) {
+  for (const id of ['cycle-terminal', 'toggle-terminal', 'expand-terminal', 'toggle-maximized-terminal', 'focus-terminal', 'toggle-navigation']) {
     command(id, 'Open the Initial', () => app.run('initial'));
   }
   for (const id of ['edit-fan-mail', 'edit-sinai', 'edit-horeb', 'edit-help-copy']) {

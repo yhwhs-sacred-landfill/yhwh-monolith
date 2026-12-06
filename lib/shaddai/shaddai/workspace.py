@@ -218,6 +218,7 @@ class Tab:
     markdown_mode: str = "live"
     pane_path: list[str] = field(default_factory=list)
     splits: tuple | None = None
+    focus_area_restore: tuple[bool, bool, set[str]] | None = None
     video: EmbeddedVideo | None = None
     song_picker: SongPicker | None = None
 
@@ -227,6 +228,19 @@ class Tab:
 
 
 class Workspace:
+    @property
+    def zoom(self):
+        if "editor" in self.expanded_panes:
+            return "editor"
+        if self.tree_visible and "files" in self.expanded_panes:
+            return "files"
+        if self.terminal_visible and "terminal" in self.expanded_panes:
+            return "terminal"
+
+    @zoom.setter
+    def zoom(self, pane):
+        self.expanded_panes = {pane} if pane else set()
+
     def __init__(self, root: Path, config: Config, file: Path | None = None):
         self.config = config
         self.library = config.library
@@ -1036,9 +1050,9 @@ class Workspace:
             return [("ansibrightred bg:ansiblack", " ● "), ("", status.lstrip())]
         return status
 
-    def focus(self, pane):
+    def focus(self, pane, *, keep_expanded=False):
         self.close_help()
-        if self.zoom and self.zoom != pane:
+        if not keep_expanded and self.zoom and self.zoom != pane:
             self.zoom = None
         if pane == "files":
             self.tree_visible = True
@@ -1056,24 +1070,34 @@ class Workspace:
         self.sync_editor_keys(get_app())
 
     def toggle_files(self):
-        if self.visible("files"):
-            self.tree_visible = False
-            if self.pane == "files":
-                self.focus("editor")
-            if self.zoom == "files":
-                self.zoom = None
-        else:
-            self.focus("files")
+        self.tree_visible = not self.tree_visible
+        self.expanded_panes.discard("editor")
+        if self.tree_visible and (self.zoom != "terminal" or self.visible("files")):
+            self.focus("files", keep_expanded=True)
+        elif self.pane == "files":
+            self.restore_pane(keep_expanded=True)
 
     def toggle_terminal(self):
         shown = self.visible("terminal")
-        self.zoom = None
+        self.expanded_panes.difference_update(("terminal", "editor"))
         if shown:
             self.terminal_visible = False
             if self.pane == "terminal":
                 self.restore_pane()
         else:
             self.focus("terminal")
+
+    def toggle_maximized_terminal(self):
+        self.expanded_panes.discard("editor")
+        if self.terminal_visible and "terminal" in self.expanded_panes:
+            self.terminal_visible = False
+            if self.pane == "terminal":
+                self.restore_pane(keep_expanded=True)
+        else:
+            self.expanded_panes.add("terminal")
+            self.terminal_visible = True
+            if self.visible("terminal"):
+                self.focus("terminal", keep_expanded=True)
 
     def cycle_terminal(self):
         if self.zoom == "terminal" or not self.visible("terminal"):
@@ -1085,12 +1109,24 @@ class Workspace:
         self.tab.terminal_mode = "terminal"
         self.focus("terminal")
 
-    def restore_pane(self):
+    def restore_pane(self, *, keep_expanded=False):
         for pane in (*self.tab.pane_path, "editor", "files", "terminal"):
             if self.visible(pane):
-                self.focus(pane)
+                self.focus(pane, keep_expanded=keep_expanded)
                 return
-        self.focus("editor")
+        self.focus("editor", keep_expanded=keep_expanded)
+
+    def toggle_focus_area(self):
+        self.expanded_panes.discard("editor")
+        if self.tree_visible or self.terminal_visible:
+            self.tab.focus_area_restore = self.tree_visible, self.terminal_visible, self.expanded_panes.copy()
+            self.tree_visible = self.terminal_visible = False
+            self.focus("editor", keep_expanded=True)
+        else:
+            self.tree_visible, self.terminal_visible, self.expanded_panes = (
+                self.tab.focus_area_restore or (True, True, self.expanded_panes))
+            self.tab.focus_area_restore = None
+            self.restore_pane(keep_expanded=True)
 
     def toggle_navigation(self):
         shown = self.tree_visible or self.terminal_visible
@@ -1372,7 +1408,7 @@ class Workspace:
         self.flush_edits()
         self.tab.view = self.browser.snapshot()
         self.tab.tree_visible, self.tab.terminal_visible = self.tree_visible, self.terminal_visible
-        self.tab.splits = self.tree_width, self.terminal_height, self.zoom, self.upper_pane
+        self.tab.splits = self.tree_width, self.terminal_height, self.expanded_panes, self.upper_pane
         self.activate_tab(index)
 
     def focus_tab(self, number):
@@ -1394,13 +1430,13 @@ class Workspace:
         self.browser.refresh()
         self.attempt(self.refresh_config, self.browser.cwd)
         self.tree_visible, self.terminal_visible = self.tab.tree_visible, self.tab.terminal_visible
-        self.tree_width, self.terminal_height, self.zoom, self.upper_pane = self.tab.splits or (
-            self.config["ui"]["tree_width"], self.config["ui"]["terminal_height"], None, "editor")
+        self.tree_width, self.terminal_height, self.expanded_panes, self.upper_pane = self.tab.splits or (
+            self.config["ui"]["tree_width"], self.config["ui"]["terminal_height"], set(), "editor")
         if path := self.tab.document.path:
             if world := self.browser.tree.world:
                 path = world.directory(path) if path.is_relative_to(world.shared) else path
             self.browser.tree.reveal(path)
-        self.restore_pane()
+        self.restore_pane(keep_expanded=True)
 
     def close_document(self):
         tab = self.tab
@@ -1819,6 +1855,9 @@ class Workspace:
         shortcut("tab-2", "Tab 2")
         shortcut("focus_next", "Next pane (Tab from Files)")
         shortcut("focus_previous", "Previous pane")
+        shortcut("toggle-files", "Show or hide Files")
+        shortcut("toggle-maximized-terminal", "Show or hide the maximized terminal")
+        shortcut("toggle-focus-area", "Expand or restore focus area")
         shortcut("shell_palette", "Search workspace commands from any pane")
         shortcut("slash-commands", "Show /name and /place")
         shortcut("hotkeys", "Find and edit hotkeys")
@@ -3417,6 +3456,7 @@ class Workspace:
             "focus-editor": partial(self.focus, "editor"), "focus-files": partial(self.focus, "files"),
             "focus-terminal": partial(self.focus, "terminal"), "toggle-terminal": self.toggle_terminal,
             "cycle-terminal": self.cycle_terminal,
+            "toggle-maximized-terminal": self.toggle_maximized_terminal, "toggle-focus-area": self.toggle_focus_area,
             "expand-files": partial(self.maximize, "files"), "expand-terminal": partial(self.maximize, "terminal"),
             "toggle-navigation": self.toggle_navigation,
             "toggle-files": self.toggle_files, "toggle-hidden": self.browser.toggle_hidden,
@@ -3612,6 +3652,8 @@ class Workspace:
             ("redo", "Redo", lambda: self.tab.editor.buffer.redo(), False),
             ("toggle_tree", "Toggle files", self.toggle_files, True),
             ("toggle_terminal", "Toggle terminal", self.toggle_terminal, True),
+            ("toggle_maximized_terminal", "Toggle maximized terminal", self.toggle_maximized_terminal, True),
+            ("toggle_focus_area", "Expand or restore focus area", self.toggle_focus_area, True),
             ("maximize", "Maximize or restore focused pane", self.maximize, True),
             ("cycle_maximize", "Cycle maximized panes", self.cycle_maximize, True),
             ("maximize_files", "Maximize or restore files", lambda: self.maximize("files"), False),
@@ -3932,7 +3974,8 @@ class Workspace:
                 default_key(combination, video & ~answering & ~helping, lambda event, action=action: self.video_action(action),
                             action.removeprefix("video-").replace("-", " ").capitalize(), action)
         navigation = TAB_ACTIONS | {"focus-" + item for item in (*DIRECTIONS, *PANES, "next", "previous")} | {"maximize"}
-        eternal_commands = navigation | {"help", "shortcut-guide", "slash-commands", "hotkeys", "toggle-screen-recording"}
+        eternal_commands = navigation | {"help", "shortcut-guide", "slash-commands", "hotkeys", "toggle-screen-recording",
+                                        "toggle-files", "toggle-maximized-terminal", "toggle-focus-area"}
         pty_commands = eternal_commands | {"quit", "palette"}
         emacs_keys = {"ctrl/b", "ctrl/d", "ctrl/e", "ctrl/f", "ctrl/h", "ctrl/n", "ctrl/o", "ctrl/p",
                       "ctrl/r", "ctrl/w", "ctrl/x", "ctrl/y"}

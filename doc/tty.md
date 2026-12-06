@@ -32,9 +32,12 @@ Files, `q` and `:quit` also work.
   Ctrl+E switches Source and Live Preview and Alt+R opens or leaves Reading.
   Markdown formatting and line movement use the desktop's CodeMirror
   commands when the shared JavaScript dependencies are installed.
-- **Layout.** F3 toggles Files, F4 toggles Terminal, and Alt+Enter maximizes or restores
-  the focused pane. A hidden shell keeps running. Alt+Shift+T opens another
-  shell, and Alt+`[` and Alt+`]` switch shell tabs while Terminal has focus.
+- **Layout.** Ctrl+Shift+E toggles Files and Ctrl+Shift+B shows or hides the
+  maximized terminal. Each pane keeps its own state. Ctrl+Shift+F hides both
+  panes and restores their previous layout on the next press. F3 toggles Files,
+  F4 toggles the terminal at its split height, and Alt+Enter maximizes or restores
+  the focused pane. A hidden shell keeps running. Alt+Shift+T opens another shell,
+  and Alt+`[` and Alt+`]` switch shell tabs while Terminal has focus.
 - **Programs.** Press Alt+X to run a command in whichever pane has focus.
   In Files, `:run COMMAND` does the same. The program can be interactive or
   use pipes and redirects. Switch panes with Alt+H/J/K/L while it runs. Alt+W
@@ -48,7 +51,9 @@ a Places column when the terminal is wide enough. Use Alt+Shift+H/J/K/L to
 move an open divider. **Settings → Pane sizing** specifies the step in pixels,
 which Shaddai rounds to cells. The outer terminal supplies the actual key
 sequences. Ctrl+number requires distinct modified key sequences, such as
-CSI-u or modifyOtherKeys.
+CSI-u or modifyOtherKeys. The project's NixOS console keymap sends CSI-u for
+Ctrl+Shift+B, E, and F. With other Linux console keymaps, F3 and F4 toggle the
+individual panes and Alt+P opens the command palette for the focus area toggle.
 A mouse click opens a file or unfolds and selects a directory. A second click
 on the same directory or Enter enters it. Ctrl-click toggles a selection,
 Shift-click selects a range, and right-click opens the row menu. The editor

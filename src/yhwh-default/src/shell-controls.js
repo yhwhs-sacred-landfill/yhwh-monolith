@@ -6,7 +6,9 @@ const shortcutActions = [
   ['back', 'Go back in Files'], ['forward', 'Go forward in Files'], ['parent', 'Go up in Files'],
   ['tabs', 'Switch to a numbered tab'], ['next-tab', 'Next tab'], ['previous-tab', 'Previous tab'],
   ['palette', 'Find a command'], ['slash-commands', 'Open slash commands'],
-  ['cycle-terminal', 'Cycle terminal size'], ['new-tab', 'New tab'], ['save', 'Save the file'],
+  ['cycle-terminal', 'Cycle terminal size'], ['toggle-files', 'Show or hide Files'],
+  ['toggle-maximized-terminal', 'Show or hide the maximized terminal'], ['toggle-focus-area', 'Expand or restore focus area'],
+  ['new-tab', 'New tab'], ['save', 'Save the file'],
   ['hotkeys', 'Open Hotkeys settings'],
 ];
 const directions = ['left', 'down', 'up', 'right'];
@@ -24,7 +26,8 @@ export function showShortcutGuide({ modal, escape, shortcuts, mobile, eternal, v
       ? (tabKeys.length ? tabKeys.map(combo => keyLabel(combo) + '–9') : (tabs[0].map(keyLabel)))
       : (groups[id] || [id]).flatMap(command => (shortcuts.get(command) || []).map(keyLabel));
     if (!combinations.length) return '';
-    return `<div><dt>${id === 'cycle-terminal' && mobile ? 'Open the Initial' : label}</dt><dd>${combinations.map(key => `<kbd>${escape(key)}</kbd>`).join(' ')}</dd></div>`;
+    const title = mobile && ['cycle-terminal', 'toggle-maximized-terminal'].includes(id) ? 'Open the Initial' : label;
+    return `<div><dt>${title}</dt><dd>${combinations.map(key => `<kbd>${escape(key)}</kbd>`).join(' ')}</dd></div>`;
   }).join('');
   return modal(help ? 'Help and shortcuts' : 'Keyboard shortcuts', `
     ${help ? '<div class="key-toolbar"><button data-command="nsh-guide">NSH guide</button><button data-command="dictionary-help">Dictionary scopes</button><button data-command="shell-directory-help">Shell directories (~ . @ /)</button></div>' : ''}

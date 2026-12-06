@@ -19,7 +19,8 @@ The app opens in a normal window. Each **app tab** owns a current directory, zer
 | Show/hide files | Ctrl+Shift+E |
 | Expand/restore files in the focus area | Ctrl+D |
 | Show/hide terminal | Ctrl+B, Ctrl+backtick, Ctrl+Shift+backtick, Ctrl+Alt+Shift+T |
-| Expand/restore terminal | Ctrl+Shift+B |
+| Show/hide maximized terminal | Ctrl+Shift+B |
+| Expand focus area / restore previous pane layout | Ctrl+Shift+F |
 | Show/hide files and terminal together | Ctrl+Shift+D |
 | Move within a pane / move focus / move a divider | Ctrl+H/J/K/L / Alt+H/J/K/L / Alt+Shift+H/J/K/L |
 | Focus editor / files / terminal | Ctrl+Alt+1 / Ctrl+Alt+2 / Ctrl+Alt+3 |

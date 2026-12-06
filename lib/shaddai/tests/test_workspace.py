@@ -718,6 +718,45 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.exact_line("received-interrupt")
         tty.quit()
 
+    def test_pane_shortcuts_restore_the_previous_layout_on_a_linux_terminal(self):
+        _, tty = self.start("linux")
+        tty.shows("Shell 1")
+        tty.send(b"\x0f")
+        tty.shows("Quick open")
+        tty.send(b"readme\r")
+        tty.shows("Plain text document")
+
+        def layout(*, files, terminal, document):
+            tty.wait_for(lambda lines: all(any(text in line for line in lines) == visible
+                         for text, visible in (("Notes", files), ("Shell 1", terminal), ("Plain text document", document))))
+
+        toggle_files = b"\x1b[101;6u"
+        toggle_terminal = b"\x1b[98;6u"
+        toggle_focus_area = b"\x1b[102;6u"
+        tty.send(toggle_terminal)
+        layout(files=True, terminal=True, document=False)
+        tty.send(b"saved=alive\r")
+        tty.shows("saved=alive")
+        tty.send(toggle_files)
+        layout(files=False, terminal=True, document=False)
+        tty.send(toggle_focus_area)
+        layout(files=False, terminal=False, document=True)
+        tty.send(toggle_focus_area)
+        layout(files=False, terminal=True, document=False)
+        tty.send(b"printf 'shell-%s\\n' \"$saved\"\r")
+        tty.exact_line("shell-alive")
+        tty.send(toggle_files)
+        layout(files=True, terminal=True, document=False)
+        tty.send(toggle_terminal)
+        layout(files=True, terminal=False, document=True)
+        tty.send(TERMINAL)
+        layout(files=True, terminal=True, document=True)
+        tty.send(toggle_focus_area)
+        layout(files=False, terminal=False, document=True)
+        tty.send(toggle_focus_area)
+        layout(files=True, terminal=True, document=True)
+        tty.quit()
+
     def test_files_zoom_preview_and_document_tabs_on_a_linux_terminal(self):
         root, tty = self.start("linux")
         tty.shows("Shell 1")

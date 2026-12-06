@@ -207,9 +207,12 @@ whose shell files you trust. The existing `yhwh_cd` function runs afterward.
 
 Ctrl+B cycles the terminal through hidden, the tab's last split height, and
 vertically maximized. In Markdown editors, Ctrl+B applies bold formatting.
-Ctrl+Shift+B maximizes the terminal vertically within the main area while
-leaving the file manager's visibility unchanged. Ctrl+E reaches the terminal's
-readline editing; it is no longer an app shortcut. Ctrl+Shift+E toggles files.
+Ctrl+Shift+B shows the terminal at full height in the main area. Press it again
+to hide the terminal. Ctrl+Shift+E shows or hides Files independently.
+Ctrl+Shift+F hides both panes to expand the focus area. Press it again to restore
+their prior visibility and sizes, including a maximized terminal. These
+shortcuts work in app tabs, external application tabs in Binnamon and QDE,
+and Shaddai. Ctrl+E reaches the terminal's readline editing.
 
 Ctrl+T opens an app tab; Ctrl+W closes it; Ctrl+Shift+T restores closed directory/file
 tabs in reverse closing order. Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+PageDown /
