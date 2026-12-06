@@ -1,4 +1,5 @@
 const { WebContentsView, safeStorage, session } = require('electron');
+const { setTimeout: delay } = require('node:timers/promises');
 const { merchTarget, navigationAllowed, automationProvider } = require('../../lib/merch-sites.cjs');
 const { createMerchMail } = require('./merch-mail.cjs');
 const { fillProviderFields } = require('./merch-fields.cjs');
@@ -45,8 +46,8 @@ function createMerchBrowser({ window, profile }) {
     if (!rect || !['x', 'y', 'width', 'height'].every(key => Number.isFinite(rect[key]))) return;
     const [width, height] = page.owner.getContentSize();
     const zoom = page.owner.webContents.getZoomFactor();
-    const x = Math.max(0, Math.round(rect.x * zoom));
-    const y = Math.max(0, Math.round(rect.y * zoom));
+    const x = Math.max(0, Math.min(width, Math.round(rect.x * zoom)));
+    const y = Math.max(0, Math.min(height, Math.round(rect.y * zoom)));
     page.view.setBounds({ x, y,
       width: Math.max(0, Math.min(width - x, Math.floor(rect.width * zoom))),
       height: Math.max(0, Math.min(height - y, Math.floor(rect.height * zoom))),
@@ -66,9 +67,17 @@ function createMerchBrowser({ window, profile }) {
     const frame = page.web.mainFrame;
     const url = frame.url;
     if (!automationProvider(page.target, url, kind)) return [];
-    const code = `(${fillProviderFields})(${JSON.stringify(new URL(url).origin)},${JSON.stringify(kind)},${JSON.stringify(details(kind, input))})`;
-    const result = await frame.executeJavaScriptInIsolatedWorld(729, [{ code }]);
-    return Array.isArray(result) ? result : [];
+    const code = `(${fillProviderFields})(${JSON.stringify(url)},${JSON.stringify(kind)},${JSON.stringify(details(kind, input))})`;
+    const apply = async () => {
+      const result = await frame.executeJavaScriptInIsolatedWorld(729, [{ code }]);
+      return Array.isArray(result) ? result : [];
+    };
+    const filled = await apply();
+    if (kind === 'address' && filled.includes('country')) {
+      await delay(200);
+      if (current === page && page.web.mainFrame.url === url) return [...new Set([...filled, ...await apply()])];
+    }
+    return filled;
   }
 
   async function verify(page, email) {
@@ -76,6 +85,7 @@ function createMerchBrowser({ window, profile }) {
     const provider = automationProvider(page.target, url, 'code');
     if (!provider) throw new Error('Open the provider’s verification page or dashboard first.');
     if (page.waiting) throw new Error('YHWH is already checking your mail.');
+    page.manualCode = undefined;
     const waiting = new AbortController();
     page.waiting = waiting;
     try {
@@ -87,7 +97,8 @@ function createMerchBrowser({ window, profile }) {
       if (message.link) {
         return await visit(page, message.link) ? 'opened' : 'link-failed';
       }
-      return 'needs-field';
+      if (message.code) page.manualCode = { value: message.code, url, expires: Date.now() + 60_000 };
+      return 'manual';
     } catch (error) {
       if (waiting.signal.aborted) return 'cancelled';
       throw error;
@@ -131,8 +142,10 @@ function createMerchBrowser({ window, profile }) {
       if (!blocked(url)) void visit(page, url);
       return { action: 'deny' };
     });
-    web.on('did-start-navigation', event => { if (event.isMainFrame) page.waiting?.abort(); });
-    web.on('did-navigate-in-page', event => { if (event.isMainFrame) publish(page); });
+    web.on('did-start-navigation', event => {
+      if (event.isMainFrame) { page.waiting?.abort(); page.manualCode = undefined; }
+    });
+    web.on('did-navigate-in-page', event => { if (event.isMainFrame) publish(page, { ready: true }); });
     web.on('dom-ready', () => publish(page, { ready: true }));
     web.on('did-stop-loading', () => publish(page));
     web.on('render-process-gone', () => publish(page, { error: 'The provider page closed unexpectedly. Try Reload.' }));
@@ -169,6 +182,11 @@ function createMerchBrowser({ window, profile }) {
     if (action === 'reload') return visit(page, navigationAllowed(page.target, page.web.getURL()) ? page.web.getURL() : page.target.url);
     if (action === 'fill' && page.target.assist) return fill(page, page.target.assist, input);
     if (action === 'verify' && !page.target.preview) return verify(page, input);
+    if (action === 'show-code') {
+      const code = page.manualCode;
+      if (code?.url === page.web.getURL() && code.expires > Date.now()) return code.value;
+      throw new Error('Request a fresh verification email and try again.');
+    }
     throw new Error('Unknown merch operation.');
   }
 

@@ -1,7 +1,7 @@
 // Runs in an isolated world in the provider's top frame. It receives values
 // only for the requested fields, and never submits a form or reads its values.
-function fillProviderFields(expectedOrigin, kind, values) {
-  if (location.origin !== expectedOrigin) return [];
+function fillProviderFields(expectedURL, kind, values) {
+  if (location.href !== expectedURL) return [];
 
   const normalize = value => String(value || '').trim().replace(/([a-z\d])([A-Z])/g, '$1 $2')
     .toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -36,8 +36,12 @@ function fillProviderFields(expectedOrigin, kind, values) {
   function supported(field, key) {
     const hints = rules[key].map(normalize);
     const autocomplete = normalize(field.autocomplete.split(/\s+/).at(-1));
+    if (/^cc /.test(autocomplete)) return false;
     if (autocomplete && hints.includes(autocomplete)) return true;
     if (key === 'email' && field.type === 'email') return true;
+    if (key === 'code' && !/auth|verif|confirm|challenge/.test(location.hostname + location.pathname)) {
+      return names(field).some(name => /^(?:one time|verification|device|confirmation) code$/.test(name));
+    }
     return names(field).some(name => hints.includes(name));
   }
 
@@ -55,7 +59,7 @@ function fillProviderFields(expectedOrigin, kind, values) {
       value = option.value;
     } else if (field.maxLength >= 0 && value.length > field.maxLength) return false;
     if (field.value === value) return true;
-    if (field.value && field instanceof HTMLInputElement) return false;
+    if (kind === 'profile' && field.value && field instanceof HTMLInputElement) return false;
     const prototype = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(prototype, 'value').set.call(field, value);
     field.dispatchEvent(new Event('input', { bubbles: true }));

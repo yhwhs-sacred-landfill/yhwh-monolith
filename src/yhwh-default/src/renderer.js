@@ -123,6 +123,7 @@ const nextLevelAside = createLevelAsides();
 const address = (value, nameIndex = 0) => addressCopy(value, currentLevel(), nameIndex);
 const closedTabs = [], recentTabs = [], shortcutHistory = [];
 const keyModules = new Map();
+const filesNavigationKeys = { 'alt/left': 'back', 'alt/right': 'forward', 'alt/up': 'parent' };
 function promote(path, name) {
   const index = path.indexOf(name);
   if (index !== -1) path.splice(index, 1);
@@ -639,6 +640,10 @@ function workspaceShortcuts(config) {
       if (!keys.get(action).includes(combo)) keys.get(action).push(combo);
     }
   }
+  for (const [combo, action] of Object.entries(filesNavigationKeys)) {
+    if (bindingFor(config, combo, 'files')) continue;
+    keys.set(action, [...(keys.get(action) || []), combo]);
+  }
   return keys;
 }
 function customBinding(binding, config) {
@@ -665,8 +670,10 @@ function videoShortcuts(config) {
 
 async function focusWorkspacePane(pane) {
   const tab = active();
-  if (pane !== tab.focusView && tab.viewer?.root.contains(document.fullscreenElement)) {
-    await document.exitFullscreen();
+  if (pane !== tab.focusView) {
+    if (document.fullscreenElement && tab.document.contains(document.fullscreenElement))
+      await document.exitFullscreen().catch(() => {});
+    else tab.viewer?.runKeyAction?.('video-exit-fullscreen');
     if (active() !== tab) return;
   }
   tab.expanded = '';
@@ -967,7 +974,7 @@ async function moveDirectoryHistory(offset) {
   tab.historyIndex = index;
 }
 function goBack() {
-  if (active().focusView !== 'inbox') return moveDirectoryHistory(-1);
+  if (active().focusView !== 'inbox' || $('#files').contains(document.activeElement)) return moveDirectoryHistory(-1);
   const previous = $('#mail-content').querySelector('[data-mail-back], [data-catalog-back]');
   if (previous) previous.click();
   else focusView('document', true);
@@ -2932,7 +2939,8 @@ document.addEventListener('keydown', event => {
   const tab = active();
   const pane = focusedPane(tab, event.target);
   const context = inlineVideo(event.target) ? 'video' : pane?.context || '';
-  if (bindingFor(tab.config, fromEvent(event), context)?.kind === 'disabled') return;
+  const combo = fromEvent(event);
+  if (bindingFor(tab.config, combo, context)?.kind === 'disabled') return;
   if (event.key === 'Escape' && event.target.closest('[data-panel="yhwh-chat"], #inbox-view')) {
     event.preventDefault();
     rememberShortcut(event, context, '', 'Back to the previous view');
@@ -2947,6 +2955,15 @@ document.addEventListener('keydown', event => {
         && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && tab.viewer.handleKey(event)) {
       event.preventDefault();
       rememberShortcut(event, context, '', 'Find in PDF');
+    }
+    return;
+  }
+  const navigation = context === 'files' && filesNavigationKeys[combo];
+  if (navigation) {
+    event.preventDefault();
+    if (!event.repeat) {
+      rememberShortcut(event, context, navigation, '', 'files');
+      run(navigation);
     }
     return;
   }

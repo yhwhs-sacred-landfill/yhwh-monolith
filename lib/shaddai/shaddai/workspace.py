@@ -3510,6 +3510,13 @@ class Workspace:
         bind("shell_palette", lambda event: self.palette(), True)
         bind("terminal_quote", lambda event: setattr(self, "quoted", in_pty()), True)
         file_focus = browsing & ~answering & ~helping
+        for combo, command, handler, label in (
+            ("alt/left", "back", partial(self.browser.step_history, -1), "Back"),
+            ("alt/right", "forward", partial(self.browser.step_history, 1), "Forward"),
+            ("alt/up", "parent", lambda: self.browser.navigate(self.browser.cwd.parent), "Parent directory"),
+        ):
+            if combination := stroke(combo):
+                default_key(combination, file_focus, lambda event, run=handler: run(), label, command)
         default_key(("?",), (browsing | video | reading) & ~answering & ~helping,
                     lambda event: self.keyboard_help(), "Keyboard help", "shortcut-guide")
         default_key(("escape", "home"), file_focus, lambda event: self.go_home(), "Home", "home")

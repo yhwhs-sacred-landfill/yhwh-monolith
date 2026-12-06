@@ -18,7 +18,7 @@ export function createMerch({ modal, escape, call, on, notice, settings, saveSet
   const details = { profile: { shopName: 'We — The Nameless' }, address: {} };
   const getDetails = kind => kind === 'address' ? { phone: details.profile.phone, ...details.address } : details.profile;
   let browserMode;
-  const mode = () => browserMode ||= service('mode');
+  const mode = () => browserMode ||= service('mode').catch(error => { browserMode = undefined; throw error; });
   async function openPage(id, request, onReturn) {
     const support = await mode();
     if (support === 'embedded') showMerchPage({ modal, escape, service, on, id, request, getDetails, onReturn });

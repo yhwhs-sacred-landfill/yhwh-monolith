@@ -19,6 +19,13 @@ export function createModeSongPlayer(host, { send, notice, setCommand }) {
   let level, state, command;
   let repeat = 'all';
 
+  function describePosition() {
+    const duration = state?.duration;
+    const progress = duration ? `${time(Number(position.value))} of ${time(duration)}` : 'Loading song…';
+    position.title = progress;
+    position.setAttribute('aria-valuetext', progress);
+  }
+
   function render() {
     const track = state ? levels.find(track => track.id === state.id) : level;
     const verb = state ? (state.paused ? 'Resume' : 'Pause') : 'Play';
@@ -48,9 +55,7 @@ export function createModeSongPlayer(host, { send, notice, setCommand }) {
     position.disabled = duration === 0;
     position.max = String(duration || 1);
     if (!position.matches(':active')) position.value = String(elapsed);
-    const progress = duration ? `${time(Number(position.value))} of ${time(duration)}` : 'Loading song…';
-    position.title = progress;
-    position.setAttribute('aria-valuetext', progress);
+    describePosition();
   }
 
   repeatButton.onclick = () => {
@@ -58,6 +63,7 @@ export function createModeSongPlayer(host, { send, notice, setCommand }) {
     render();
     send('repeat', repeat).catch(error => notice(error.message));
   };
+  position.oninput = describePosition;
   position.onchange = () => send('seek', Number(position.value)).catch(error => notice(error.message));
 
   return {

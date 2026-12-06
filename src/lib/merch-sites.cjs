@@ -17,16 +17,16 @@ const senderDomains = {
   printify: ['printify.com', 'email.printify.com'],
 };
 
-function httpsURL(value) {
+function httpsURL(value, permitPort = false) {
   if (typeof value !== 'string' || !/^https:\/\/[^\s\\]+$/i.test(value)) return null;
   try {
     const url = new URL(value);
-    return url.port || url.username || url.password ? null : url;
+    return (!permitPort && url.port) || url.username || url.password ? null : url;
   } catch { return null; }
 }
 
 function publicStoreUrl(value) {
-  const url = httpsURL(typeof value === 'string' ? value.trim() : value);
+  const url = httpsURL(typeof value === 'string' ? value.trim() : value, true);
   if (!url || !publicHostname.test(url.hostname.replace(/\.$/, '')) || url.search || url.hash) return '';
   if (Object.values(authHosts).flat().filter(host => host !== 'printify.com').includes(url.hostname.replace(/\.$/, '')) ||
       /^\/admin(?:\/|$)/i.test(url.pathname)) return '';
@@ -58,9 +58,12 @@ function merchTarget(id, request) {
 }
 
 function navigationAllowed(target, value) {
-  const url = httpsURL(value);
+  const url = httpsURL(value, target.preview);
   if (!url) return false;
-  if (target.preview) return url.hostname.replace(/^www\./, '') === new URL(target.url).hostname.replace(/^www\./, '');
+  if (target.preview) {
+    const shop = new URL(target.url);
+    return url.port === shop.port && url.hostname.replace(/^www\./, '') === shop.hostname.replace(/^www\./, '');
+  }
   if (['payouts', 'payments'].includes(target.step) && ['connect.stripe.com', 'verify.stripe.com'].includes(url.hostname)) return true;
   const provider = providerFor(url);
   return target.id === 'fourthwall' ? provider === 'fourthwall' : ['shopify', 'printify'].includes(provider);

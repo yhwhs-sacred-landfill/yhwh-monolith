@@ -114,7 +114,9 @@ function createModeSongs(publish) {
     }
     if (action === 'seek' && Number.isFinite(value) && state.duration > 0) {
       const { start } = current.playlist.find(track => track.id === state.id);
-      current.send('seek', start + Math.max(0, Math.min(value, state.duration)), 'absolute+exact');
+      const position = Math.max(0, Math.min(value, state.duration));
+      current.send('seek', start + position, 'absolute+exact');
+      update({ position });
     }
   }
 

@@ -36,6 +36,7 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 .paleo { font-family: Phoenician, serif; font-size: 30px; letter-spacing: 4px; color: var(--gold); direction: rtl; display: inline-block; }
 .window-title { flex: 1; min-width: 0; font-size: .875rem; block-size: 1.5em; color: var(--faint); padding-left: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .personality { display: flex; gap: 9px; align-items: center; min-width: 0; color: var(--muted); font-size: .875rem; white-space: nowrap; }
+.energy-meter { display: flex; align-items: center; gap: inherit; }
 .personality #energy { width: clamp(112px, 19vw, 264px); padding: 0; height: 4px; accent-color: var(--purple); }
 #mode-name { font: .8125rem/1.5 "YHWH Han", Inter, 'Segoe UI', system-ui, sans-serif; padding: 3px 6px; inline-size: 6.5em; color: var(--purple); }
 .mode-song-player, .mode-song-controls { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -352,6 +353,9 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 #dialog { color: var(--text); background: var(--panel); border: 1px solid #48434f; border-radius: 12px; width: min(650px, 92vw); padding: 0; max-height: 85vh; box-shadow: 0 20px 100px #0008; }
 #dialog::backdrop { background: #0008; backdrop-filter: blur(3px); }
 #dialog:has(.hotkeys:not([hidden])) { width: min(940px, 96vw); }
+.settings-layout:has(.hotkeys:not([hidden])) > nav {
+  position: sticky; top: 0; align-self: start; z-index: 1; background: var(--panel);
+}
 .key-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 8px 14px; }
 .key-toolbar input { flex: 1 1 14ch; min-width: 0; }
 .key-toolbar [aria-pressed='true'] { background: var(--purple-bg); color: var(--purple); }
@@ -370,6 +374,8 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 .key-edit .key-toolbar { margin: 0; }
 .key-output { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 38vh; overflow: auto; }
 .hotkeys details { margin-top: 18px; }
+.hotkeys > .key-advanced { margin: 0 0 12px; color: var(--muted); }
+.key-advanced[open] + .key-results { display: none; }
 .hotkeys details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media(max-width:600px) {
   .key-row { flex-wrap: wrap; gap: 4px; }
@@ -425,6 +431,7 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 .merch-browser-bar { padding: 8px 14px; border-bottom: 1px solid var(--border); }
 .merch-site { margin-inline-start: auto; color: var(--muted); overflow-wrap: anywhere; }
 .merch-browser-bar [role="status"]:not(:empty) { display: block; margin-top: 4px; }
+.merch-browser-bar output { margin-inline: .5em; font-family: monospace; letter-spacing: .12em; }
 .merch-site-slot { height: min(69vh, 970px); background: #fff; }
 .warning { color: var(--gold) !important; }
 ::-webkit-scrollbar { width: 7px; height: 7px; }

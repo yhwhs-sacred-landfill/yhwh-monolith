@@ -234,8 +234,8 @@ Reopening starts a new shell, since the closed shell process has exited.
 | Cycle Files, Shell, and main pane | F6 / Shift+F6 or Ctrl+F6 / Ctrl+Shift+F6 |
 | Maximize or restore the focused pane | Alt+Enter |
 | Edit the Files location | Alt+O |
-| Go back or forward in folder history | Alt+Left / Alt+Right or Alt+`[` / Alt+`]` |
-| Visit the parent from Files | Alt+Up or Alt+Backspace |
+| Go back or forward in folder history | Alt+`[` / Alt+`]` |
+| Visit the parent from Files | Alt+Backspace |
 
 The divider moves with focus and the draft still in place. Ctrl and Alt
 arrows go to the focused control. Shell and agent input also receives

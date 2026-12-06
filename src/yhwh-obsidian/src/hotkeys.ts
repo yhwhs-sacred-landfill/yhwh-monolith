@@ -30,12 +30,9 @@ const inherited = new Map<string, [string, Pane]>([
   ['ctrl/alt/1', ['focus-editor', '']],
   ['ctrl/alt/2', ['focus-files', '']],
   ['ctrl/alt/3', ['focus-terminal', '']],
-  ['alt/left', ['back', 'files']],
-  ['alt/right', ['forward', 'files']],
   ['alt/bracketleft', ['back', 'files']],
   ['alt/bracketright', ['forward', 'files']],
   ['alt/backspace', ['parent', 'files']],
-  ['alt/up', ['parent', 'files']],
   ['alt/home', ['home', 'files']],
   ['ctrl/shift/n', ['new-directory', 'files']],
   ['f2', ['files-rename', 'files']],
@@ -163,7 +160,7 @@ export function installHotkeys(plugin: YHWH) {
     const override = overrideFor(combo, location);
     if (override) return override.command;
     if (videoAction) return videoAction;
-    if (['alt/left', 'alt/bracketleft'].includes(combo) && location.mailBack) return 'back';
+    if (combo === 'alt/bracketleft' && location.mailBack) return 'back';
     const fallback = inherited.get(combo);
     return fallback && (!fallback[1] || fallback[1] === location.pane) ? fallback[0] : '';
   }
@@ -176,7 +173,7 @@ export function installHotkeys(plugin: YHWH) {
     const el = modal.contentEl;
     el.createEl('p', { text: host ? 'Bindings are saved in ~/.bshrc.' : 'Bindings are saved in .bshrc at the vault root.' });
     let combo = '', expected: Binding | null = null, loading = true, editing = false, preferred = '';
-    const search = el.createEl('input', { type: 'search', attr: { 'aria-label': 'Search YHWH hotkeys', placeholder: 'Search commands or keys…' } });
+    const search = el.createEl('input', { attr: { type: 'search', 'aria-label': 'Search YHWH hotkeys', placeholder: 'Search commands or keys…' } });
     new Setting(el)
       .addButton(button => button.setButtonText('Capture key').onClick(() => start('')))
       .addButton(button => button.setButtonText('Reload keys').onClick(refresh));

@@ -114,7 +114,10 @@ def scan(mail, request):
             received = imaplib.Internaldate2tuple(entry[0])
             if received is None or time.mktime(received) < request['since']:
                 continue
-            result = verification_data(entry[1], request['recipient'], request['domains'])
+            try:
+                result = verification_data(entry[1], request['recipient'], request['domains'])
+            except (email.errors.MessageError, LookupError, ValueError):
+                continue
             if result:
                 matches.append(result)
     return matches
@@ -122,7 +125,7 @@ def scan(mail, request):
 
 def read_mail(request):
     with imaplib.IMAP4_SSL(request['server'], 993, ssl_context=ssl.create_default_context(), timeout=8) as mail:
-        mail.login(request['email'].encode('utf-8') if not request['email'].isascii() else request['email'], request['password'])
+        mail.login(request['email'], request['password'])
         status, _ = mail.select('INBOX', readonly=True)
         if status != 'OK':
             raise imaplib.IMAP4.error('Inbox unavailable')

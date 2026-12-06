@@ -32,7 +32,6 @@ export function mountHotkeys(root, { active, call, refresh, commands, escape, no
         <button type="button" data-cancel-edit>Cancel</button>
       </div>
     </fieldset>
-    <div class="key-results"></div>
     <details class="key-advanced">
       <summary data-advanced>Advanced</summary>
       <div class="key-toolbar">
@@ -44,7 +43,8 @@ export function mountHotkeys(root, { active, call, refresh, commands, escape, no
       <pre class="key-output" data-output hidden></pre>
       <div class="key-advanced-results"></div>
       <details><summary>Configuration prefixes</summary><pre data-prefixes></pre></details>
-    </details>`;
+    </details>
+    <div class="key-results"></div>`;
   const $ = selector => root.querySelector(selector);
   const search = $('[data-hotkey-search]'), query = $('[data-query]'), advanced = $('.key-advanced');
   const edit = $('.key-edit'), capture = $('[data-capture]'), command = $('[data-action]'), when = $('[data-when]');

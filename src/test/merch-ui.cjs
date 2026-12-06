@@ -90,7 +90,13 @@ module.exports = async function checkMerch(page, { opened, screenshot, provider 
   await shop('shopify').click();
   await dialog.getByRole('heading', { name: 'Printify + Shopify setup' }).waitFor();
   await openedBy(() => button('Start Shopify signup').click(), 'https://www.shopify.com/free-trial');
-  if (provider) await button('Return to setup').click();
+  if (provider) {
+    await provider.read('document.querySelector("#shopify-challenge").click()');
+    await openedBy(() => button('Use verification email').click(), 'https://accounts.shopify.com/verify-email?token=fictional-link');
+    await dialog.getByRole('status').filter({ hasText: /Opened the verification link here/ }).waitFor();
+    assert.doesNotMatch(await dialog.innerText(), /fictional-link/);
+    await button('Return to setup').click();
+  }
   await button('Next').click();
   await openedBy(() => button('Start Printify signup').click(), 'https://printify.com/app/auth/register');
   if (provider) await button('Return to setup').click();
@@ -184,6 +190,8 @@ if (data.email !== 'abe@example.com' || data.server !== 'imap.example.com' || da
 if (data.action === 'connect') console.log(JSON.stringify({ connected: true }));
 else if (data.recipient === 'abe@example.com' && data.domains.includes('fourthwall.com'))
   console.log(JSON.stringify({ messages: [{ code: '867530', links: [] }] }));
+else if (data.recipient === 'abe@example.com' && data.domains.includes('shopify.com'))
+  console.log(JSON.stringify({ messages: [{ links: ['https://accounts.shopify.com/verify-email?token=fictional-link'] }] }));
 else console.log(JSON.stringify({ messages: [] }));
 `, { mode: 0o700 });
   await app.evaluate(({ session }, pythonFixture) => {
@@ -196,7 +204,7 @@ else console.log(JSON.stringify({ messages: [] }));
       'https://auth.fourthwall.com/signup': register,
       'https://auth.fourthwall.com/challenge': '<input id="code" autocomplete="one-time-code">',
       'https://admin.fourthwall.com/': address,
-      'https://www.shopify.com/free-trial': register,
+      'https://www.shopify.com/free-trial': register + '<a href="https://accounts.shopify.com/challenge" id="shopify-challenge">Challenge</a>',
       'https://printify.com/app/auth/register': register,
     };
     for (const partition of ['persist:yhwh-merch-fourthwall', 'persist:yhwh-merch-shopify', 'yhwh-merch-preview']) {

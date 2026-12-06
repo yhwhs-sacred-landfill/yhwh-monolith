@@ -160,7 +160,8 @@ async function save(config, value, action, command, expected, when = '') {
   const combo = canonical(value), loaded = await load(config);
   const current = loaded.bindings.find(binding => binding.combo === combo) || null;
   if (JSON.stringify(current) !== JSON.stringify(expected)) throw new Error('This binding changed on disk. Reload keys before editing.');
-  if (!['bind', 'disable', 'reset'].includes(action) || !/^[a-z0-9][a-z0-9-]*$/.test(command) || (when && !bindingScopes.includes(when))) throw new Error('Invalid binding action.');
+  if (!['bind', 'disable', 'reset'].includes(action) || !/^[a-z0-9][a-z0-9-]*$/.test(command) ||
+      (when !== '' && !bindingScopes.includes(when))) throw new Error('Invalid binding action.');
   const directory = path.resolve(config.userDirectory, config.values.keys_directory || 'etc/keys');
   const existing = (await scan(directory)).filter(binding => binding.combo === combo);
   // Hand-written modules, programs and symlinks stay under the editor's control.

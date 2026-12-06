@@ -29,7 +29,7 @@ function updateBinding(text, value, action, command, when = '') {
   const combo = canonical(value);
   if (!['bind', 'disable', 'reset'].includes(action) ||
       (action === 'bind' && (!/^[a-z0-9][a-z0-9-]*$/.test(command) || command === 'off')) ||
-      (when && !bindingScopes.includes(when))) throw new Error('Invalid binding action.');
+      (when !== '' && !bindingScopes.includes(when))) throw new Error('Invalid binding action.');
   const newline = text.includes('\r\n') ? '\r\n' : '\n';
   let output = text.split(/(?<=\n)/).filter(line => readDirective(line)?.[0] !== combo).join('');
   if (action === 'reset') return output;
