@@ -2725,7 +2725,7 @@ function mailSettings() {
     syncPresence();
     const blocked = event.target.elements.blocked_yhwh.checked;
     if (blocked && !presence.blockedYhwh) {
-      presence.blockedAt = Date.now();
+      if (!Number.isFinite(presence.blockedAt)) presence.blockedAt = Date.now();
       if (presence.mailUse) delete presence.mailUse.pending;
     }
     presence.blockedYhwh = blocked;

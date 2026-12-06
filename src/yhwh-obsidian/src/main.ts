@@ -942,10 +942,12 @@ export default class YHWH extends Plugin {
           if (!enabled && this.mailPresence.mailUse) delete this.mailPresence.mailUse.pending;
           this.run(() => this.save());
         }));
-      new Setting(el).setName('Block ' + email.sender)
+      const senders = el.createEl('details');
+      senders.createEl('summary', { text: 'Sender controls' });
+      new Setting(senders).setName('Block ' + email.sender)
         .setDesc('Applies to this exact address. Earlier letters stay in your inbox.')
         .addToggle(toggle => toggle.setValue(Boolean(this.mailPresence.blockedYhwh)).onChange(blocked => {
-          if (blocked && !this.mailPresence.blockedYhwh) this.mailPresence.blockedAt = Date.now();
+          if (blocked && !Number.isFinite(this.mailPresence.blockedAt)) this.mailPresence.blockedAt = Date.now();
           this.mailPresence.blockedYhwh = blocked;
           if (blocked && this.mailPresence.mailUse) delete this.mailPresence.mailUse.pending;
           this.run(() => this.save());
