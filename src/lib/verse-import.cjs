@@ -22,9 +22,20 @@ function group(text, start, open = '{', close = '}') {
   throw new Error(`Unclosed ${open} at offset ${begin - 1}`);
 }
 
+// The book’s ebook renderer expands these named manuscript helpers too.
+function manuscriptHelpers(master) {
+  const text = maskComments(master);
+  const start = text.indexOf('\\def\\cuma');
+  const end = text.indexOf('\\newcommand{\\egH}', start);
+  if (start < 0 || end < 0) return {};
+  const definitions = text.slice(start, end);
+  return Object.fromEntries(Array.from(definitions.matchAll(/\\def\\([A-Za-z]+)\s*(?=\{)/g), match =>
+    [match[1], group(definitions, match.index + match[0].length).text]));
+}
+
 // A display transcription, not a TeX engine. Exact TeX is kept alongside it.
 // Formatting wrappers retain their content; layout arguments are discarded.
-function toText(raw) {
+function toText(raw, helpers = {}) {
   const input = maskComments(raw);
   const symbols = { mdash: '—', ndash: '–', ldots: '…', dots: '…', LaTeX: 'LaTeX', TeX: 'TeX',
     sim: '∼', approx: '≈', times: '×', tau: 'τ', Delta: 'Δ', gamma: 'γ', alpha: 'α', beta: 'β',
@@ -46,6 +57,7 @@ function toText(raw) {
       if (name === 'par' || name === 'medskip' || name === 'bigskip') { output += '\n\n'; continue; }
       if (name === 'item') { output += '\n• '; continue; }
       if (symbols[name]) { output += symbols[name]; continue; }
+      if (Object.hasOwn(helpers, name)) { output += read(helpers[name]); continue; }
       if (name === ' ' || name === ',' || name === ';' || name === ':' || name === 'quad' || name === 'qquad') { output += ' '; continue; }
       const args = [];
       let next = i;
@@ -98,6 +110,7 @@ const { verseNumbers } = require('./verse-reference.cjs');
 
 function parseFile(raw, filename, context = {}) {
   const text = maskComments(raw), records = [];
+  const displayText = field => toText(field, context.helpers);
   const directory = filename.split('/')[0];
   let book = directory.replace(/^\d+-/, '').replace(/\b\w/g, letter => letter.toUpperCase());
   const volume = /^(\d)-/.exec(path.basename(filename));
@@ -112,16 +125,16 @@ function parseFile(raw, filename, context = {}) {
       for (let n = 0; n < count; n++) { const part = group(text, end); fields.push(raw.slice(part.start, part.end - 1)); end = part.end; }
     } catch (error) { throw new Error(`${filename}:${raw.slice(0, match.index).split('\n').length}: ${error.message}`); }
     token.lastIndex = end;
-    if (name === 'Chapter') { chapter = toText(fields[0]); sentences = 0; continue; }
+    if (name === 'Chapter') { chapter = displayText(fields[0]); sentences = 0; continue; }
     if (name === 'Sentence') fields.unshift(String(++sentences));
-    const label = toText(fields[0]);
+    const label = displayText(fields[0]);
     const slug = book.toLowerCase().replace(/ /g, '-');
     const base = `${slug}:${chapter || path.basename(filename, '.tex')}:${label}`;
     const variant = !/^(?:[12]-)?\d+\.tex$/.test(path.basename(filename));
     const occurrence = records.filter(record => record.chapter === chapter && record.verse === label).length;
     records.push({ id: `${base}@${filename}${occurrence ? `#${occurrence + 1}` : ''}`, book, chapter, verse: label,
       reference: `${book} ${chapter || ''}:${label}`, numbers: verseNumbers(label), variant,
-      original: toText(fields[1]), english: toText(fields[2]), commentary: toText(fields[3]),
+      original: displayText(fields[1]), english: displayText(fields[2]), commentary: displayText(fields[3]),
       tex: { label: fields[0], original: fields[1], english: fields[2], commentary: fields[3] },
       source: { file: filename, line: raw.slice(0, match.index).split('\n').length, macro: name } });
   }
@@ -130,6 +143,8 @@ function parseFile(raw, filename, context = {}) {
 }
 
 async function collect(source) {
+  const master = await fs.readFile(path.join(source, 'master.tex'), 'utf8');
+  const helpers = manuscriptHelpers(master);
   const files = [];
   for (const entry of (await fs.readdir(source, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory() || !/^[01][0-9]-/.test(entry.name)) continue;
@@ -140,11 +155,10 @@ async function collect(source) {
     const raw = await fs.readFile(path.join(source, filename), 'utf8');
     const canonical = /^(?:[12]-)?\d+\.tex$/.test(path.basename(filename));
     const key = path.dirname(filename) + '/' + (/^([12])-/.exec(path.basename(filename))?.[1] || '');
-    if (!contexts.has(key)) contexts.set(key, {});
-    const entries = parseFile(raw, filename, canonical ? contexts.get(key) : {}); verses.push(...entries);
+    if (!contexts.has(key)) contexts.set(key, { helpers });
+    const entries = parseFile(raw, filename, canonical ? contexts.get(key) : { helpers }); verses.push(...entries);
     sources.push({ file: filename, sha256: createHash('sha256').update(raw).digest('hex'), verses: entries.length });
   }
-  const master = await fs.readFile(path.join(source, 'master.tex'), 'utf8');
   return { schemaVersion: 1, title: 'We The Nameless', sourceGlob: '[01][0-9]-*/*.tex',
     layout: { header: 'reference-between-rules', columns: ['english', 'original'], originalDirection: 'rtl', commentary: 'below' },
     masterSha256: createHash('sha256').update(master).digest('hex'), sources, verses };
