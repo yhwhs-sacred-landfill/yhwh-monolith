@@ -181,6 +181,20 @@ body.theme-light {
 .reading-view a:is(:hover, :focus-visible),
 body.mod-follow :is(.live-link, .source-link):hover { color: var(--write-link-hover); text-decoration-color: currentColor; }
 .reading-view a:focus-visible { outline: 1px solid var(--write-link); outline-offset: 2px; }
+.dictionary-sense + .dictionary-sense {
+  border-block-start: 1px solid var(--write-line);
+  padding-block-start: .5em;
+}
+.dictionary-scope {
+  display: inline-block;
+  margin-inline-start: .35em;
+  padding: 0 .4em;
+  border: 1px solid var(--write-line);
+  border-radius: 4px;
+  color: var(--write-muted);
+  font-family: var(--document-mono);
+  font-size: .8em;
+}
 .reading-view :is(h1, h2, h3, h4, h5, h6) { scroll-margin-block-start: .6em; }
 .reading-view li::marker, .live-marker { color: var(--write-aqua); }
 .reading-view li:has(> .reading-task, > p > .reading-task) { list-style-type: none; }

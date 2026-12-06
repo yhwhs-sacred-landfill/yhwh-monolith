@@ -12,14 +12,43 @@ export function wikiReference(body) {
 export const headingID = value => value.trim().toLowerCase()
   .replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-');
 
+const dictionaryHeading = /^# ([^\r\n]+)\r?\n[ \t]*\r?\n/;
+const dictionaryTarget = /^[a-z0-9_][a-z0-9_-]*$/i;
+const definitionScope = /[ \t]+@[ \t]*\[([a-z0-9][a-z0-9_.-]*)\]$/i;
+
+export function dictionaryNote(source) {
+  const heading = dictionaryHeading.exec(source);
+  if (!heading) return null;
+  const senses = [];
+  for (const line of source.slice(heading[0].length).split(/\r?\n/)) {
+    let body = line.trim();
+    if (!body) continue;
+    const suffix = definitionScope.exec(body);
+    if (suffix) body = body.slice(0, suffix.index);
+    const words = [];
+    const primitive = body === '∎';
+    while (body && !primitive) {
+      const match = wikiPattern.exec(body);
+      const link = match && wikiReference(match[1]);
+      if (!link || !dictionaryTarget.test(link.href)) return null;
+      words.push(link);
+      body = body.slice(match[0].length).trimStart();
+    }
+    if (!words.length && !primitive) return null;
+    senses.push({ words, primitive, scope: suffix?.[1] || null });
+  }
+  return senses.length ? { heading: heading[1], senses } : null;
+}
+
 export function isDictionaryNote(name, prefix) {
-  if (!/^[a-z0-9_][a-z0-9_-]*$/i.test(name)) return false;
+  if (!dictionaryTarget.test(name)) return false;
   const source = new TextDecoder().decode(prefix.subarray(0, 8192));
-  const body = /^# [^\r\n]+\r?\n[ \t]*\r?\n([\s\S]*)/.exec(source)?.[1];
-  if (!body) return false;
+  const heading = dictionaryHeading.exec(source);
+  if (!heading) return false;
+  const body = source.slice(heading[0].length);
   const match = wikiPattern.exec(body);
   const target = match?.[1].split('|', 1)[0];
-  return !!(target && /^[a-z0-9_][a-z0-9_-]*$/i.test(target)) || /^∎\s*$/.test(body);
+  return !!(target && dictionaryTarget.test(target)) || /^∎(?:[ \t]*\r?\n|\s*$)/.test(body);
 }
 
 // File views use host paths internally. Normalize first so a rooted link

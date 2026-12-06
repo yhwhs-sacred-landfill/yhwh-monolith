@@ -50,6 +50,8 @@ Click the big filename heading to rename the real file, including its extension.
 
 Filename, desktop MIME detection, and content determine highlighting. Open a generated `etc/dict` as `/` to browse its extensionless word files in Reading. Links stay in that folder view. The bottom-right language menu can override the detected language for the open file, a filename, or an extension, globally or under the current directory.
 
+**Help → Dictionary scopes** explains how a word keeps its kernel definitions and can add field definitions ending in `@ [scope]`. Reading lays out one definition per line and shows the scope beside it. Source keeps the wiki links and suffixes editable.
+
 Images, videos, and PDFs open in the workspace. All three viewers have fullscreen and **Open in system app**. Image zoom starts at Fit. Use Left and Right to browse sibling images, `+` and `-` to zoom, `0` to fit, `1` for actual size, and `R` or Shift+R to rotate. Drag a zoomed image to pan. Video uses native controls. Space or K toggles playback, Left and Right seek, Up and Down adjust volume, M mutes, and F toggles fullscreen. Video formats depend on the installed Electron runtime.
 
 PDF pages scroll continuously. Use Ctrl+F to search, the page number to jump, or the outline picker when the document has one. Select text on the page to copy it. Ctrl+wheel over an image or PDF zooms around the pointer. Elsewhere it scales the interface. Settings → Files & editor → Open PDFs offers Preview here, Ask each time, or System app (`pdf_open=preview`, `ask`, or `external` in rc). Ctrl+click or double-click on a PDF row opens it externally. PDFs above 64 MiB use the system opener. The viewer uses a read-only copy of the file.

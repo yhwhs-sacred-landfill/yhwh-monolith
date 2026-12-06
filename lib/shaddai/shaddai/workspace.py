@@ -1494,6 +1494,7 @@ class Workspace:
         lines += ["", "Command line from Files",
                   ":help or :keys   Open this guide", ":commands   Search workspace commands",
                   ":nsh [WORD]   Read the NSH guide or follow a word",
+                  ":dict   Read about dictionary scopes",
                   ":settings   Open Settings", ":quit or :q   Quit Shaddai",
                   ":cd PATH   Change folder", ":open PATH   Open a file",
                   ":add-name   Create a place or thing", ":places   Browse or enable prefixes",
@@ -1549,9 +1550,15 @@ class Workspace:
             if not id:
                 self.show_guide("NSH · YHWH", [f"Unknown NSH word: {word}", "", "Choose Word… to look again."])
                 return
-            body = terms[id]["body"]
-            lines = [f"{terms[id]['label']} [{id}]", line(body) if body else "Primitive", ""]
-            lines.extend(f"{terms[item]['label']} [{item}]" for item in dict.fromkeys(body))
+            term = terms[id]
+            senses = term.get("definitions") or [{"body": term["body"]}]
+            lines = [f"{term['label']} [{id}]"]
+            for sense in senses:
+                body, scope = sense["body"], sense.get("scope")
+                lines.append((line(body) if body else "Primitive") + (f" @ [{scope}]" if scope else ""))
+            lines.append("")
+            dependencies = dict.fromkeys(word for sense in senses for word in sense["body"])
+            lines.extend(f"{terms[item]['label']} [{item}]" for item in dependencies)
         else:
             lines = ["Choose Word… to follow a word to its definition.", ""]
             for chapter in guide["chapters"]:
@@ -1560,6 +1567,13 @@ class Workspace:
 
     def nsh_word(self):
         self.ask("Word (empty for guide)", lambda word: self.nsh_guide(word.strip()))
+
+    def dictionary_help(self):
+        try:
+            guide = self.library.data("dictionary.md").read_text(encoding="utf-8")
+        except OSError as error:
+            guide = str(error)
+        self.show_guide("Dictionary scopes", guide.splitlines())
 
     def video_help(self):
         self.show_guide("Video", [
@@ -2662,6 +2676,8 @@ class Workspace:
                 self.show_help()
             elif command == "nsh":
                 self.nsh_guide(argument)
+            elif command == "dict" and not argument:
+                self.dictionary_help()
             elif command == "commands" and not argument:
                 self.palette()
             elif command == "settings" and not argument:
@@ -2714,6 +2730,7 @@ class Workspace:
         aliases = {
             "help": self.show_help,
             "nsh-guide": self.nsh_guide,
+            "dictionary-help": self.dictionary_help,
             "palette": self.palette, "settings": self.settings, "refresh": self.refresh,
             "initial": self.initial_prompt, "language": self.choose_language,
             "add-name": self.add_name, "places": self.places_menu, "chat": self.codex_terminal,
@@ -2843,6 +2860,7 @@ class Workspace:
         return [
             ("help", "Help & keys", self.show_help, True),
             (None, "NSH guide", self.nsh_guide, True),
+            (None, "Dictionary scopes", self.dictionary_help, True),
             ("run_program", "Run in this pane", self.program_prompt, True),
             (None, "Edit in Vim", self.edit_in_vim, True),
             (None, "Video · how to play", self.video_help, True),

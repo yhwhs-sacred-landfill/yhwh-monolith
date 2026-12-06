@@ -10,13 +10,14 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { indentWithTab, insertTab } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { liveMarkdown, wikiLinks } from './live-markdown.js';
-import { headingID, wikiPattern, wikiReference } from '../../lib/wiki-link.mjs';
+import { dictionaryNote, headingID, wikiPattern, wikiReference } from '../../lib/wiki-link.mjs';
 import { highlightTree, tags } from '@lezer/highlight';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import './editor.css';
 
 const escapeAttribute = value => value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
+const wikiAnchor = token => `<a class="internal-link" href="${escapeAttribute(token.href)}">${escapeAttribute(token.label)}</a>`;
 marked.use({ renderer: {
   checkbox({ checked }) {
     return `<span class="reading-task" role="checkbox" aria-disabled="true" aria-checked="${checked}">${checked ? '☑' : '☐'}</span> `;
@@ -28,8 +29,20 @@ marked.use({ renderer: {
     const link = match && wikiReference(match[1]);
     if (link) return { type: 'wikilink', raw: match[0], ...link };
   },
-  renderer(token) { return `<a class="internal-link" href="${escapeAttribute(token.href)}">${escapeAttribute(token.label)}</a>`; },
+  renderer: wikiAnchor,
 }] });
+export function renderDictionary(text) {
+  const note = dictionaryNote(text);
+  if (!note) return null;
+  const senses = note.senses.map(({ words, primitive, scope }) => {
+    const body = primitive ? '<span aria-label="Primitive">∎</span>' : words.map(wikiAnchor).join(' ');
+    const badge = scope ? ` <span class="dictionary-scope" aria-label="Scope: ${escapeAttribute(scope)}">${escapeAttribute(scope)}</span>` : '';
+    return `<p class="dictionary-sense">${body}${badge}</p>`;
+  });
+  const heading = escapeAttribute(note.heading);
+  return `<h1 id="${escapeAttribute(headingID(note.heading))}">${heading}</h1>${senses.join('')}`;
+}
+
 export function renderMarkdown(text, filename, context) {
   if (context === 'document') text = text.slice(markdownProperties(text).length);
   const template = document.createElement('template');

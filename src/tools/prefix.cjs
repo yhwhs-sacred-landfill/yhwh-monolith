@@ -192,7 +192,7 @@ async function withLock(scope, action) {
 }
 
 const sharedRecord = 'var/lib/yhwh/prefix-install.json';
-const ttyFiles = /^(?:bin\/(?:el-shaddai|shaddai(?:-console|-fonts)?|yhwh-tty)|lib\/yhwh\/(?:path|session)|usr\/share\/man\/man1\/shaddai\.1|etc\/nsh\.json|etc\/default\/(?:defaults|panel-keys|workspace-settings)\.json)$|^(?:etc\/(?:shaddai|shell|keys)|lib\/shaddai\/shaddai)\//;
+const ttyFiles = /^(?:bin\/(?:el-shaddai|shaddai(?:-console|-fonts)?|yhwh-tty)|lib\/yhwh\/(?:path|session)|usr\/share\/man\/man1\/shaddai\.1|etc\/(?:nsh\.json|dictionary\.md)|etc\/default\/(?:defaults|panel-keys|workspace-settings)\.json)$|^(?:etc\/(?:shaddai|shell|keys)|lib\/shaddai\/shaddai)\//;
 const excluded = new Set(['.DS_Store', '.venv', '__pycache__', '.pytest_cache', '.gradle', '.kotlin']);
 
 function include(source) {

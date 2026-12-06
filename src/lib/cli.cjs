@@ -62,6 +62,11 @@ async function main(args=process.argv.slice(2)) {
     console.log(require('./nsh.cjs').guideText(rest[1]));
     return 0;
   }
+  if (command === 'help' && rest[0] === 'dict') {
+    if (rest.length > 1) throw new Error('Usage: yhwh help dict');
+    console.log(fs.readFileSync(paths.etc('dictionary.md'), 'utf8').trimEnd());
+    return 0;
+  }
   if(!command||['--help','-h','help'].includes(command)) {
     console.log(fs.readFileSync(paths.etc('help.txt'),'utf8').trimEnd());
     if(process.env.YHWH_INTROSPECTION)return 0;

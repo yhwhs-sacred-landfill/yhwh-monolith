@@ -296,7 +296,7 @@ export function installInitial(app, options) {
       builtin: async command => {
         const invoke = () => command.run();
         if (command.id === 'open-file' || command.id === 'focus-files') return showDirectory(host.cwd());
-        if (['settings', 'add-name', 'places', 'about', 'help', 'nsh-guide', 'chat-help', 'about-us', 'palette', 'choose-view-mode', 'verses', 'hotkeys', 'file-menu', ...(mobile ? ['chat', 'mobile-create', 'mobile-connect', 'mobile-actions', 'mobile-tabs'] : [])].includes(command.id)) {
+        if (['settings', 'add-name', 'places', 'about', 'help', 'nsh-guide', 'dictionary-help', 'chat-help', 'about-us', 'palette', 'choose-view-mode', 'verses', 'hotkeys', 'file-menu', ...(mobile ? ['chat', 'mobile-create', 'mobile-connect', 'mobile-actions', 'mobile-tabs'] : [])].includes(command.id)) {
           displayed = true;
           const panel = renderOutput({ text: command.name }, { title: command.id });
           appendAction(panel, 'Reopen here', () => inInitialPreview(preview, invoke));

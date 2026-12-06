@@ -115,13 +115,19 @@ async function rc(directory, text) { await fs.mkdir(directory, { recursive: true
  });
  test('extensionless dictionary notes keep their links and resolve within the selected folder', async () => {
   const { fileType } = require('../../lib/file-type.cjs');
-  const { resolveLocalLink, wikiReference } = require('../../lib/wiki-link.mjs');
+  const { dictionaryNote, resolveLocalLink, wikiReference } = require('../../lib/wiki-link.mjs');
   const detect = (name, content) => fileType(name, Buffer.from(content), {}, 'text/plain');
   assert.equal(detect('less', '# less\n\n[[_3c|<]]\n').language, 'markdown');
   assert.equal(detect('_3c', '# <\n\n∎\n').dictionary, true);
   assert.equal(detect('profile', '# shell\n\n[[ yes ]]\n').language, 'shell');
   assert.equal(detect('less', '# less\n\n[[_3c|<]]\n').viewer, null);
   assert.deepEqual(wikiReference(' _3c | < '), { href: '_3c', label: '<', labelStart: 7, labelEnd: 8 });
+  const term = '# model\r\n\r\n[[form]]\r\n[[thing]]\r\n[[rule|rule]] @ [hns]\r\n[[study]] @ [my-lab.2]\r\n';
+  assert.equal(detect('model', term).dictionary, true);
+  assert.deepEqual(dictionaryNote(term).senses.map(sense => [sense.words[0].href, sense.scope]),
+    [['form', null], ['thing', null], ['rule', 'hns'], ['study', 'my-lab.2']]);
+  assert.equal(dictionaryNote('# <\n\n∎\n').senses[0].primitive, true);
+  assert.equal(dictionaryNote('# model\n\n[[form]]\n\nAn ordinary paragraph.'), null);
   const entries = ['less', 'less.md', 'sub/closest.md', 'child/other.md', '_3c'].map(name =>
     ({ name: name.split('/').at(-1), path: '/dict/' + name, directory: false }));
   const folders = ['sub', 'child'].map(name => ({ name, path: '/dict/' + name, directory: true }));

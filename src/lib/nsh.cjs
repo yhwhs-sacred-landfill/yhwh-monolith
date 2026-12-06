@@ -9,15 +9,20 @@ function termLookup(word) {
   return Object.keys(guide.terms).find(id => termLabel(id).toLowerCase() === word.toLowerCase());
 }
 
+const termSenses = term => term.definitions?.length ? term.definitions : [{ body: term.body }];
+
 function guideText(word) {
   const line = ids => ids.map(termLabel).join(' ');
   if (word !== undefined) {
     const id = termLookup(word);
     if (!id) throw new Error('Unknown NSH word: ' + word);
     const term = guide.terms[id];
-    const uses = term.body.length ? '\n\n' + [...new Set(term.body)]
+    const senses = termSenses(term);
+    const definitions = senses.map(({ body, scope }) => (body.length ? line(body) : 'Primitive') + (scope ? ` @ [${scope}]` : ''));
+    const dependencies = senses.flatMap(({ body }) => body);
+    const uses = dependencies.length ? '\n\n' + [...new Set(dependencies)]
       .map(dependency => `${termLabel(dependency)} [${dependency}]`).join('\n') : '';
-    return `${termLabel(id)} [${id}]\n${term.body.length ? line(term.body) : 'Primitive'}${uses}`;
+    return `${termLabel(id)} [${id}]\n${definitions.join('\n')}${uses}`;
   }
   return guide.chapters.map(chapter => [chapter.title, ...chapter.lines.map(line)].join('\n')).join('\n\n');
 }
@@ -72,8 +77,12 @@ function mountGuide(container, openChapter = guide.chapters[0].title) {
         origin.focus();
       }
     };
-    const terms = guide.terms[id].body;
-    definition.replaceChildren(back, heading, terms.length ? writeLine(terms) : element('p', 'Primitive'));
+    const senses = termSenses(guide.terms[id]).map(({ body, scope }) => {
+      const paragraph = body.length ? writeLine(body) : element('p', 'Primitive');
+      if (scope) paragraph.append(element('code', ` @ [${scope}]`));
+      return paragraph;
+    });
+    definition.replaceChildren(back, heading, ...senses);
     heading.focus();
   };
 

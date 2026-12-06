@@ -4,7 +4,7 @@ const ui = interfaceText(interfaceCopy);
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { createEditor, loadEditorLanguage, setLanguage, setEditorMode, formatText, renderMarkdown, applyDocumentStyle, highlightMarkdownBlocks, sectionTarget } from './editor.js';
+import { createEditor, loadEditorLanguage, setLanguage, setEditorMode, formatText, renderDictionary, renderMarkdown, applyDocumentStyle, highlightMarkdownBlocks, sectionTarget } from './editor.js';
 import { languages, languageID, languageLabel, fileExtension } from '../../lib/editor-language.mjs';
 import { linkAt } from './live-markdown.js';
 import { resolveLocalLink } from '../../lib/wiki-link.mjs';
@@ -18,6 +18,7 @@ import workspaceSettings from '../../../etc/default/workspace-settings.json';
 import { bindingFor as workspaceBinding, commandFor } from '../../lib/workspace-keys.cjs';
 import { showHotkeys } from './hotkeys.js';
 import { mountGuide } from '../../lib/nsh.cjs';
+import dictionaryHelp from '../../../etc/dictionary.md';
 import '../../lib/nsh.css';
 import { mountViewer } from './viewers.js';
 import { imageName } from '../../lib/file-type.cjs';
@@ -1392,7 +1393,9 @@ function changeMarkdownMode(tab, mode, reconfigure = true) {
   const leavingReading = !reading.hidden;
   if (mode === 'reading') {
     const ratio = tab.editor.scrollDOM.scrollTop / Math.max(1, tab.editor.scrollDOM.scrollHeight - tab.editor.scrollDOM.clientHeight);
-    reading.innerHTML = renderMarkdown(tab.editor.state.doc.toString(), tab.file.linkPath || tab.file.path, 'document');
+    const text = tab.editor.state.doc.toString();
+    reading.innerHTML = (tab.file.dictionary && renderDictionary(text))
+      || renderMarkdown(text, tab.file.linkPath || tab.file.path, 'document');
     highlightMarkdownBlocks(reading);
     reading.tabIndex = 0; reading.setAttribute('aria-label', 'Reading view');
     reading.hidden = false;
@@ -1702,7 +1705,7 @@ async function bookList(name) {
 }
 function help() {
   const keys = active()?.config.keys?.bindings || [];
-  modal(ui("help"), `<button data-command="nsh-guide">NSH guide</button><button data-command="hotkeys">Inspect or change keyboard bindings</button><button data-command="shell-directory-help">Shell directories (~ . @ /)</button>` + ui("each-tab-is-a-directory-a-shell-and-an-optional-", keys.filter(item => item.kind !== 'disabled').map(item => `<div><span>${escape(commands.get(item.command)?.name || item.command || item.kind)}</span><kbd>${escape(item.combo.replaceAll('/', '+'))}</kbd></div>`).join('')));
+  modal(ui("help"), `<button data-command="nsh-guide">NSH guide</button><button data-command="dictionary-help">Dictionary scopes</button><button data-command="hotkeys">Inspect or change keyboard bindings</button><button data-command="shell-directory-help">Shell directories (~ . @ /)</button>` + ui("each-tab-is-a-directory-a-shell-and-an-optional-", keys.filter(item => item.kind !== 'disabled').map(item => `<div><span>${escape(commands.get(item.command)?.name || item.command || item.kind)}</span><kbd>${escape(item.combo.replaceAll('/', '+'))}</kbd></div>`).join('')));
 }
 function nshGuide(chapter) {
   const dialog = modal('NSH · YHWH', '<div data-nsh-guide></div>');
@@ -1935,6 +1938,7 @@ const definitions = [
   ['open-guide', ui("open-the-full-guide"), '', async () => { $('#dialog').close(); await openFile(join(boot.root, ui("readme-md"))); }],
   ['about', ui("about-yhwh"), '', about], ['help', ui("help-and-keyboard-shortcuts"), ui("f1"), help],
   ['nsh-guide', 'NSH guide', '', () => nshGuide()],
+  ['dictionary-help', 'Dictionary scopes', '', () => modal('Dictionary scopes', renderMarkdown(dictionaryHelp))],
   ['chat-help', 'Chat in the terminal · help', '', chatHelp],
   ['about-us', 'About Us', '', aboutUs], ['our-team', 'About Us › Our Team', '', ourTeam], ['roadmap', 'About Us › Roadmap', '', roadmap],
   ['seed-funding', 'Seed funding · give YHWH money', '', seedFunding],
