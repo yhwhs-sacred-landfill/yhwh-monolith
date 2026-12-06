@@ -20,8 +20,10 @@
     <div class="personality">
       <div id="mode-song-player" class="mode-song-player" role="group" aria-label="YHWH music">
         <div id="mode-song-controls" class="mode-song-controls" hidden>
+          <div id="mode-song-width" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="mode-song-position" aria-label="Song player width" title="Drag left for finer seeking"></div>
           <button id="mode-song-repeat" type="button"></button>
           <input id="mode-song-position" type="range" min="0" max="1" step="1" value="0" aria-label="Song position" disabled>
+          <button id="mode-song-video" type="button" title="Open song video in the browser" aria-label="Open current song video"></button>
         </div>
         <button id="mode-song" type="button" data-command="play-mode-song" aria-controls="mode-song-controls" hidden></button>
       </div>

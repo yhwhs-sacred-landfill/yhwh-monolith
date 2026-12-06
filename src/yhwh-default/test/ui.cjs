@@ -167,6 +167,8 @@ process.stdin.on('data', chunk => {
     if (process.platform !== 'win32') {
       const play = page.locator('#mode-song');
       const progress = page.getByRole('slider', { name: 'Song position' });
+      const grip = page.getByRole('separator', { name: 'Song player width' });
+      const video = page.getByRole('button', { name: 'Open current song video' });
       const repeat = page.locator('#mode-song-repeat');
       const playbackButton = (action, mode) => page.getByRole('button', { name: `${action} ${mode} YHWH song` });
       const originalTab = await page.evaluate(() => window.YHWH.active().id);
@@ -178,6 +180,24 @@ process.stdin.on('data', chunk => {
       assert.ok((await repeat.boundingBox()).x < (await progress.boundingBox()).x);
       assert.ok((await progress.boundingBox()).x < originalBox.x);
       assert.ok(originalBox.x < (await page.locator('label[for="energy"]').boundingBox()).x);
+      const originalProgress = await progress.boundingBox();
+      const dragGrip = async distance => {
+        const { x, y, width, height } = await grip.boundingBox();
+        await page.mouse.move(x + width / 2, y + height / 2);
+        await page.mouse.down();
+        await page.mouse.move(x + width / 2 + distance, y + height / 2, { steps: 4 });
+        await page.mouse.up();
+      };
+      await dragGrip(-80);
+      const widened = await progress.boundingBox();
+      assert.ok(widened.width > originalProgress.width);
+      assert.ok(widened.x < originalProgress.x);
+      assert.deepEqual(await play.boundingBox(), originalBox);
+      await dragGrip(40);
+      const narrowed = await progress.boundingBox();
+      assert.ok(narrowed.width < widened.width);
+      await grip.press('ArrowLeft');
+      assert.ok((await progress.boundingBox()).width > narrowed.width);
       assert.equal(await page.evaluate(() => window.YHWH.tabs.length), 1);
       assert.equal(await page.locator('iframe').count(), 0);
       await run('new-tab');
@@ -196,7 +216,20 @@ process.stdin.on('data', chunk => {
         }
       };
       assert.equal(await repeat.getAttribute('aria-label'), 'Repeat all');
-      await advanceThrough(['Exodus', 'Dawkins', 'Nietzsche', 'Samuel', 'Genesis']);
+      await advanceThrough(['Exodus']);
+      await app.evaluate(({ shell }) => {
+        globalThis.openSongLink = shell.openExternal;
+        shell.openExternal = async url => { globalThis.songVideo = url; };
+      });
+      try {
+        await video.click();
+        assert.equal(await app.evaluate(() => globalThis.songVideo), 'https://www.youtube.com/watch?v=NieC8KA0EvI&t=140s');
+        await playbackButton('Pause', 'Exodus').waitFor();
+        assert.equal(await progress.inputValue(), '0');
+      } finally {
+        await app.evaluate(({ shell }) => { shell.openExternal = globalThis.openSongLink; });
+      }
+      await advanceThrough(['Dawkins', 'Nietzsche', 'Samuel', 'Genesis']);
       await repeat.click();
       assert.equal(await repeat.getAttribute('aria-label'), 'Repeat one');
       await progress.press('End');
@@ -208,6 +241,7 @@ process.stdin.on('data', chunk => {
       await progress.press('End');
       await playbackButton('Play', 'Genesis').waitFor();
       assert.equal(await progress.isVisible(), false);
+      assert.equal(await video.isVisible(), false);
     }
     assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen()), false);
     const windowManager = require('node:child_process').spawnSync('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'], { encoding: 'utf8' });

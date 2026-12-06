@@ -44,10 +44,13 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 .personality #energy { width: clamp(112px, 19vw, 264px); padding: 0; height: 4px; accent-color: var(--purple); }
 #mode-name { font: .8125rem/1.5 "YHWH Han", Inter, 'Segoe UI', system-ui, sans-serif; padding: 3px 6px; inline-size: 6.5em; color: var(--purple); }
 .mode-song-player, .mode-song-controls { display: flex; align-items: center; gap: 4px; min-width: 0; }
+#mode-song-width { display: grid; place-items: center; flex: none; width: 14px; height: 30px; border-radius: 5px; color: var(--muted); cursor: ew-resize; touch-action: none; }
+#mode-song-width:is(:hover, :focus-visible, :active) { background: var(--panel); color: var(--text); }
+#mode-song-width svg { width: 12px; height: 12px; pointer-events: none; }
 .mode-song-player button { display: grid; place-items: center; flex: none; width: 28px; height: 30px; padding: 0; color: var(--muted); font-size: .8125rem; }
 .mode-song-player button:is(:hover, :focus-visible) { color: var(--text); }
 .mode-song-player button:is([data-repeat="all"], [data-repeat="one"]) { color: var(--purple); }
-#mode-song-position { width: clamp(46px, calc(20vw - 100px), 154px); height: 24px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--purple); touch-action: none; }
+#mode-song-position { width: clamp(46px, calc(20vw - 100px), 154px); min-width: 28px; max-width: min(50vw, 640px); height: 24px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--purple); touch-action: none; }
 #mode-song-position:disabled { opacity: .4; }
 .edition-glyph { min-width: 32px; padding: 3px 6px; color: var(--purple); font-family: "YHWH Han", system-ui, sans-serif; }
 #inbox-count { display: inline-block; inline-size: 4ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font-variant-numeric: tabular-nums; }

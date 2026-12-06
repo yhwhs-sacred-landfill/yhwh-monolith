@@ -47,12 +47,13 @@ body.is-mobile {
   }
   .is-mobile .personality #energy { width: clamp(52px, 17vw, 120px); }
   .is-mobile .mode-song-player { flex: 1; justify-content: flex-end; }
-  .is-mobile #mode-song-position { width: min(22vw, 154px); height: 44px; }
+  .is-mobile #mode-song-position { width: min(18vw, 154px); height: 44px; }
 }
 @media (max-width: 480px) {
   .is-mobile .titlebar { column-gap: 5px; padding-inline: 8px; }
   .is-mobile .energy-meter { flex: none; flex-direction: column; gap: 5px; inline-size: clamp(68px, 19vw, 89px); }
   .is-mobile .energy-meter #energy { width: 100%; margin: 0; }
+  .is-mobile .mode-song-player, .is-mobile .mode-song-controls { gap: 2px; }
 }
 .is-mobile .ribbon, .is-mobile .statusbar, .is-mobile .resize-handle, .is-mobile .terminal-panel { display: none !important; }
 .is-mobile .tab-strip { padding-left: 8px; }
@@ -159,7 +160,8 @@ body.is-mobile {
   border-bottom-color: var(--write-line);
 }
 .is-mobile .document-toolbar > div { gap: 0; }
-.is-mobile .mode-song-player button { width: 44px; }
+.is-mobile .mode-song-player button { width: clamp(32px, 9vw, 44px); }
+.is-mobile #mode-song-width { height: 44px; }
 .is-mobile .cm-scroller { overscroll-behavior: contain; }
 .is-mobile .reading-view { padding: 16px; }
 .is-mobile .welcome { padding: 24px 20px; overflow: auto; max-height: 100%; }

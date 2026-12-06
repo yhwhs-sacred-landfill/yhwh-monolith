@@ -1,23 +1,75 @@
-import { createElement, Pause, Play, Repeat, Repeat1 } from 'lucide';
+import { createElement, GripVertical, Pause, Play, Repeat, Repeat1, SquarePlay } from 'lucide';
 import { levels } from '../../lib/levels.cjs';
 
 const repeatLabels = { all: 'Repeat all', one: 'Repeat one', once: 'Play playlist once' };
 const nextRepeat = { all: 'one', one: 'once', once: 'all' };
 const time = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
-function setIcon(button, [tag, attributes, paths]) {
-  button.replaceChildren(createElement([tag, {
+function setIcon(control, [tag, attributes, paths]) {
+  control.replaceChildren(createElement([tag, {
     ...attributes, width: 16, height: 16, 'aria-hidden': 'true', focusable: 'false',
   }, paths]));
 }
 
-export function createModeSongPlayer(host, { send, notice, setCommand }) {
+function installWidthGrip(grip, position) {
+  function bounds() {
+    const { minWidth, maxWidth } = getComputedStyle(position);
+    return { min: parseFloat(minWidth), max: parseFloat(maxWidth) };
+  }
+  function resize(width, { min, max }) {
+    position.style.width = `${Math.round(Math.max(min, Math.min(width, max)))}px`;
+  }
+  setIcon(grip, GripVertical);
+  grip.onpointerdown = event => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    grip.focus({ preventScroll: true });
+    const initial = position.offsetWidth;
+    const scale = initial / position.getBoundingClientRect().width;
+    const limits = bounds();
+    const { clientX: start, pointerId } = event;
+    grip.setPointerCapture(pointerId);
+    grip.onpointermove = event => {
+      if (event.pointerId === pointerId) resize(initial + (start - event.clientX) * scale, limits);
+    };
+  };
+  grip.onlostpointercapture = () => { grip.onpointermove = null; };
+  grip.onkeydown = event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const width = position.offsetWidth;
+    const limits = bounds();
+    const next = { ArrowLeft: width + 16, ArrowRight: width - 16, Home: limits.min, End: limits.max }[event.key];
+    if (typeof next !== 'number') return;
+    event.preventDefault();
+    resize(next, limits);
+  };
+  new ResizeObserver(() => {
+    const width = position.offsetWidth;
+    if (!width) return;
+    const { min, max } = bounds();
+    grip.setAttribute('aria-valuemin', min);
+    grip.setAttribute('aria-valuemax', max);
+    grip.setAttribute('aria-valuenow', width);
+    grip.setAttribute('aria-valuetext', `${width} pixels`);
+  }).observe(position);
+}
+
+export function createModeSongPlayer(host, { send, openVideo, notice, setCommand }) {
   const play = host.querySelector('#mode-song');
   const controls = host.querySelector('#mode-song-controls');
   const repeatButton = host.querySelector('#mode-song-repeat');
   const position = host.querySelector('#mode-song-position');
+  const video = host.querySelector('#mode-song-video');
   let level, state, command;
   let repeat = 'all';
+  const playingTrack = () => levels.find(track => track.id === state?.id);
+
+  installWidthGrip(host.querySelector('#mode-song-width'), position);
+  setIcon(video, SquarePlay);
+  video.onclick = () => {
+    const url = playingTrack()?.song;
+    if (url) openVideo(url).catch(error => notice(error.message));
+  };
 
   function describePosition() {
     const duration = state?.duration;
@@ -27,7 +79,7 @@ export function createModeSongPlayer(host, { send, notice, setCommand }) {
   }
 
   function render() {
-    const track = state ? levels.find(track => track.id === state.id) : level;
+    const track = state ? playingTrack() : level;
     const verb = state ? (state.paused ? 'Resume' : 'Pause') : 'Play';
     const label = track?.song ? `${verb} ${track.label} YHWH song` : '';
     if (command !== label) {

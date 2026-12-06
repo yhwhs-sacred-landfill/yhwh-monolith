@@ -82,7 +82,9 @@ const verseUI = createVerseUI({ call, modal, notice });
 const circusUI = createCircus(() => call('circus'));
 const tabs = [], commands = new Map(), listeners = new Map(), focusViews = new Map();
 const songPlayer = createModeSongPlayer($('#mode-song-player'), {
-  send: (...args) => call('song:control', ...args), notice,
+  send: (...args) => call('song:control', ...args),
+  openVideo: url => call('external', url),
+  notice,
   setCommand(name) {
     if (name) addCommand({ id: 'play-mode-song', name, run: songPlayer.toggle });
     else commands.delete('play-mode-song');
