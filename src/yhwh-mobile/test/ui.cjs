@@ -358,7 +358,8 @@ async function main() {
         await page.screenshot({ path: path.join(deviceArtifacts, 'failure.png') }); throw error;
       }
       await require('../../test/initial-ui.cjs')(page, deviceArtifacts);
-      await page.evaluate(() => window.YHWH.run('eternal'));
+      await page.locator('#mobile-nav [data-command="mobile-actions"]').tap();
+      await page.locator('#mobile-dialog').getByRole('button', { name: 'Eternal', exact: true }).tap();
       const help = page.locator('[data-panel=yhwh-chat]');
       await help.getByRole('textbox', { name: 'Message YHWH' }).fill('Where am I?');
       await help.getByRole('button', { name: 'Send', exact: true }).click();
