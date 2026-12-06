@@ -1,4 +1,4 @@
-/* Everforest's document palette and the vault's ld.css heading colors. */
+/* Everforest-inspired syntax and the vault's ld.css heading colors. */
 body {
   --editor-color-scheme: dark;
   --write-paper: #2f383e;
@@ -7,11 +7,14 @@ body {
   --write-muted: #9aa79d;
   --write-line: #4a555b;
   --write-active: #83c09212;
-  --write-selection: #525c62;
+  --write-selection: #4c3e48;
   --write-match: #404d44;
   --write-selected-match: #50664f;
-  --write-link: #83c092;
-  --write-punctuation: #a4b2ac;
+  --write-link: #79b78e;
+  --write-link-hover: #a7c080;
+  --write-code: #283237;
+  --write-comment: #9aa79d;
+  --write-punctuation: #aab6ac;
   --write-red: #e67e80;
   --write-orange: #e69875;
   --write-yellow: #dbbc7f;
@@ -40,6 +43,9 @@ body.theme-light {
   --write-match: #ece8bc;
   --write-selected-match: #d9d59f;
   --write-link: #356653;
+  --write-link-hover: #4b682d;
+  --write-code: #f6f1dd;
+  --write-comment: #616d62;
   --write-punctuation: #66766d;
   --write-red: #a6313c;
   --write-orange: #8d4b24;
@@ -121,15 +127,19 @@ body.theme-light {
 .document-content[data-language='markdown'].large-text { --document-font-size: calc(var(--editor-size) * 1.15); }
 .document-content[data-language='markdown'].large-text .reading-view { font-size: calc(var(--editor-size) * 1.3); }
 
-.syntax-comment { color: var(--write-muted); }
+.syntax-comment { color: var(--write-comment); font-style: italic; }
+.syntax-meta { color: var(--write-purple); }
+.syntax-quote { color: var(--write-muted); }
 .syntax-punctuation { color: var(--write-punctuation); }
 .syntax-keyword { color: var(--write-purple); }
 .syntax-operator { color: var(--write-aqua); }
 .syntax-value { color: var(--write-yellow); }
 .syntax-string { color: var(--write-green); }
+.syntax-property { color: var(--write-green); }
 .syntax-function { color: var(--write-blue); }
 .syntax-type { color: var(--write-orange); }
-.syntax-tag { color: var(--write-red); }
+.syntax-tag, .syntax-error { color: var(--write-red); }
+.syntax-special { color: var(--write-orange); }
 .syntax-link { color: var(--write-link); }
 .syntax-bold { font-weight: 650; }
 .syntax-italic { font-style: italic; }
@@ -165,7 +175,13 @@ body.theme-light {
 .reading-view :is(h1, h2, h3, h4, h5, h6) { margin: 1.2em 0 .45em; }
 .reading-view > :first-child { margin-top: 0; }
 .reading-view p { white-space: pre-wrap; tab-size: 4; }
-.reading-view a, .live-link { color: var(--write-link); text-decoration: underline; text-underline-offset: .18em; }
+.reading-view a, .live-link, .source-link { color: var(--write-link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 75%, transparent); text-underline-offset: .18em; }
+.reading-view a:is([href^='http:'], [href^='https:'], [href^='mailto:']),
+.live-link:is([data-live-link^='http:'], [data-live-link^='https:'], [data-live-link^='mailto:']) { color: var(--write-blue); }
+.reading-view a:is(:hover, :focus-visible),
+body.mod-follow :is(.live-link, .source-link):hover { color: var(--write-link-hover); text-decoration-color: currentColor; }
+.reading-view a:focus-visible { outline: 1px solid var(--write-link); outline-offset: 2px; }
+.reading-view :is(h1, h2, h3, h4, h5, h6) { scroll-margin-block-start: .6em; }
 .reading-view li::marker, .live-marker { color: var(--write-aqua); }
 .reading-view li:has(> .reading-task, > p > .reading-task) { list-style-type: none; }
 .reading-task { color: var(--write-blue); }
@@ -196,12 +212,12 @@ body.theme-light {
 .reading-view code {
   color: inherit;
   font-family: var(--document-mono);
-  background: var(--write-toolbar);
+  background: var(--write-code);
   border-radius: 4px;
 }
 .reading-view :not(pre) > code { padding: .12em .28em; }
 .reading-view pre {
-  background: var(--write-toolbar);
+  background: var(--write-code);
   border: 1px solid var(--write-line);
   border-radius: 6px;
   padding: 14px 16px;
@@ -211,13 +227,13 @@ body.theme-light {
   font-size: .86em;
 }
 .reading-view pre code { font-size: inherit; }
-.live-fence { background: var(--write-toolbar); font-family: var(--document-mono); font-size: .87em; }
+.live-fence { background: var(--write-code); font-family: var(--document-mono); font-size: .87em; }
 .live-fence-start { border-radius: 6px 6px 0 0; }
 .live-fence-end { border-radius: 0 0 6px 6px; }
 .live-emphasis { font-style: italic; }
 .live-strong { font-weight: 650; }
 .live-strike { text-decoration: line-through; }
-body.mod-follow .live-link { cursor: pointer; }
+body.mod-follow :is(.live-link, .source-link) { cursor: pointer; }
 
 body[data-editing-text] .statusbar {
   min-height: 30px;

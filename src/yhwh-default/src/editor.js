@@ -9,7 +9,8 @@ import { languages, description } from '../../lib/editor-language.mjs';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { indentWithTab, insertTab } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
-import { liveMarkdown, wikiLinks, wikiPattern } from './live-markdown.js';
+import { liveMarkdown, wikiLinks } from './live-markdown.js';
+import { headingID, wikiPattern, wikiReference } from '../../lib/wiki-link.mjs';
 import { highlightTree, tags } from '@lezer/highlight';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
@@ -22,7 +23,11 @@ marked.use({ renderer: {
   },
 }, extensions: [{
   name: 'wikilink', level: 'inline', start: text => text.indexOf('[['),
-  tokenizer(text) { const match = wikiPattern.exec(text); if (match) { const [href, label] = match[1].split('|'); return { type: 'wikilink', raw: match[0], href, label: label || href }; } },
+  tokenizer(text) {
+    const match = wikiPattern.exec(text);
+    const link = match && wikiReference(match[1]);
+    if (link) return { type: 'wikilink', raw: match[0], ...link };
+  },
   renderer(token) { return `<a class="internal-link" href="${escapeAttribute(token.href)}">${escapeAttribute(token.label)}</a>`; },
 }] });
 export function renderMarkdown(text, filename, context) {
@@ -37,7 +42,7 @@ export function renderMarkdown(text, filename, context) {
   if (context === 'chat') return template.innerHTML;
   const ids = new Set();
   for (const heading of template.content.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
-    const base = heading.textContent.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-');
+    const base = headingID(heading.textContent);
     let id = base, index = 1;
     while (ids.has(id)) id = base + '-' + index++;
     if (id) { heading.id = id; ids.add(id); }
@@ -52,6 +57,28 @@ export function renderMarkdown(text, filename, context) {
     }
   }
   return template.innerHTML;
+}
+
+export function sectionTarget(container, fragments) {
+  const [last] = fragments.slice(-1);
+  if (fragments.length === 1) {
+    for (const id of new Set([last, headingID(last)])) {
+      if (!id) continue;
+      const target = container.querySelector('#' + CSS.escape(id));
+      if (target) return target;
+    }
+    return null;
+  }
+  const path = fragments.map(headingID);
+  const parents = [];
+  for (const heading of container.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
+    const level = Number(heading.tagName[1]);
+    while (parents.length && parents.at(-1).level >= level) parents.pop();
+    parents.push({ name: headingID(heading.textContent), level });
+    if (parents.length >= path.length
+        && parents.slice(-path.length).every(({ name }, index) => name === path[index])) return heading;
+  }
+  return null;
 }
 
 function markdownProperties(text) {
@@ -73,16 +100,20 @@ const markdownHeadings = HighlightStyle.define([1, 2, 3, 4, 5, 6].map(level => (
   tag: tags['heading' + level], class: 'cm-header-' + level,
 })), { scope: markdownLanguage });
 const syntax = HighlightStyle.define([
-  { tag: [tags.comment, tags.meta, tags.documentMeta, tags.quote], class: 'syntax-comment' },
+  { tag: tags.comment, class: 'syntax-comment' },
+  { tag: [tags.meta, tags.documentMeta, tags.processingInstruction], class: 'syntax-meta' },
+  { tag: tags.quote, class: 'syntax-quote' },
   { tag: [tags.punctuation, tags.separator, tags.bracket], class: 'syntax-punctuation' },
   { tag: [tags.keyword, tags.modifier, tags.operatorKeyword], class: 'syntax-keyword' },
-  { tag: [tags.operator, tags.escape], class: 'syntax-operator' },
+  { tag: tags.operator, class: 'syntax-operator' },
   { tag: [tags.number, tags.bool, tags.null, tags.atom, tags.color, tags.unit, tags.changed], class: 'syntax-value' },
-  { tag: [tags.string, tags.character, tags.regexp, tags.attributeValue, tags.propertyName, tags.inserted], class: 'syntax-string' },
+  { tag: [tags.string, tags.character, tags.attributeValue, tags.inserted], class: 'syntax-string' },
+  { tag: tags.propertyName, class: 'syntax-property' },
   { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.labelName, tags.namespace], class: 'syntax-function' },
-  { tag: [tags.special(tags.variableName), tags.macroName], class: 'syntax-operator' },
+  { tag: [tags.special(tags.variableName), tags.macroName, tags.regexp, tags.escape], class: 'syntax-special' },
   { tag: [tags.typeName, tags.className, tags.attributeName, tags.annotation], class: 'syntax-type' },
-  { tag: [tags.tagName, tags.deleted, tags.invalid], class: 'syntax-tag' },
+  { tag: tags.tagName, class: 'syntax-tag' },
+  { tag: [tags.deleted, tags.invalid], class: 'syntax-error' },
   { tag: [tags.link, tags.url], class: 'syntax-link' },
   { tag: tags.monospace, class: 'md-inline-code' },
   { tag: tags.strong, class: 'syntax-bold' },
@@ -147,7 +178,7 @@ function languageExtensions(name, support) {
 }
 
 function presentationExtensions(name, mode, follow) {
-  if (name === 'markdown') return mode === 'live' ? liveMarkdown(follow) : [];
+  if (name === 'markdown') return liveMarkdown(follow, mode === 'live');
   return [lineNumbers(), name === 'plain' ? [] : foldGutter()];
 }
 

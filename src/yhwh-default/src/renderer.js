@@ -4,9 +4,10 @@ const ui = interfaceText(interfaceCopy);
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { createEditor, loadEditorLanguage, setLanguage, setEditorMode, formatText, renderMarkdown, applyDocumentStyle, highlightMarkdownBlocks } from './editor.js';
+import { createEditor, loadEditorLanguage, setLanguage, setEditorMode, formatText, renderMarkdown, applyDocumentStyle, highlightMarkdownBlocks, sectionTarget } from './editor.js';
 import { languages, languageID, languageLabel, fileExtension } from '../../lib/editor-language.mjs';
 import { linkAt } from './live-markdown.js';
+import { resolveLocalLink } from '../../lib/wiki-link.mjs';
 import { createVerseUI } from './verses.js';
 import { createCircus } from './circus.js';
 import verseCopy from '../../../etc/default/text-verses.json';
@@ -896,6 +897,8 @@ async function openFile(filename, tab = active(), options = {}) {
   file.languageReasons = previous?.languageReasons || new Map();
   if (file.languageSelection !== 'auto') file.language = file.languageSelection;
   file.mode = file.language === 'markdown' ? tab.markdownEditMode : 'source';
+  const readDictionary = file.language === 'markdown' && file.dictionary && !options.edit
+    && (!previous || previous.mode === 'reading');
   tab.file = file; tab.dirty = false; tab.autosaveError = null;
   if (filenameParent === tab.cwd) tab.config = file.config;
   tab.selected = new Set([file.path]);
@@ -934,6 +937,7 @@ async function openFile(filename, tab = active(), options = {}) {
   }
   tab.expanded = '';
   tab.document.dataset.language = file.language; tab.document.dataset.mode = file.mode;
+  if (readDictionary) changeMarkdownMode(tab, 'reading');
   if (tab.id === activeId) {
     update();
     if (revision === tab.focusRevision || tab.document.contains(document.activeElement) || document.activeElement === document.body) {
@@ -2306,7 +2310,7 @@ async function openRequest(opening) {
   if (opening.theme) { temporaryEnergy = themeEnergy(opening.theme); applyConfig(active().config); }
 }
 
-function followLink({ href, wiki, newTab, anchor }) {
+function followLink({ href, wiki, newTab: separateTab, anchor }) {
   const tab = active();
   if (!href || !tab) return;
   const follow = async () => {
@@ -2314,20 +2318,30 @@ function followLink({ href, wiki, newTab, anchor }) {
     if (/^[a-z][\w+.-]*:/i.test(href) && !/^[a-z]:[/\\]/i.test(href)) return;
     const hash = href.indexOf('#');
     const decode = value => { try { return decodeURIComponent(value); } catch { return value; } };
-    const name = decode(hash < 0 ? href : href.slice(0, hash));
-    const heading = hash < 0 ? '' : decode(href.slice(hash + 1));
+    const target = hash < 0 ? href : href.slice(0, hash);
+    const name = wiki ? target : decode(target);
+    const heading = hash < 0 ? '' : href.slice(hash + 1);
     const chatDirectory = anchor?.closest('.conversation-log') && tab.chatThread?.directory;
+    const root = tab.worldName === 'folder' && !chatDirectory ? tab.worldRoot : null;
     let destination = tab;
     if (name) {
-      let filename = join(chatDirectory || parent(tab.file?.linkPath || tab.file?.path || join(tab.cwd, '_')), name);
-      let info;
-      try { info = await call('path:stat', filename); }
-      catch (error) {
-        if (!wiki || !/ENOENT|not found|does not exist/i.test(error.message) || /\.md$/i.test(filename)) throw error;
-        filename += '.md'; info = await call('path:stat', filename);
+      const directory = chatDirectory || (tab.file ? parent(root ? tab.file.path : tab.file.linkPath || tab.file.path) : tab.cwd);
+      const request = {
+        name, directory, root, wiki, windows: boot.platform === 'win32',
+        stat: filename => call('path:stat', filename), list: folder => call('directory:list', tab.id, folder),
+      };
+      const info = await resolveLocalLink(request).catch(error => {
+        const decoded = decode(name);
+        if (wiki && decoded !== name && error.message.startsWith('Link target not found:')) {
+          return resolveLocalLink({ ...request, name: decoded });
+        }
+        throw error;
+      });
+      if (active() !== tab) return;
+      if (separateTab) {
+        destination = root ? await openFolderView(root) : await newTab(info.directory ? info.path : parent(info.path));
       }
-      if (newTab) destination = await newTab(info.directory ? info.path : parent(info.path));
-      if (info.directory) { if (!newTab) await navigateFiles(info.path, tab); return; }
+      if (info.directory) { await navigateFiles(info.path, destination); return; }
       const readNext = !!anchor?.closest('.reading-view');
       if (!await openFile(info.path, destination)) return;
       if (readNext && active() === destination && destination.file?.language === 'markdown') readingView();
@@ -2335,10 +2349,12 @@ function followLink({ href, wiki, newTab, anchor }) {
     if (heading && active() === destination && (name || !chatDirectory)) {
       const mail = anchor?.closest('.mail-message');
       if (!mail) readingView();
-      const container = mail || destination.document;
-      const slug = heading.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-');
-      const target = [heading, slug].filter(Boolean).map(id => container.querySelector('#' + CSS.escape(id))).find(Boolean);
-      target?.scrollIntoView({ block: 'start' });
+      const container = mail || destination.document.querySelector('.reading-view');
+      if (!container) return;
+      const headings = wiki ? heading.split('#').map(decode) : [decode(heading)];
+      const target = sectionTarget(container, headings);
+      if (!target) { notice(`Heading not found: ${headings.at(-1)}`); return; }
+      target.scrollIntoView({ block: 'start' });
     }
   };
   return follow().catch(error => notice(error.message));

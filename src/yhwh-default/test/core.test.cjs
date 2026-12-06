@@ -113,6 +113,33 @@ async function rc(directory, text) { await fs.mkdir(directory, { recursive: true
   assert.equal(detect('/other/anything', 'text/plain', '', rules).language, 'markdown');
   assert.equal(detect('/other/doc.pdf', 'application/pdf', '', 'extension\tpdf\tmarkdown').viewer, 'pdf');
  });
+ test('extensionless dictionary notes keep their links and resolve within the selected folder', async () => {
+  const { fileType } = require('../../lib/file-type.cjs');
+  const { resolveLocalLink, wikiReference } = require('../../lib/wiki-link.mjs');
+  const detect = (name, content) => fileType(name, Buffer.from(content), {}, 'text/plain');
+  assert.equal(detect('less', '# less\n\n[[_3c|<]]\n').language, 'markdown');
+  assert.equal(detect('_3c', '# <\n\n∎\n').dictionary, true);
+  assert.equal(detect('profile', '# shell\n\n[[ yes ]]\n').language, 'shell');
+  assert.equal(detect('less', '# less\n\n[[_3c|<]]\n').viewer, null);
+  assert.deepEqual(wikiReference(' _3c | < '), { href: '_3c', label: '<', labelStart: 7, labelEnd: 8 });
+  const entries = ['less', 'less.md', 'sub/closest.md', 'child/other.md', '_3c'].map(name =>
+    ({ name: name.split('/').at(-1), path: '/dict/' + name, directory: false }));
+  const folders = ['sub', 'child'].map(name => ({ name, path: '/dict/' + name, directory: true }));
+  const files = [...entries, ...folders];
+  const resolve = name => resolveLocalLink({ name, directory: '/dict/sub', root: '/dict', wiki: true,
+    stat: async path => {
+      const chosen = files.find(item => item.path === path);
+      if (!chosen) throw new Error('ENOENT');
+      return chosen;
+    },
+    list: async dir => files.filter(item => item.path.slice(0, item.path.lastIndexOf('/')) === dir),
+  });
+  assert.equal((await resolve('less')).path, '/dict/less');
+  assert.equal((await resolve('closest')).path, '/dict/sub/closest.md');
+  assert.equal((await resolve('/_3c')).path, '/dict/_3c');
+  assert.equal((await resolve('other')).path, '/dict/child/other.md');
+  await assert.rejects(() => resolve('../../other'), /leaves this folder view/);
+ });
  test('text saves preserve symlinks; conflicts and filename collisions preserve the existing data', async t => {
   const base = await fixture(t), filename = path.join(base, 'one'), alias = path.join(base, 'alias'), other = path.join(base, 'two');
   await files.create(filename); await fs.symlink(filename, alias); await fs.writeFile(other, 'other');

@@ -1,4 +1,5 @@
 const { filenameLanguage, normalizeLanguage, normalizeMime, fileName, fileExtension, applyLanguageRules } = require('./editor-language.mjs');
+const { isDictionaryNote } = require('./wiki-link.mjs');
 const mimeLanguages = {
   'application/x-shellscript': 'shell', 'text/x-shellscript': 'shell',
   'application/x-perl': 'perl', 'application/x-ruby': 'ruby',
@@ -65,7 +66,9 @@ function fileType(filename, prefix, config = {}, mime = '', languageRules = '') 
   // MIME registries use .ts and .tsx for both source code and XML formats.
   const sharedExtension = ['text/vnd.trolltech.linguist', 'application/x-tiled-tsx'].includes(mime);
   const specificJavaScript = mimeLanguage === 'javascript' && ['jsx', 'tsx', 'typescript'].includes(nameLanguage);
-  const detected = (sharedExtension ? byContents(prefix) : undefined)
+  const dictionary = isDictionaryNote(name, prefix);
+  const detected = (dictionary ? 'markdown' : undefined)
+    || (sharedExtension ? byContents(prefix) : undefined)
     || (specificJavaScript ? nameLanguage : mimeLanguage)
     || nameLanguage || byContents(prefix) || 'plain';
   let language = detected;
@@ -79,6 +82,6 @@ function fileType(filename, prefix, config = {}, mime = '', languageRules = '') 
   language = applyLanguageRules(languageRules, filename, mime || 'application/octet-stream', language);
   const viewer = mime === 'application/pdf' ? 'pdf' : mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : ['xlsx', 'xls', 'xlsm', 'ods'].includes(extension) || /spreadsheet|ms-excel/.test(mime) ? 'spreadsheet' : ['csv', 'tsv'].includes(extension) || ['text/csv', 'text/tab-separated-values'].includes(mime) ? 'table' : null;
   const external = viewer ? viewer !== 'pdf' && !mediaViewer(viewer) : !!mime && !['application/octet-stream', 'inode/x-empty', 'application/x-empty', 'application/x-zerosize'].includes(mime) && !mime.startsWith('text/') && detected === 'plain';
-  return { mime: mime || 'application/octet-stream', language, viewer, external };
+  return { mime: mime || 'application/octet-stream', language, viewer, external, ...(dictionary && { dictionary }) };
 }
 module.exports = { fileType, mediaViewer, imageName: name => extensionMimes[fileExtension(name)]?.startsWith('image/') || false };

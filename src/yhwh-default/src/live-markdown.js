@@ -1,7 +1,7 @@
 import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
+import { wikiPattern, wikiReference } from '../../lib/wiki-link.mjs';
 
-export const wikiPattern = /^\[\[([^\]\n]+)\]\]/;
 export const wikiLinks = {
   defineNodes: ['WikiLink'],
   parseInline: [{
@@ -47,9 +47,11 @@ const containsSelection = (state, from, to) =>
   state.selection.ranges.some(range => range.from <= to && range.to >= from);
 
 export function linkAt(state, position) {
-  for (let node = syntaxTree(state).resolveInner(position, -1); node; node = node.parent) {
-    const link = linkParts(state, node);
-    if (link) return link;
+  for (const side of [-1, 1]) {
+    for (let node = syntaxTree(state).resolveInner(position, side); node; node = node.parent) {
+      const link = linkParts(state, node);
+      if (link) return link;
+    }
   }
   return null;
 }
@@ -57,9 +59,9 @@ export function linkAt(state, position) {
 function linkParts(state, node) {
   const { name, from, to } = node;
   if (name === 'WikiLink') {
-    const parts = state.sliceDoc(from + 2, to - 2).split('|', 2);
-    const href = parts[0].trim();
-    return href && { href, wiki: true, start: parts[1] ? from + 3 + parts[0].length : from + 2, end: to - 2 };
+    const reference = wikiReference(state.sliceDoc(from + 2, to - 2));
+    return reference && { href: reference.href, wiki: true,
+      start: from + 2 + reference.labelStart, end: from + 2 + reference.labelEnd };
   }
   if (!['Link', 'Autolink', 'URL'].includes(name)) return null;
   if (name === 'URL') {
@@ -75,7 +77,7 @@ function linkParts(state, node) {
   return href && end > from + 1 && { href, start: from + 1, end };
 }
 
-function decorations(view) {
+function decorations(view, preview) {
   const { state } = view, ranges = [];
   const hide = (from, to) => { if (from < to) ranges.push(hidden.range(from, to)); };
   const visited = new Set();
@@ -86,7 +88,12 @@ function decorations(view) {
       const key = name + ':' + from + ':' + to;
       if (visited.has(key)) return;
       visited.add(key);
-      const active = containsSelection(state, from, to);
+      const active = preview && containsSelection(state, from, to);
+      if (!preview) {
+        const link = linkParts(state, node);
+        if (link) ranges.push(mark('source-link', { 'data-live-link': link.href, 'data-wiki': String(!!link.wiki) }).range(from, to));
+        return;
+      }
       if (inline[name]) {
         const [style, delimiter] = inline[name];
         if (!active) for (const token of node.getChildren(delimiter)) hide(token.from, token.to);
@@ -127,13 +134,13 @@ function decorations(view) {
   return Decoration.set(ranges, true);
 }
 
-export function liveMarkdown(follow) {
+export function liveMarkdown(follow, preview) {
   return [
     ViewPlugin.fromClass(class {
-      constructor(view) { this.decorations = decorations(view); }
+      constructor(view) { this.decorations = decorations(view, preview); }
       update(update) {
         if (update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) {
-          this.decorations = decorations(update.view);
+          this.decorations = decorations(update.view, preview);
         }
       }
     }, { decorations: plugin => plugin.decorations }),
