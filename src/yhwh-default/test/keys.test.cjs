@@ -141,9 +141,7 @@ test('numbered tabs, Vim directions and terminal input share one default keymap'
     }
     for (const modifiers of ['ctrl', 'alt', 'ctrl/shift', 'alt/shift', 'ctrl/alt/shift']) {
       for (const direction of ['left', 'down', 'up', 'right']) {
-        const command = modifiers === 'alt' && context !== 'terminal'
-          ? { left: 'back', right: 'forward', up: context === 'files' ? 'parent' : undefined }[direction] : undefined;
-        assert.equal(bindingFor(config, `${modifiers}/${direction}`, context)?.command, command);
+        assert.equal(bindingFor(config, `${modifiers}/${direction}`, context), undefined);
       }
     }
   }
@@ -193,7 +191,7 @@ test('retired defaults upgrade without changing customized, executable or symlin
   assert.equal(await fs.readFile(source, 'utf8'), legacy);
   const loaded = await keys.load({ userDirectory: base, prefixes: [base], values: {} });
   assert.equal(loaded.bindings.find(binding => binding.combo === 'alt/1').command, 'tab-1');
-  assert.equal(loaded.bindings.find(binding => binding.combo === 'alt/up').when, 'files');
+  assert.equal(loaded.bindings.find(binding => binding.combo === 'alt/up'), undefined);
 });
 
 test('Bash tabs read the host bashrc before bshrc and discover its live commands', async t => {

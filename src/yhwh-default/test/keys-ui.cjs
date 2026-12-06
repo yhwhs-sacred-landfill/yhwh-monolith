@@ -56,7 +56,14 @@ const path = require('node:path');
     assert.equal(await page.locator('#dialog').isVisible(), false);
     await page.locator('#location').fill(directory);
     await page.keyboard.press('Control+Shift+b');
-    await page.waitForFunction(() => window.YHWH.active().expanded === 'terminal');
+    await page.waitForFunction(() => window.YHWH.active().expanded === 'terminal').catch(async error => {
+      error.message += '\n' + JSON.stringify(await page.evaluate(() => ({
+        expanded: window.YHWH.active().expanded, toast: document.querySelector('#toast').textContent,
+        hasTerminal: Boolean(window.YHWH.active().terminalId),
+        command: window.YHWH.active().config.keys.bindings.find(binding => binding.combo === 'ctrl/shift/b')?.command,
+      })));
+      throw error;
+    });
     assert.equal(await page.locator('#files').isVisible(), true);
     assert.equal(await page.locator('#terminal-panel').isVisible(), true);
     await page.waitForFunction(() => document.activeElement === window.YHWH.active().terminal.textarea);
