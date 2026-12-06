@@ -181,7 +181,7 @@ export function installMobile(app, storage) {
       const title = tab.customTitle || tab.file?.name || tab.cwd.split('/').at(-1) || tab.cwd;
       const button = document.createElement('button'); button.textContent = `${tab.dirty ? '● ' : ''}${title}`; button.setAttribute('aria-current', String(tab.id === app.active().id));
       button.onclick = () => { document.querySelector(`#tabs [data-tab="${tab.id}"]`).click(); dialog.close(); };
-      const close = document.createElement('button'); close.textContent = '×'; close.setAttribute('aria-label', `Close ${button.textContent}`);
+      const close = document.createElement('button'); close.textContent = '×'; close.setAttribute('aria-label', `Close ${title}`);
       close.onclick = () => { dialog.close(); document.querySelector(`#tabs [data-close-tab="${tab.id}"]`).click(); };
       row.append(button, close); content.append(row);
     }
