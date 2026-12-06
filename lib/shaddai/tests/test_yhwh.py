@@ -184,10 +184,14 @@ class YhwhTTYTests(unittest.TestCase):
         inbox = Path(self.env["SHADDAI_PREFIX"]) / "var/inbox.json"
         received = json.dumps({"letters": {"covenant": {"read": False, "at": 1}}, "last": 1})
         put(inbox, received)
-        tty = self.launch()
+        tty = self.launch(size=(30, 80))
         tty.shows("[ ] χρ")
-        self.command(tty, "Toggle developer mode")
+        header = tty.screen.display[0]
+        self.assertTrue(header.endswith(" [ ] χρ "))
+        column = header.index("[ ] χρ") + 2
+        tty.send(f"\x1b[<0;{column};1M\x1b[<0;{column};1m".encode())
         tty.shows("[x] ιχ")
+        self.assertEqual(tty.screen.display[0], header.replace("[ ] χρ", "[x] ιχ"))
         self.command(tty, "Inbox")
         tty.send(b"All emails\r")
         tty.shows("All emails · YHWH-ness")
@@ -197,6 +201,11 @@ class YhwhTTYTests(unittest.TestCase):
         tty.shows("To: Dave")
         tty.shows("Dave. I can hear you knocking.")
         self.assertEqual(inbox.read_text(), received)
+        self.command(tty, "Toggle developer mode")
+        tty.shows("[ ] χρ")
+        tty.shows("Inbox")
+        tty.send(b"All emails\r")
+        tty.shows("Unknown command: All emails")
 
     def test_panel_shortcuts_cycle_and_resize_from_inside_the_shell(self):
         put(self.user / "rc", "/\n    terminal=false\n")

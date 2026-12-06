@@ -2221,13 +2221,10 @@ function readPresence() {
 let presence = { letters: [], steps: [], enabled: false, ...readPresence() };
 const developerMode = $('#developer-mode');
 const developerKey = 'yhwh:developer-mode';
-function labelDeveloperMode() { developerMode.nextElementSibling.textContent = developerMode.checked ? 'ιχ' : 'χρ'; }
 developerMode.checked = localStorage.getItem(developerKey) === 'true';
-labelDeveloperMode();
 bridge.setDeveloperMode?.(developerMode.checked);
 developerMode.onchange = () => {
   localStorage.setItem(developerKey, String(developerMode.checked));
-  labelDeveloperMode();
   bridge.setDeveloperMode?.(developerMode.checked);
   if (!developerMode.checked) for (const tab of tabs) tab.mailPreview = null;
   if (active()?.focusView === 'inbox') renderInbox();

@@ -31,6 +31,10 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 .developer-mode { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 5px; padding: 4px; border-radius: 5px; color: var(--muted); font-size: .875rem; cursor: pointer; }
 .developer-mode input { margin: 0; accent-color: var(--purple); cursor: inherit; }
 .developer-mode:has(:checked) { color: var(--purple); }
+.developer-mode-glyphs { display: grid; place-items: center; white-space: nowrap; }
+.developer-mode-glyphs > span { grid-area: 1 / 1; }
+.developer-mode input:checked + .developer-mode-glyphs .xp,
+.developer-mode input:not(:checked) + .developer-mode-glyphs .ix { visibility: hidden; }
 .brand { display: flex; align-items: center; gap: 8px; padding: 0; font-size: .8125rem; letter-spacing: .18em; color: var(--muted); --ld-size: 26px; --shan-san-width: 36px; }
 .brand .edition-mark { color: var(--text); opacity: .85; }
 .paleo { font-family: Phoenician, serif; font-size: 30px; letter-spacing: 4px; color: var(--gold); direction: rtl; display: inline-block; }

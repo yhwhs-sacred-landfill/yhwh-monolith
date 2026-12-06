@@ -41,6 +41,10 @@
 .yhwh-tools code { flex: 1; overflow-wrap: anywhere; }
 .yhwh-developer-mode { display: inline-flex; align-items: center; gap: 5px; padding-inline: 4px; color: var(--text-muted); cursor: pointer; }
 .yhwh-developer-mode:has(:checked) { color: var(--interactive-accent); }
+.yhwh-developer-glyphs { display: grid; place-items: center; white-space: nowrap; }
+.yhwh-developer-glyphs > span { grid-area: 1 / 1; }
+.yhwh-developer-mode input:checked + .yhwh-developer-glyphs .xp,
+.yhwh-developer-mode input:not(:checked) + .yhwh-developer-glyphs .ix { visibility: hidden; }
 .yhwh-universe-tools button { display: inline-flex; align-items: center; gap: 5px; }
 .yhwh-universe-tools button:first-child { color: var(--yhwh-accent); }
 .yhwh-directory-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 2px; max-inline-size: 24rem; }

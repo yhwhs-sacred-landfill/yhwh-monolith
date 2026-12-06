@@ -7,16 +7,21 @@ module.exports = async function checkMailPreview(page) {
   const catalog = page.getByRole('button', { name: 'All emails', exact: true });
   const picker = page.getByRole('combobox', { name: 'Preview mode' });
   const state = () => page.evaluate(() => localStorage.getItem('yhwh:presence:v1'));
+  const headerLayout = () => page.locator('.titlebar, .titlebar > *').evaluateAll(elements =>
+    elements.map(element => element.getBoundingClientRect().toJSON()));
   await page.evaluate(() => window.YHWH.run('inbox'));
+  await page.evaluate(() => document.fonts.ready);
   assert.equal(await checkbox.isChecked(), false);
   assert.equal(await label.evaluate(element => element.getBoundingClientRect().right <= innerWidth), true);
   assert.equal(await label.innerText(), 'χρ');
   assert.equal(await catalog.count(), 0);
+  const initialLayout = await headerLayout();
   await page.clock.setFixedTime(new Date(2027, 0, 15, 22, 10));
   const before = await state();
   await label.click();
   assert.equal(await checkbox.isChecked(), true);
   assert.equal(await label.innerText(), 'ιχ');
+  assert.deepEqual(await headerLayout(), initialLayout);
   await catalog.click();
   for (const level of ['dawkins', 'nietzsche', 'samuel', 'genesis', 'exodus', 'yue']) {
     await picker.selectOption(level);
@@ -77,6 +82,8 @@ module.exports = async function checkMailPreview(page) {
   await portrait.evaluate(element => element.decode());
   assert.equal(await state(), before);
   await label.click();
+  assert.equal(await label.innerText(), 'χρ');
+  assert.deepEqual(await headerLayout(), initialLayout);
   assert.equal(await page.locator('[data-mail-preview]').count(), 0);
   assert.equal(await catalog.count(), 0);
   await label.click();

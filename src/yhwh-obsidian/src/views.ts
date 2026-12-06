@@ -195,10 +195,12 @@ export class Navigator extends ItemView {
     }
     button(tools, '>_', ui("toggle-navigation-console-ctrl-b"), () => p.run(() => p.toggle(CONSOLE)));
     button(tools, ui("3d"), ui("open-3d-directory"), () => p.run(() => p.show(ATLAS)));
-    const developer = tools.createEl('label', { cls: 'yhwh-developer-mode', attr: { title: 'Developer mode' } });
+    const developer = tools.createEl('label', { cls: 'yhwh-developer-mode', attr: { title: 'χρ user mode / ιχ developer mode' } });
     const checkbox = developer.createEl('input', { type: 'checkbox', cls: 'yhwh-developer-checkbox', attr: { 'aria-label': 'Developer mode' } });
     checkbox.checked = p.settings.developerMode;
-    developer.createSpan({ text: checkbox.checked ? 'ιχ' : 'χρ' });
+    const glyphs = developer.createSpan({ cls: 'yhwh-developer-glyphs', attr: { 'aria-hidden': 'true' } });
+    glyphs.createSpan({ cls: 'xp', text: 'χρ' });
+    glyphs.createSpan({ cls: 'ix', text: 'ιχ' });
     checkbox.onchange = () => p.run(() => p.setDeveloperMode(checkbox.checked));
     const universe = el.createDiv({ cls: 'yhwh-tools yhwh-universe-tools', attr: { role: 'group', 'aria-label': 'Universe controls' } });
     const target = () => { const selected = this.visible[this.index]; return selected instanceof TFolder ? selected.path : p.folder; };

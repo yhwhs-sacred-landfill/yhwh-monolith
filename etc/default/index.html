@@ -31,7 +31,10 @@
     <button id="upgrade-button" class="edition-glyph" data-command="upgrade" title="Upgrade to YHWH Pro!" aria-label="Upgrade to YHWH Pro!">曰</button>
     <button data-command="inbox" title="Inbox" aria-label="Inbox">Inbox<span id="inbox-count"></span></button><button data-command="help" title="Keyboard shortcuts (F1)" aria-label="Keyboard shortcuts">⌨</button>
     <button id="profile-avatar" type="button" data-command="profiles" aria-label="Profiles"><img class="profile-picture" alt=""></button>
-    <label class="developer-mode" title="Developer mode"><input id="developer-mode" type="checkbox" aria-label="Developer mode" autocomplete="off"><span>χρ</span></label>
+    <label class="developer-mode" title="χρ user mode / ιχ developer mode">
+      <input id="developer-mode" type="checkbox" aria-label="Developer mode" autocomplete="off">
+      <span class="developer-mode-glyphs" aria-hidden="true"><span class="xp">χρ</span><span class="ix">ιχ</span></span>
+    </label>
   </header>
   <div class="tab-strip"><nav id="tabs" aria-label="App tabs"></nav><button data-command="new-tab" title="New tab (Ctrl+T)" aria-label="New tab">＋</button><button class="quiet" data-command="palette" title="Command palette (Ctrl+P)">:</button></div>
   <div class="workspace workspace-split mod-root" id="workspace">

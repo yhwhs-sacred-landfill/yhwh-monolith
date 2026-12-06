@@ -603,15 +603,20 @@ class Workspace:
             ("", " Run ", clickable(self.program_prompt)),
             ("", " Settings ", clickable(self.settings)),
             ("", " Inbox ", clickable(self.inbox)),
-            ("", " [x] ιχ " if self.developer_mode else " [ ] χρ ", clickable(self.toggle_developer_mode)),
             ("", " Poke YHWH ", clickable(partial(self.attempt, self.poke_mail, True))),
             ("class:muted", " Need Some Help? ", clickable(self.help_worlds)),
         ])
-        width = 0
+        mode = " [x] ιχ " if self.developer_mode else " [ ] χρ "
+        remaining = self.columns - get_cwidth(mode)
+        if remaining < 0:
+            return []
         for index, (_, text, *_) in enumerate(parts):
-            width += get_cwidth(text)
-            if width > self.columns:
-                return parts[:index]
+            width = get_cwidth(text)
+            if width > remaining:
+                del parts[index:]
+                break
+            remaining -= width
+        parts.extend([("", " " * remaining), ("", mode, clickable(self.toggle_developer_mode))])
         return parts
 
     def reader_bar(self):
@@ -2597,12 +2602,19 @@ class Workspace:
         self.show("Take a walk", "\n".join(rows))
 
     def toggle_developer_mode(self):
+        enabled = not self.developer_mode
+
         def change(state):
-            state["enabled"] = not self.developer_mode
+            state["enabled"] = enabled
             return True
 
         self.services.update("developer-mode", change)
-        self.developer_mode = not self.developer_mode
+        self.developer_mode = enabled
+
+        back = self.reader_return
+        if not enabled and self.reading and getattr(back, "func", back) in (self.mail_preview, self.mail_preview_levels):
+            self.reader_return = self.inbox
+            self.close_reader()
 
     def poke_mail(self, pressed=False):
         message, due = self.services.poke(pressed=pressed, immediate=pressed and self.developer_mode)
