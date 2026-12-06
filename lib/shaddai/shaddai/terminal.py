@@ -428,9 +428,10 @@ def cell_style(fg, bg, bold, italic, underline, strike, reverse, blink):
 
 
 class TerminalControl(UIControl):
-    def __init__(self, shell, focus, focused, mouse_enabled):
+    def __init__(self, shell, focus, focused, mouse_enabled, *, on_scroll=None):
         self.shell, self.focus, self.focused = shell, focus, focused
         self.mouse_enabled = mouse_enabled
+        self.on_scroll = on_scroll
         self.size = None
 
     def is_focusable(self):
@@ -463,6 +464,8 @@ class TerminalControl(UIControl):
     def mouse_handler(self, event):
         if not self.mouse_enabled():
             return NotImplemented
+        if self.on_scroll and event.event_type in (MouseEventType.SCROLL_UP, MouseEventType.SCROLL_DOWN):
+            return self.on_scroll(event.event_type == MouseEventType.SCROLL_UP)
         shell = self.shell()
         if shell and not shell.selecting and MouseModifier.SHIFT not in event.modifiers and shell.send_mouse(event):
             if event.event_type == MouseEventType.MOUSE_DOWN and not self.focused():

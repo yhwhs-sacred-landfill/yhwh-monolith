@@ -137,6 +137,10 @@ export function mountVideo(root, tools, heading, url, file, { button, close, err
     if (handled && !signal.aborted) showControls();
     return handled;
   }
+  video.addEventListener('wheel', event => {
+    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+    if (runKeyAction(event.deltaY < 0 ? 'video-volume-up' : 'video-volume-down')) event.preventDefault();
+  }, { passive: false, signal });
   return {
     video,
     runKeyAction,

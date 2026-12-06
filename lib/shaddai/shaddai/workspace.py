@@ -78,6 +78,7 @@ VIDEO_KEYS = [
     "Left / Right  Seek 10 seconds. Add Shift for 3s, Alt for 10s, Ctrl for 60s, Ctrl+Alt for 5m.",
     "If your terminal limits modifier keys, use h/l for 3s, j/k for 10s, H/L for 60s.",
     "Ctrl+Up/Down  Volume",
+    "Mouse wheel  Volume in the video pane",
     "M  Mute    [ / ]  Speed    Backspace  Normal speed    F / Esc  Enter or exit fullscreen",
 ]
 PANEL_KEYS = {
@@ -327,7 +328,9 @@ class Workspace:
                                         lambda: self.layout.current_control is self.terminal, mouse_enabled)
         self.video_control = TerminalControl(lambda: self.tab.video.shell if self.tab.video else None,
                                              partial(self.focus, "editor"),
-                                             lambda: False, mouse_enabled)
+                                             lambda: False, mouse_enabled,
+                                             on_scroll=lambda up: self.video_action(
+                                                 "video-volume-up" if up else "video-volume-down"))
         self.program_controls = {
             pane: TerminalControl(lambda pane=pane: self.pane_program(pane), partial(self.focus, pane),
                                   lambda pane=pane: self.layout.current_control is self.program_controls[pane], mouse_enabled)
