@@ -817,6 +817,42 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.shows("Plain text document")
         tty.quit()
 
+    def test_mouse_tab_drag_previews_a_gap_and_keeps_the_selected_document(self):
+        root, tty = self.start(args=["readme.txt"], env={"yhwh_terminal": "false"})
+        (root / "third.txt").write_text("Third tab content\n")
+        tty.shows("Plain text document")
+        for filename, text in ((b"alpha", "An Obsidian-style note"), (b"third", "Third tab content")):
+            tty.send(b"\x14\x0f")
+            tty.shows("Quick open")
+            tty.send(filename + b"\r")
+            tty.shows(text)
+
+        def tab_row():
+            return next((y, line) for y, line in enumerate(tty.screen.display, 1)
+                        if all(name in line for name in ("readme.txt", "alpha.md", "third.txt")))
+
+        def mouse(button, x, y, release=False):
+            tty.send(f"\x1b[<{button};{x};{y}{'m' if release else 'M'}".encode())
+
+        y, line = tab_row()
+        first, last = line.index("readme.txt") + 2, line.index("third.txt") + len("third.txt")
+        mouse(0, first, y)
+        mouse(32, last, y)
+        tty.shows("third.txt┃")
+        mouse(0, last, y + 1, release=True)
+        tty.wait_for(lambda _: "┃" not in tab_row()[1])
+        self.assertLess(tab_row()[1].index("readme.txt"), tab_row()[1].index("alpha.md"))
+
+        mouse(0, first, y)
+        mouse(32, last, y)
+        tty.shows("third.txt┃")
+        mouse(0, last, y, release=True)
+        tty.shows("alpha.md  third.txt  readme.txt")
+        tty.shows("Third tab content")
+        tty.send(b"\x1b3")
+        tty.shows("Plain text document")
+        tty.quit()
+
     def test_file_operations_keep_an_open_document_attached_to_its_new_path(self):
         root, tty = self.start()
         tty.shows("readme.txt")
