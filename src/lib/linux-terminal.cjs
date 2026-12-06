@@ -138,12 +138,14 @@ async function linuxTerminal(program, args, { title, env = process.env, desktopC
     }
   }
 
+  const environmentChoice = await command(words(env.TERMINAL));
+  if (environmentChoice) return environmentChoice;
   for (const desktop of settingsDesktops) {
     const launch = await gsettingsTerminal(desktop, false);
     if (launch) return launch;
   }
 
-  for (const choice of [env.TERMINAL, 'xdg-terminal-exec', 'x-terminal-emulator', ...(desktops.includes('kde') ? ['konsole'] : []),
+  for (const choice of ['xdg-terminal-exec', 'x-terminal-emulator', ...(desktops.includes('kde') ? ['konsole'] : []),
     'gnome-terminal', 'konsole', 'ghostty', 'kitty', 'alacritty', 'foot', 'xterm']) {
     const launch = await command(words(choice));
     if (launch) return launch;
