@@ -1,4 +1,5 @@
 import { showWorkspaceDialog } from '../../yhwh-default/src/preview-dialog.js';
+import { installTabDrag } from '../../yhwh-default/src/tab-drag.js';
 import { fileIcons } from '../../yhwh-default/src/file-icons.js';
 import { HOME, legacyPath, normalize } from './bridge.mjs';
 import { mountGuide } from '../../lib/nsh.cjs';
@@ -178,15 +179,71 @@ export function installMobile(app, storage) {
   });
   command('mobile-tabs', 'Manage tabs', () => {
     const dialog = sheet('Tabs'), content = dialog.querySelector('.mobile-sheet-content');
-    for (const tab of app.tabs) {
+    const list = document.createElement('div'), rows = new Map();
+    const status = document.createElement('div');
+    status.className = 'mobile-tab-status';
+    status.setAttribute('role', 'status');
+    list.className = 'mobile-tab-list';
+    function reorder(id, gap) {
+      if (!app.reorderTab(id, gap)) return;
+      const index = app.tabs.findIndex(tab => tab.id === id);
+      status.textContent = `${app.tabTitle(app.tabs[index])} moved to position ${index + 1} of ${app.tabs.length}`;
+    }
+    function makeRow(tab) {
       const row = document.createElement('div'); row.className = 'mobile-tab-row';
-      const title = tab.customTitle || tab.file?.name || tab.cwd.split('/').at(-1) || tab.cwd;
-      const button = document.createElement('button'); button.textContent = `${tab.dirty ? '● ' : ''}${title}`; button.setAttribute('aria-current', String(tab.id === app.active().id));
+      const title = app.tabTitle(tab);
+      row.dataset.tabId = tab.id;
+      row.dataset.dragLabel = title;
+      const button = document.createElement('button'); button.className = 'mobile-tab-title';
+      button.textContent = `${tab.dirty ? '● ' : ''}${title}`; button.setAttribute('aria-current', String(tab.id === app.active().id));
       button.onclick = () => { document.querySelector(`#tabs [data-tab="${tab.id}"]`).click(); dialog.close(); };
       const close = document.createElement('button'); close.textContent = '×'; close.setAttribute('aria-label', `Close ${title}`);
       close.onclick = () => { dialog.close(); document.querySelector(`#tabs [data-close-tab="${tab.id}"]`).click(); };
-      row.append(button, close); content.append(row);
+      const grip = document.createElement('button'), controls = document.createElement('div');
+      grip.className = 'tab-drag-handle'; grip.textContent = '⠿';
+      grip.setAttribute('aria-label', `Reorder ${title}`);
+      grip.setAttribute('aria-expanded', 'false');
+      controls.className = 'mobile-tab-moves'; controls.hidden = true;
+      grip.onclick = () => {
+        const open = controls.hidden;
+        for (const other of list.querySelectorAll('.mobile-tab-moves')) other.hidden = true;
+        for (const other of list.querySelectorAll('.tab-drag-handle')) other.setAttribute('aria-expanded', 'false');
+        controls.hidden = !open;
+        grip.setAttribute('aria-expanded', String(open));
+      };
+      for (const [gapOffset, icon, label] of [[-1, '↑', 'Move up'], [2, '↓', 'Move down']]) {
+        const move = document.createElement('button'); move.textContent = icon;
+        move.setAttribute('aria-label', `${label}: ${title}`);
+        move.onclick = () => reorder(tab.id, app.tabs.indexOf(tab) + gapOffset);
+        controls.append(move);
+      }
+      row.append(grip, controls, button, close);
+      rows.set(tab.id, row);
+      return row;
     }
+    function syncOrder() {
+      const focused = list.contains(document.activeElement) && document.activeElement;
+      for (const [id, row] of rows) {
+        if (!app.tabs.some(tab => tab.id === id)) { row.remove(); rows.delete(id); }
+      }
+      for (const [index, tab] of app.tabs.entries()) {
+        const row = rows.get(tab.id) || makeRow(tab), moves = row.querySelector('.mobile-tab-moves');
+        row.querySelector('.tab-drag-handle').hidden = app.tabs.length < 2;
+        row.querySelector('.mobile-tab-title').setAttribute('aria-current', String(tab === app.active()));
+        moves.firstChild.disabled = index === 0;
+        moves.lastChild.disabled = index === app.tabs.length - 1;
+        if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
+      }
+      if (focused && list.contains(focused)) {
+        const next = focused.disabled ? focused.closest('.mobile-tab-row').querySelector('.tab-drag-handle') : focused;
+        next.focus({ preventScroll: true });
+      }
+    }
+    syncOrder();
+    const unsubscribe = ['tab-order', 'focus', 'close'].map(event => app.on(event, syncOrder));
+    dialog.addEventListener('close', () => unsubscribe.forEach(off => off()), { once: true });
+    content.append(list, status);
+    installTabDrag(list, { vertical: true, handle: '.tab-drag-handle', move: reorder });
     const add = document.createElement('button'); add.textContent = '+ New tab'; add.onclick = () => { dialog.close(); app.run('new-tab'); }; content.append(add);
   });
   const merchShortcut = document.querySelector('#merch-shortcut');

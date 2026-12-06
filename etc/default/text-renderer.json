@@ -11,7 +11,7 @@
   "saved-to-yhwh-etc-default-words-json-": "Saved to etc/default/words.json.",
   "-dejavu-sans-mono-monospace": "\"DejaVu Sans Mono\", monospace",
   "welcome-screen": "<section class=\"welcome\"><div class=\"logo-signature\"><span class=\"edition-mark\" aria-hidden=\"true\"><span class=\"ld-mark\"></span></span><span class=\"paleo\">𐤉𐤄𐤅𐤄</span><span class=\"shan-san-mark separate-mark\" aria-hidden=\"true\"></span></div><h1>{{0}}</h1><div class=\"welcome-intro\">{{1}}</div><div class=\"welcome-actions\"><button class=\"primary\" data-command=\"open-file\">Open a file <small>Ctrl+O</small></button><button data-command=\"add-name\">Add name <small>Ctrl+N</small></button></div>{{2}}</section>",
-  "--3": "<div class=\"tab\" role=\"tab\" aria-selected=\"{{0}}\" data-tab=\"{{1}}\"><span title=\"{{2}}\">{{3}}{{4}}</span><button data-close-tab=\"{{5}}\" aria-label=\"Close {{6}}\">×</button></div>",
+  "--3": "<div class=\"tab\" role=\"tab\" tabindex=\"0\" aria-selected=\"{{0}}\" data-tab-id=\"{{1}}\" data-tab=\"{{1}}\" data-drag-label=\"{{4}}\"><span title=\"{{2}}\">{{3}}{{4}}</span><button data-close-tab=\"{{5}}\" aria-label=\"Close {{6}}\">×</button></div>",
   "template-2": "<div class=\"file-row {{0}} {{1}} {{2}}\" role=\"option\" aria-selected=\"{{3}}\" data-path=\"{{4}}\" data-directory=\"{{5}}\" data-parent=\"{{6}}\" title=\"{{7}}\">{{8}}<span class=\"file-name\">{{9}}</span><span class=\"file-size\">{{10}}</span><span class=\"file-date\">{{11}}</span></div>",
   "shell-exited": "Shell exited",
   "-files": "↔ Files",

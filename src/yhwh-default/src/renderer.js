@@ -32,6 +32,7 @@ import { mountViewer } from './viewers.js';
 import { imageName } from '../../lib/file-type.cjs';
 import { registerWheelZoom } from './wheel-zoom.js';
 import { installFileDrag } from './file-drag.js';
+import { installTabDrag, tabDestination } from './tab-drag.js';
 import { fileIcons } from './file-icons.js';
 import { namesUI } from './names.js';
 import { showWorkspaceDialog } from './preview-dialog.js';
@@ -136,6 +137,8 @@ const closedTabs = [], shortcutHistory = [];
 const keyModules = new Map();
 const filesNavigationKeys = { 'alt/left': 'back', 'alt/right': 'forward', 'alt/up': 'parent' };
 const externalLayouts = new Map();
+const nativeTabs = new Map();
+let stripOrder = [], sharedDesktopTabs = false;
 let externalTab = null;
 
 function paneLayoutState(showFiles, showTerminal, panelSizes = {}) {
@@ -164,7 +167,13 @@ function paneLayout(tab) {
 }
 
 function desktopAction(action) {
-  if (externalTab !== null) $('#tabs').dispatchEvent(new CustomEvent('yhwh:desktop-action', { detail: action }));
+  if (externalTab !== null) sendDesktopAction({ action });
+}
+
+function sendDesktopAction(action) {
+  if (!sharedDesktopTabs && action.ifNative) return;
+  const detail = sharedDesktopTabs ? JSON.stringify(action) : action.action;
+  $('#tabs').dispatchEvent(new CustomEvent('yhwh:desktop-action', { detail }));
 }
 
 function promote(path, name) {
@@ -562,11 +571,24 @@ function activate(id) {
   emit('focus', active());
   const revision = tab.focusRevision;
   requestAnimationFrame(() => {
-    if (tab.focusRevision === revision) restoreFocus(tab);
+    if (tab.focusRevision === revision && externalTab === null) restoreFocus(tab);
   });
 }
-let reportedTabOrder;
+let reportedTabOrder, renderedTabs;
+const visibleTabIds = () => stripOrder.filter(id => id !== 'desktop' || nativeTabs.has(id));
+const tabTitle = tab => tab.customTitle || focusViews.get(tab.focusView)?.title || ({ margins: 'In the margins', inbox: 'Inbox', chat: 'Conversation' })[tab.focusView] || tab.file?.name || basename(tab.cwd);
+
 function tabTitles() {
+  const workspaceTabs = new Map(tabs.map(tab => [tab.id, tab]));
+  stripOrder = stripOrder.filter(id => workspaceTabs.has(id) || nativeTabs.has(id) || id === 'desktop');
+  const added = new Set(stripOrder);
+  const workspaceEnd = stripOrder.findLastIndex(id => workspaceTabs.has(id)) + 1;
+  stripOrder.splice(workspaceEnd, 0, ...tabs.filter(tab => !added.has(tab.id)).map(tab => tab.id));
+  for (const id of nativeTabs.keys()) {
+    if (added.has(id)) continue;
+    if (id === 'desktop') stripOrder.splice(stripOrder.findLastIndex(id => workspaceTabs.has(id)) + 1, 0, id);
+    else stripOrder.push(id);
+  }
   if (boot.interface !== 'mobile') {
     const order = tabs.map(tab => tab.id);
     const signature = [activeId, ...order].join(':');
@@ -575,17 +597,37 @@ function tabTitles() {
       call('focus:order', order, activeId).catch(error => notice(error.message));
     }
   }
-  const label = tab => tab.customTitle || focusViews.get(tab.focusView)?.title || ({ margins: 'In the margins', inbox: 'Inbox', chat: 'Conversation' })[tab.focusView] || tab.file?.name || basename(tab.cwd);
-  $('#tabs').innerHTML = tabs.map(tab => ui("--3", tab.id === activeId, tab.id, escape(displayPath(tab.file?.path || tab.cwd, tab)), tab.dirty ? '● ' : '', escape(label(tab)), tab.id, escape(label(tab)))).join('');
+  const list = $('#tabs');
+  const order = visibleTabIds();
+  if (sharedDesktopTabs) list.dataset.tabOrder = JSON.stringify(order.map(id => ({ id, native: nativeTabs.has(id) })));
+  const html = order.map(id => {
+    const tab = workspaceTabs.get(id), selected = (externalTab ?? activeId) === id;
+    if (tab) {
+      const title = escape(tabTitle(tab));
+      return ui('--3', selected, id, escape(displayPath(tab.file?.path || tab.cwd, tab)), tab.dirty ? '● ' : '', title, id, title);
+    }
+    const title = escape(nativeTabs.get(id)), key = escape(id);
+    return `<div class="tab" role="tab" tabindex="0" aria-selected="${selected}" data-tab-id="${key}" data-native-tab data-drag-label="${title}"><span title="${title}">${title}</span><button type="button" data-close-native-tab aria-label="Close ${title}">×</button></div>`;
+  }).join('');
+  if (renderedTabs !== html) {
+    const focused = list.contains(document.activeElement) && document.activeElement;
+    const focusedId = focused?.closest?.('[data-tab-id]')?.dataset.tabId;
+    list.innerHTML = renderedTabs = html;
+    if (focusedId) {
+      const element = list.querySelector(`[data-tab-id="${CSS.escape(focusedId)}"]`);
+      (focused.matches('button') ? element?.querySelector('button') : element)?.focus({ preventScroll: true });
+    }
+  }
   const current = active();
   const shortcuts = current ? workspaceShortcuts(current.config) : new Map();
-  for (const [index, element] of [...$('#tabs').querySelectorAll('[data-tab]')].entries()) {
-    element.draggable = true;
+  for (const [index, element] of [...list.children].entries()) {
     const keys = shortcuts.get(`tab-${index + 1}`);
+    const title = element.querySelector('span').title;
+    element.title = title;
     if (keys) {
       element.title += ` · ${keys.map(keyLabel).join(' / ')}`;
       element.setAttribute('aria-keyshortcuts', keys.map(key => keyLabel(key).replace(/^Ctrl/, 'Control')).join(' '));
-    }
+    } else element.removeAttribute('aria-keyshortcuts');
   }
 }
 let renderedFileRows;
@@ -1350,7 +1392,8 @@ async function closeTab(id = activeId) {
     if (!await mayReplace(tab)) return;
     await call('focus:close', id);
     const index = tabs.indexOf(tab);
-    closedTabs.push({ cwd: tab.cwd, file: tab.file?.path, focusView: focusViews.has(tab.focusView) ? 'document' : tab.focusView, showFiles: tab.showFiles, showTerminal: tab.showTerminal, index });
+    const order = visibleTabIds(), position = order.indexOf(id);
+    closedTabs.push({ cwd: tab.cwd, file: tab.file?.path, focusView: focusViews.has(tab.focusView) ? 'document' : tab.focusView, showFiles: tab.showFiles, showTerminal: tab.showTerminal, position });
     if (closedTabs.length > 30) closedTabs.shift();
     clearDocument(tab);
     disposeFocusView(tab);
@@ -1361,11 +1404,12 @@ async function closeTab(id = activeId) {
     tab.terminalElement.remove();
     tabs.splice(index, 1);
     const selected = activeId === id;
-    const right = tabs[index];
-    if (selected && !right) $('#tabs').dispatchEvent(new Event('yhwh:activate-first-native-tab'));
+    const right = tabs[index], neighbor = order[position + 1] ?? order[position - 1];
+    if (selected && !right && !sharedDesktopTabs) $('#tabs').dispatchEvent(new Event('yhwh:activate-first-native-tab'));
     if (!tabs.length) await newWelcomeTab(tab.cwd, id);
-    else if (selected) activate((right || tabs.at(-1)).id);
+    else if (selected) activate((tabs.find(item => item.id === neighbor) || right || tabs.at(-1)).id);
     else update();
+    if (selected && externalTab === null && nativeTabs.has(neighbor)) selectStripTab(neighbor);
     emit('close', { id });
   } finally { tab.closing = false; }
 }
@@ -1390,11 +1434,48 @@ async function reopenTab() {
   const tab = await newTab(state.cwd);
   if (state.file) await openFile(state.file, tab);
   Object.assign(tab, { focusView: state.focusView, showFiles: state.showFiles, showTerminal: state.showTerminal });
-  tabs.splice(tabs.indexOf(tab), 1); tabs.splice(Math.min(state.index, tabs.length), 0, tab); update();
+  const order = visibleTabIds(), from = order.indexOf(tab.id);
+  const position = Math.min(state.position, order.length - 1);
+  reorderTab(tab.id, position + Number(from < position));
+  update();
 }
+
+function reorderTab(id, gap) {
+  const order = visibleTabIds(), from = order.indexOf(id);
+  if (from < 0 || !Number.isInteger(gap) || gap < 0 || gap > order.length || tabDestination(from, gap) === from) return false;
+  const next = order[gap];
+  stripOrder.splice(stripOrder.indexOf(id), 1);
+  stripOrder.splice(next ? stripOrder.indexOf(next) : stripOrder.length, 0, id);
+  const workspace = new Map(tabs.map(tab => [tab.id, tab]));
+  tabs.splice(0, tabs.length, ...stripOrder.filter(id => workspace.has(id)).map(id => workspace.get(id)));
+  tabTitles();
+  emit('tab-order', visibleTabIds());
+  return true;
+}
+
 function moveTab(delta) {
-  const index = tabs.indexOf(active()), next = Math.max(0, Math.min(tabs.length - 1, index + delta));
-  tabs.splice(next, 0, tabs.splice(index, 1)[0]); tabTitles();
+  const id = nativeTabs.has(externalTab) ? externalTab : activeId;
+  const order = visibleTabIds(), next = order.indexOf(id) + delta;
+  if (next >= 0 && next < order.length) reorderTab(id, next + Number(delta > 0));
+}
+
+function selectStripTab(id) {
+  if (nativeTabs.has(id)) {
+    if (id !== 'desktop') sendDesktopAction({ action: 'activate', id });
+  } else if (tabs.some(tab => tab.id === id)) {
+    sendDesktopAction({ action: 'home', ifNative: true });
+    activate(id);
+  }
+}
+
+function stepTab(delta) {
+  const order = visibleTabIds(), index = order.indexOf(nativeTabs.has(externalTab) ? externalTab : activeId);
+  selectStripTab(order[(index + order.length + delta) % order.length]);
+}
+
+function closeStripTab(id) {
+  if (nativeTabs.has(id)) return sendDesktopAction(id === 'desktop' ? { action: 'welcome' } : { action: 'close', id });
+  return closeTab(id);
 }
 const names = namesUI({
   modal, call, active, escape, notice, within: (directory, root) => withinPath(directory, root),
@@ -2333,7 +2414,7 @@ const definitions = [
   ['files-rename', 'Rename selected file', '', () => renameFile(selectedPaths()[0])],
   ['files-trash', 'Trash selected files', '', () => trashFiles()],
   ['new-tab', ui("new-tab"), ui("ctrl-t"), () => newTab()],
-  ['close-tab', ui("close-tab"), ui("ctrl-w"), () => closeTab()],
+  ['close-tab', ui("close-tab"), ui("ctrl-w"), () => closeStripTab(nativeTabs.has(externalTab) ? externalTab : activeId)],
   ['reopen-tab', 'Reopen closed tab', 'Ctrl+Shift+T', reopenTab],
   ['move-tab-left', 'Move tab left', 'Ctrl+Shift+PageUp', () => moveTab(-1)],
   ['move-tab-right', 'Move tab right', 'Ctrl+Shift+PageDown', () => moveTab(1)],
@@ -2351,8 +2432,8 @@ const definitions = [
     const session = paneSession(active());
     if (session && !session.exited) bridge.terminal('write', { id: session.id, data: await (bridge.readClipboard ? bridge.readClipboard() : navigator.clipboard.readText()) });
   }],
-  ['next-tab', ui("next-tab"), ui("ctrl-tab-ctrl-pagedown"), () => activate(tabs[(tabs.indexOf(active()) + 1) % tabs.length].id)],
-  ['previous-tab', ui("previous-tab"), ui("ctrl-shift-tab-ctrl-pageup"), () => activate(tabs[(tabs.indexOf(active()) + tabs.length - 1) % tabs.length].id)],
+  ['next-tab', ui("next-tab"), ui("ctrl-tab-ctrl-pagedown"), () => stepTab(1)],
+  ['previous-tab', ui("previous-tab"), ui("ctrl-shift-tab-ctrl-pageup"), () => stepTab(-1)],
   ['add-name', 'Add name', 'Ctrl+N', () => names.add()],
   ['places', 'Places', '', names.places],
   ...['bin', 'lib', 'etc'].map(type => [`names-${type}`, `Find names in ${type}`, '', () => names.browse(type)]),
@@ -2935,30 +3016,61 @@ document.addEventListener('click', event => {
     return;
   }
   const button = event.target.closest('[data-command]'); if (button) { run(button.dataset.command); return; }
-  const close = event.target.closest('[data-close-tab]'); if (close) { closeTab(close.dataset.closeTab).catch(error => notice(error.message)); return; }
-  const tab = event.target.closest('#tabs [data-tab]'); if (tab) activate(tab.dataset.tab);
+  const tab = event.target.closest('#tabs [data-tab-id]');
+  if (!tab) return;
+  if (event.target.closest('[data-close-tab], [data-close-native-tab]')) {
+    Promise.resolve(closeStripTab(tab.dataset.tabId)).catch(error => notice(error.message));
+  } else selectStripTab(tab.dataset.tabId);
 });
-$('#tabs').addEventListener('auxclick', event => {
-  const tab = event.target.closest('[data-tab]');
-  if (event.button === 1 && tab) { event.preventDefault(); closeTab(tab.dataset.tab).catch(error => notice(error.message)); }
+const tabStrip = $('#tabs');
+tabStrip.dataset.sharedDesktopTabs = '';
+installTabDrag(tabStrip, { move: reorderTab });
+tabStrip.addEventListener('auxclick', event => {
+  const tab = event.target.closest('[data-tab-id]');
+  if (event.button === 1 && tab) {
+    event.preventDefault();
+    Promise.resolve(closeStripTab(tab.dataset.tabId)).catch(error => notice(error.message));
+  }
 });
-$('#tabs').addEventListener('yhwh:activate-last-workspace-tab', () => {
+tabStrip.addEventListener('keydown', event => {
+  if (event.target.hasAttribute('data-tab-id') && (event.key === ' ' || event.key === 'Enter')) {
+    event.preventDefault();
+    selectStripTab(event.target.dataset.tabId);
+  }
+});
+tabStrip.addEventListener('yhwh:activate-last-workspace-tab', () => {
   const tab = tabs.at(-1);
   if (tab) activate(tab.id);
 });
-$('#tabs').addEventListener('yhwh:desktop-tab-state', event => {
-  const { selected, tabs: desktops } = JSON.parse(event.detail);
-  for (const id of externalLayouts.keys()) {
-    if (!desktops.includes(id)) externalLayouts.delete(id);
+let desktopRequestSerial;
+tabStrip.addEventListener('yhwh:desktop-tab-state', event => {
+  const { selected, tabs: legacyIds, windows, request } = JSON.parse(event.detail);
+  if (windows) {
+    sharedDesktopTabs = true;
+    nativeTabs.clear();
+    for (const { id, title } of windows) nativeTabs.set(id, title);
   }
-  if (selected === externalTab) return;
+  for (const id of externalLayouts.keys()) {
+    if (!(windows ? nativeTabs.has(id) : legacyIds.includes(id))) externalLayouts.delete(id);
+  }
+  const changed = selected !== externalTab;
   externalTab = selected;
-  if (!active()) return;
-  update();
-  requestAnimationFrame(fitTerminal);
-  if (externalTab === null && document.hasFocus()) restoreFocus(active());
+  if (active()) {
+    if (changed) {
+      update();
+      requestAnimationFrame(fitTerminal);
+      if (externalTab === null && document.hasFocus()) restoreFocus(active());
+    } else if (windows) tabTitles();
+  }
+  if (request && desktopRequestSerial !== request.serial) {
+    desktopRequestSerial = request.serial;
+    if (request.command === 'welcome') showBinnamonWelcome();
+    else if (request.command === 'new-tab') run('new-tab');
+    else if (request.command === 'select-tab' && selected === null) activate(request.id);
+    else if (request.command === 'last-tab' && selected === null) activate(tabs.at(-1)?.id);
+  }
 });
-$('#tabs').addEventListener('yhwh:desktop-tab-key', event => {
+tabStrip.addEventListener('yhwh:desktop-tab-key', event => {
   const chord = /^(?:(ctrl|alt)\/([1-9])|ctrl\/shift\/([bef]))$/.exec(event.detail);
   if (!chord) return;
   const [, modifier, digit, letter] = chord;
@@ -2967,17 +3079,6 @@ $('#tabs').addEventListener('yhwh:desktop-tab-key', event => {
     key: digit || letter.toUpperCase(), code: digit ? `Digit${digit}` : `Key${letter.toUpperCase()}`,
     ctrlKey: modifier !== 'alt', altKey: modifier === 'alt', shiftKey: Boolean(letter), bubbles: true, cancelable: true,
   }));
-});
-$('#tabs').addEventListener('dragstart', event => {
-  const tab = event.target.closest('[data-tab]'); if (!tab) return;
-  event.dataTransfer.setData('application/x-yhwh-tab', tab.dataset.tab);
-});
-$('#tabs').addEventListener('dragover', event => { if (event.dataTransfer.types.includes('application/x-yhwh-tab')) event.preventDefault(); });
-$('#tabs').addEventListener('drop', event => {
-  const target = event.target.closest('[data-tab]'), id = event.dataTransfer.getData('application/x-yhwh-tab');
-  if (!target || !id) return; event.preventDefault();
-  const from = tabs.findIndex(tab => tab.id === id), to = tabs.findIndex(tab => tab.id === target.dataset.tab);
-  if (from >= 0 && to >= 0) { tabs.splice(to, 0, tabs.splice(from, 1)[0]); tabTitles(); }
 });
 let pdfClickTimer;
 function selectAllFiles() {
@@ -3362,9 +3463,7 @@ for (const [selector, area] of [['#navigation-area', 'left'], ['#right-panels', 
   $('#merch-shortcut').innerHTML = merch.links();
   try { await openRequest(boot.initial); } catch (error) { notice(error.message); if (!tabs.length) await newTab(boot.home); }
   for (const opening of boot.pending) await openRequest(opening);
-  if (boot.binnamon) mountBinnamon({
-    sync: (...args) => call('binnamon:sync', ...args), showWelcome: showBinnamonWelcome, newTab: () => run('new-tab'),
-  });
+  if (boot.binnamon) mountBinnamon((...args) => call('binnamon:sync', ...args));
   deliverPendingPoke();
   for (const [id, messages] of pendingTerminal) { if (tabs.some(tab => tab.id === id)) for (const message of messages) terminalMessage(message); }
   pendingTerminal.clear();
@@ -3372,11 +3471,11 @@ for (const [selector, area] of [['#navigation-area', 'left'], ['#right-panels', 
   // the renderer; disk operations still cross the explicit preload boundary.
   window.YHWH = { ...pluginAPI(), commands, tabs, active, run, refresh, newTab, openFile, setAnchor, createName: names.create, focusTerminal: revealTerminal };
   const mobile = boot.interface === 'mobile';
-  if (mobile) window.YHWH.updateMobileHome = (home, samuel) => {
+  if (mobile) Object.assign(window.YHWH, { reorderTab, tabTitle, updateMobileHome(home, samuel) {
     if (boot.home === home && boot.samuel === samuel) return;
     Object.assign(boot, { home, samuel });
     update();
-  };
+  } });
   window.YHWH.initial = installInitial(window.YHWH, {
     get home() { return boot.home; }, mobile, platform: boot.platform, call, promptPath, displayPath,
     switchToUnix: () => setTerminalMode('terminal'),

@@ -19,6 +19,7 @@ body.is-mobile {
   --purple-bg: var(--write-match);
   --active-line: var(--write-active);
   --green: var(--write-green);
+  --tab-drop-color: var(--write-green);
   --gold: var(--write-yellow);
   --danger: var(--write-red);
   color-scheme: var(--editor-color-scheme);
@@ -148,9 +149,14 @@ body.is-mobile {
 .mobile-picker-list > button { display: flex; align-items: center; gap: 10px; }
 .mobile-picker-list .file-control-icon { color: var(--purple); }
 .mobile-picker-path { overflow-wrap: anywhere; }
-.mobile-tab-row { display: flex; gap: 6px; }
-.mobile-tab-row button:first-child { flex: 1; text-align: left; overflow-wrap: anywhere; }
+.mobile-tab-list { display: grid; gap: 4px; max-height: min(58dvh, 520px); overflow: auto; overscroll-behavior: contain; }
+.mobile-tab-row { display: flex; gap: 4px; }
+.mobile-tab-row .mobile-tab-title { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.mobile-tab-row .tab-drag-handle { flex: none; width: 44px; color: var(--text-muted); font-size: 1.25rem; cursor: grab; touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.mobile-tab-moves { display: flex; gap: 2px; }
+.mobile-tab-row :is(.mobile-tab-moves button, button:last-child) { min-width: 44px; }
 .mobile-tab-row [aria-current="true"] { color: var(--purple); background: var(--purple-bg); }
+.mobile-tab-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .is-mobile #toast { bottom: calc(125px + env(safe-area-inset-bottom)); max-width: calc(var(--mobile-layout-width) - 24px); overflow-wrap: anywhere; }
 .is-mobile .document-title { padding: 16px 16px 8px; }
 .is-mobile #file-title { font-size: 24px; }
