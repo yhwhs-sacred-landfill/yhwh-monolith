@@ -6,6 +6,7 @@
   "genesisBackground": "wadi-el-hol",
   "followActive": true,
   "developerMode": false,
+  "initialHints": true,
   "autoOpen": true,
   "folder": ""
 }

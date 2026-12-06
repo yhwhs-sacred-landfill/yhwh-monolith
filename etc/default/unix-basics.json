@@ -1,0 +1,43 @@
+[
+  {
+    "title": "Terminal, shell, command",
+    "description": "The terminal is the window for typing and reading output. The shell is the program that reads your commands. A command names the program first, then gives it any arguments.",
+    "example": "pwd",
+    "initial": true,
+    "vault": true,
+    "agent": "What directory are we working in? Show me how to check."
+  },
+  {
+    "title": "Files and paths",
+    "description": "A path names a file or directory. / starts at the root, ~ means your home, . means here, and .. means the parent directory. Put quotes around paths with spaces.",
+    "example": "ls .",
+    "initial": true,
+    "vault": true,
+    "agent": "Find the notes in my current directory and show me their full paths."
+  },
+  {
+    "title": "PATH and command lookup",
+    "description": "PATH is the ordered list of directories the shell searches for commands. The first matching executable wins. The Initial has its own command lookup for tiles and Logos. Terminal shows your Unix shell’s PATH.",
+    "example": "echo \"$PATH\"",
+    "initial": true,
+    "agent": "Tell me which ls runs on this machine and which PATH entry finds it."
+  },
+  {
+    "title": "Prefixes and bin",
+    "description": "An installation prefix is the directory that holds an installation. Its bin directory holds commands, lib holds libraries, and etc holds configuration. PREFIX is the variable YHWH uses for its installation location.",
+    "example": "echo \"$PREFIX\"",
+    "agent": "Where is my installation prefix? Show me its bin, lib, and etc directories."
+  },
+  {
+    "title": "Startup files and chsh",
+    "description": "A startup file is shell code that runs as a shell starts. Interactive Bash reads ~/.bashrc and Zsh reads .zshrc. Shell startup files are a place to export variables for the programs you launch. chsh changes the login shell for your account. Find both controls in Terminal settings.",
+    "agent": "Which shell and startup file do I use? Point out the line that adds my personal commands to PATH."
+  },
+  {
+    "title": "Pipes and output",
+    "description": "A pipe (|) passes the output of one command to the next. Here ls lists names and head shows the beginning of that list. The shell prints their result in the terminal.",
+    "example": "ls | head",
+    "initial": true,
+    "agent": "List the first few files here and explain what each side of the pipe does."
+  }
+]

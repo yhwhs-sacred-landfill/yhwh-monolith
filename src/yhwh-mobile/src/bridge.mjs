@@ -26,6 +26,7 @@ export const unavailable = {
   'terminal:close': 'Local Unix shells are available on desktop.',
   'terminal:run': 'This device uses the Initial interpreter. Bash, Zsh, and native executables require the desktop host.',
   'eternal:open': 'Live Eternal sessions require the desktop host.',
+  'shell:settings': 'Android and iOS give YHWH access to app files and granted folders. Login shells, chsh, and host startup files require a Unix host.',
   'shell:covenant': 'Covenant needs a Unix terminal with system sudo. Android and iOS use the Initial.',
   'screen-recording:toggle': 'Use your device’s system screen recorder. This YHWH shortcut requires a desktop session.',
   'exodus:first-root': 'The first-root scene uses desktop OS privileges.',

@@ -386,9 +386,25 @@ async function main() {
         }));
         await page.screenshot({ path: path.join(deviceArtifacts, 'failure.png') }); throw error;
       }
+      await page.evaluate(() => window.YHWH.run('settings'));
+      const settingsDialog = page.locator('#dialog');
+      await settingsDialog.locator('[data-category=terminal]').tap();
+      await settingsDialog.getByText(/host startup files require a Unix host/).waitFor();
+      assert.equal(await settingsDialog.locator('[data-shell-field=paths]').count(), 0);
+      await settingsDialog.locator('[data-category=initial]').tap();
+      const lesson = settingsDialog.locator('.unix-lesson').filter({ hasText: 'Terminal, shell, command' });
+      await lesson.locator('summary').tap();
+      await lesson.getByRole('button', { name: 'Try in Initial' }).tap();
+      const practice = page.locator('#initial-dialog[open] [data-search]');
+      assert.equal(await practice.inputValue(), 'pwd');
+      await practice.press('Enter');
+      await page.locator('#initial-dialog .initial-output', { hasText: '/' }).waitFor();
+      await practice.fill('');
+      await page.locator('#initial-dialog [data-close]').tap();
       await require('../../test/initial-ui.cjs')(page, deviceArtifacts);
-      await page.locator('#mobile-nav [data-command="mobile-actions"]').tap();
-      await page.locator('#mobile-dialog').getByRole('button', { name: 'Eternal', exact: true }).tap();
+      await page.evaluate(() => window.YHWH.run('settings'));
+      await settingsDialog.locator('[data-category=eternal]').click();
+      await settingsDialog.getByRole('button', { name: 'Open Eternal', exact: true }).click();
       const help = page.locator('[data-panel=yhwh-chat]');
       await help.getByRole('button', { name: /Shortcuts/ }).tap();
       const shellDialog = page.locator('#dialog');

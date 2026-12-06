@@ -9,7 +9,7 @@ const callChannels = [
   'choose:save', 'settings:save', 'config:open', 'config:reload', 'avatar:get', 'avatar:set', 'avatar:reset', 'words:save', 'plugins', 'circus',
   'external', 'mail', 'merch', 'words:read', 'offering:piece', 'window:close', 'verse:catalog', 'verse:chapter', 'verse:get',
   'verse:random', 'verse:commentary', 'keys:run', 'keys:shell', 'keys:save',
-  'terminal:open', 'terminal:close', 'terminal:run', 'eternal:open', 'shell:prefix', 'shell:covenant',
+  'terminal:open', 'terminal:close', 'terminal:run', 'eternal:open', 'shell:prefix', 'shell:settings', 'shell:covenant',
   'name:create', 'prefix:list', 'prefix:set', 'exodus:first-root', 'song:control', 'screen-recording:toggle',
   'binnamon:sync',
 ];

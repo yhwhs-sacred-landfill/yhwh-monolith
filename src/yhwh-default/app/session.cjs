@@ -22,6 +22,7 @@ const { openWindow } = require('../../lib/tab-sessions.cjs');
 const folderMenu = require('./folder-menu.cjs');
 const { createName } = require('../../lib/names.cjs');
 const { listPrefixes, setPrefix } = require('../../lib/prefixes.cjs');
+const { terminalSettings, saveTerminalSettings, editStartup, changeLoginShell } = require('../../lib/terminal-settings.cjs');
 const { elevated, firstRoot } = require('./exodus.cjs');
 const { pictures, setPicture, resetPicture } = require('./avatars.cjs');
 const { ghosttyAppearance } = require('./terminal-appearance.cjs');
@@ -459,6 +460,14 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       host.send({ type: 'close', id: terminalId });
     });
     handle('shell:prefix', (id, action) => shellPrefix(focuses.get(id), action));
+    handle('shell:settings', (action, request) => {
+      if (process.platform === 'win32') throw new Error('Login shells and Unix startup files require a Unix host.');
+      if (action === 'read') return terminalSettings();
+      if (action === 'save') return saveTerminalSettings(request);
+      if (action === 'edit') return editStartup(request);
+      if (action === 'change') return changeLoginShell(request);
+      throw new Error('Unknown Terminal setting.');
+    });
     handle('terminal:run', async (id, source) => {
       const focus = focuses.get(id);
       if (!focus?.terminalId) throw new Error('Open this tab’s shell first.');

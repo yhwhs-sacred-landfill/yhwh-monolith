@@ -6,6 +6,11 @@ first. Use **Terminal ▾ → Initial** in the terminal header to switch, or ope
 **Initial** from the command palette. The desktop shell keeps running while the
 tile surface is visible.
 
+**Settings → Initial** opens the shell, its Letters file, gesture controls, and
+Unix basics. The lessons explain the terms to use with Eternal. **Try in Initial**
+puts a command in the prompt so you can read and run it. On Unix desktop,
+**Run in Terminal** runs the example in the tab's shell.
+
 **Add name** creates a place or a thing. A civilized place has `bin`, `lib`,
 and `etc`. An anarchic place is an ordinary directory. A thing can be a plain
 file, a scoped name, or one Bash definition with entries in all three
@@ -124,6 +129,16 @@ to send it to the tab shell. Android and iOS run the prompt through the Initial
 interpreter. The app workspace supplies the aliases and scripts for every tab,
 including tabs with a folder root. **Open in Files** opens the workspace’s
 `/bin` in a separate tab when it sits outside the current folder view.
+
+On a Unix host, **Settings → Terminal** shows the account's login shell.
+**Change login shell** runs `chsh` in a terminal using the host's authentication.
+New terminals use the account's shell unless a launcher override selects
+another. Set `PREFIX`, additional prefix `bin` directories, or `PATH` entries
+in the startup file shown there. Use **Save to startup file** for the guided
+fields or **Edit startup file** to work on the file directly. Bash uses
+`~/.bashrc`, Zsh uses `${ZDOTDIR:-$HOME}/.zshrc`, and Fish uses
+`${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish`. POSIX shells use an
+absolute `$ENV` file when configured, or `~/.profile` for a login environment.
 
 The Initial’s **--prefix** opens the installation’s **bin**, **lib**, and
 **etc** directories. **etc/profile** opens the sourceable configuration under

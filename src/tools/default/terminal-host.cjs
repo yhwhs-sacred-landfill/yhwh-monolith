@@ -4,21 +4,23 @@ const pty = require('node-pty');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { quote } = require('../../lib/shell.cjs');
+const { quote, quoteFish } = require('../../lib/shell.cjs');
+const { loginShell, terminalShell } = require('../../lib/terminal-settings.cjs');
 const { root, etc, completion } = require('../../lib/paths.cjs');
 const sessions = new Map();
 const send = message => { if (process.connected) process.send(message); };
 
 function start({ id, cwd, env = {}, program }) {
   let terminal, temporary, navigationFile;
-  const file = program?.file || env.YHWH_SHELL || process.env.YHWH_SHELL
-    || (process.platform === 'win32' ? 'powershell.exe' : env.YHWH_BASH || process.env.YHWH_BASH || 'bash');
+  const login = program ? null : loginShell();
+  const file = program?.file || terminalShell({ ...process.env, ...env }, login);
   const name = program ? '' : path.basename(file);
   const environment = {
     ...process.env, ...env, TERM: 'xterm-256color', TERM_PROGRAM: 'yhwh-kitty-graphics',
     COLORTERM: 'truecolor', YHWH_TAB: env.YHWH_TAB || id,
   };
-  // The renderer owns this PTY even when its launcher ran inside another terminal.
+  if (login) environment.SHELL = login;
+  // Drop the launcher's terminal identity before assigning the current one.
   for (const key of ['TERM_PROGRAM_VERSION', 'KITTY_WINDOW_ID', 'WEZTERM_EXECUTABLE', 'WEZTERM_VERSION',
     'TMUX', 'TMUX_PANE', 'ZELLIJ', 'ZELLIJ_SESSION_NAME', 'ZELLIJ_VERSION']) delete environment[key];
   if (program?.sandboxed) {
@@ -41,11 +43,11 @@ function start({ id, cwd, env = {}, program }) {
     }
     if (/bash/.test(name)) args = ['--rcfile', etc('shell', 'bashrc'), '-i'];
     else if (/zsh/.test(name)) {
-      environment.YHWH_ZDOTDIR = environment.ZDOTDIR || environment.HOME || os.homedir();
+      environment.YHWH_ZDOTDIR = path.resolve(environment.HOME || os.homedir(), environment.ZDOTDIR || '.');
       fs.copyFileSync(etc('shell', 'zshrc'), path.join(temporary, '.zshrc'));
       environment.ZDOTDIR = temporary;
       args = ['-i'];
-    } else if (/fish/.test(name)) args = ['-i', '--init-command', 'fish_add_path --path --append "$YHWH_USER_PREFIX/bin"; function __yhwh_cwd --on-event fish_prompt; printf "\\e]7;file://localhost%s\\a\\e]133;A\\a" "$PWD"; end'];
+    } else if (name === 'fish') args = ['-i', '--init-command', 'source ' + quoteFish(etc('shell', 'fishrc'))];
     else if (/powershell|pwsh/.test(name)) args = ['-NoLogo', '-NoExit', '-Command', 'function global:prompt { [Console]::Write("`e]7;file://localhost" + $PWD.Path + "`a`e]133;A`a"); "PS $($PWD)> " }'];
     else if (/^(sh|dash|ash|ksh)$/.test(name)) {
       environment.YHWH_HOST_ENV = environment.ENV;
@@ -76,7 +78,10 @@ function start({ id, cwd, env = {}, program }) {
         if (!session.pending || session.pending === latest) send({ type: 'cwd', id, cwd: latest });
       }
     }
-    if (session.tail.includes('\x1b]133;A\x07')) {
+    const promptMarker = session.name === 'fish'
+      ? /\x1b\]133;(?:A\x07|B(?:\x07|\x1b\\))/
+      : /\x1b\]133;A\x07/;
+    if (promptMarker.test(session.tail)) {
       session.ready = true; session.hooked = true;
       session.tail = '';
       send({ type: 'prompt', id });
@@ -118,10 +123,13 @@ function flush(session) {
   if (!session.ready || !session.commands?.length) return;
   const source = session.commands.shift();
   session.ready = false;
-  const command = /[\x00-\x1f\x7f]/.test(source)
-    ? `__yhwh_source=$(printf '%b.' ${quote(Array.from(Buffer.from(source), byte => '\\0' + byte.toString(8).padStart(3, '0')).join(''))}); eval "\${__yhwh_source%.}"`
-    : `eval ${quote(source)}`;
-  session.terminal.write(`\x15 __yhwh_at; ${command}\r`);
+  const encoded = /[\x00-\x1f\x7f]/.test(source) &&
+    Array.from(Buffer.from(source), byte => '\\0' + byte.toString(8).padStart(3, '0')).join('');
+  const command = session.name === 'fish'
+    ? encoded ? `eval (printf '%b' ${quoteFish(encoded)} | string collect -N)` : `eval ${quoteFish(source)}`
+    : encoded ? `__yhwh_at; __yhwh_source=$(printf '%b.' ${quote(encoded)}); eval "\${__yhwh_source%.}"`
+      : `__yhwh_at; eval ${quote(source)}`;
+  session.terminal.write(`\x15 ${command}\r`);
 }
 
 process.on('message', message => {
@@ -139,7 +147,7 @@ process.on('message', message => {
       flush(session);
     }
     if (message.type === 'run') {
-      if (!/^(bash|zsh|sh|dash|ash|ksh)$/.test(session.name || '')) throw new Error('Use sh, Bash, or Zsh for Initial → Run in shell.');
+      if (!/^(bash|zsh|fish|sh|dash|ash|ksh)$/.test(session.name || '')) throw new Error('Use sh, Bash, Zsh, or Fish for Initial → Run in shell.');
       (session.commands ||= []).push(message.source);
       flush(session);
     }

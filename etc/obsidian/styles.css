@@ -133,3 +133,10 @@
 .yhwh-mail-attribution { color: var(--text-muted); font-size: var(--font-ui-small); }
 .yhwh-mail-attribution a { color: inherit; text-decoration: none; }
 .yhwh-mail-attribution a:hover { color: var(--link-color-hover); }
+.yhwh-shell-settings, .unix-lesson { border-bottom: 1px solid var(--background-modifier-border); padding-block: 8px; }
+.yhwh-shell-settings summary, .unix-lesson summary { cursor: pointer; }
+.yhwh-shell-settings code, .shell-settings-status { overflow-wrap: anywhere; }
+.shell-settings-status:empty { display: none; }
+.shell-setting-field { display: grid; gap: 4px; margin-block: 12px; }
+.shell-settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
+.shell-settings-actions select { max-width: 100%; }

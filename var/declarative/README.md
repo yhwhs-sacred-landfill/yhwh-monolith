@@ -18,6 +18,7 @@ On Unix, `make install` copies commands to `$PREFIX/bin`, libraries to
 `$PREFIX/usr/share/man`. `make develop` uses the same layout with links
 to checkout files. Both honor `DESTDIR` for staging and preserve unrelated
 or locally modified files. `PREFIX` comes from the environment, then
+the Terminal settings in the active shell's user startup file, then
 `~/.bshrc`, and defaults to `~/.global`. The starter `~/.bshrc` sets
 `PREFIX` to that default and prepends the prefix's command, library, and
 manual paths with plain shell exports.

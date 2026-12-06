@@ -1,8 +1,11 @@
 # Bash's --rcfile replaces its normal interactive startup file.
+unset __yhwh_terminal_rc_loaded
 if [[ ${YHWH_NO_SHELL_RC:-} != 1 ]]; then
     if [[ ${yhwh_home_rc:-yes} != no && -f ~/.bashrc && -r ~/.bashrc ]]; then . ~/.bashrc; fi
     if [[ ${__yhwh_bshrc_loaded:-} != 1 && -f ~/.bshrc && -r ~/.bshrc ]]; then . ~/.bshrc; fi
     if ! declare -F refresh_prefixes >/dev/null; then
+        # Root's startup uses PREFIX when assembling its default prefix list.
+        if declare -F __yhwh_terminal_environment >/dev/null; then __yhwh_terminal_environment; fi
         __yhwh_startup=$(realpath -- "${BASH_SOURCE[0]}")
         for __yhwh_root_rc in "${YHWH_ROOT_BASHRC:-}" "${ROOT:+$ROOT/etc/bashrc}" \
             "${__yhwh_startup%/etc/shell/bashrc}/../../../etc/bashrc" "$HOME/src/root/etc/bashrc"; do

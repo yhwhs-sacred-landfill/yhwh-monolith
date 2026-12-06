@@ -1,0 +1,21 @@
+fish_add_path --path --append "$YHWH_USER_PREFIX/bin"
+set -q PREFIX; or set -gx PREFIX "$HOME/.global"
+
+function __yhwh_fish_prompt --on-event fish_prompt
+    if test -n "$YHWH_TAB_ANCHOR"
+        set -l state (path dirname -- "$YHWH_TAB_ANCHOR")/shell
+        set -l pending "$state.$fish_pid"
+        begin
+            printf '%s\0' "$PWD" "$YHWH_CWAT" (string join : -- $PATH) "$PREFIX/bin" "$PREFIX/lib" "$PREFIX/etc"
+            printf '%s\0' "__yhwh_prefix=$PREFIX" "__yhwh_prefix_file=$PREFIX_FILE"
+            for name in (functions --names)
+                printf 'function=%s\0' "$name"
+            end
+        end >"$pending"; and command mv -f -- "$pending" "$state"
+    end
+    set -l url (string escape --style=url -- "$PWD" | string replace -ai '%2f' '/')
+    printf '\e]7;file://localhost%s\a' "$url"
+    if not status test-feature mark-prompt
+        printf '\e]133;A\a'
+    end
+end

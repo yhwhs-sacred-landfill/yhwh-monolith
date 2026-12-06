@@ -50,9 +50,12 @@ async function stagePrefix(directory, prefix, build) {
   const newSource = run('git', ['ls-files', '-z', '--others', '--exclude-standard', '--',
     ':(glob)etc/keys/**/*.js', ':(glob)src/lib/**/*.cjs', ':(glob)src/yhwh-obsidian/src/**/*.ts',
     'src/yhwh-default/app',
-    ':(glob)src/lib/*.mjs', 'src/lib/welcome-background.d.mts', 'src/tools/shaddai.cjs',
+    ':(glob)src/lib/*.mjs', 'src/lib/welcome-background.d.mts', 'src/lib/terminal-settings-view.d.mts', 'src/lib/unix-basics.d.mts',
+    'src/tools/shaddai.cjs',
     'src/lib/nsh.css', 'src/lib/nsh.d.cts', 'lib/shaddai/shaddai', 'etc/nsh.json',
-    'etc/chat/AGENTS.md', 'etc/default/workspace-settings.json', 'usr/share/man'], root, capture);
+    'etc/chat/AGENTS.md', 'etc/default/workspace-settings.json',
+    'etc/default/unix-basics.json', 'etc/shell/fishrc',
+    'usr/share/man'], root, capture);
   const files = new Set([...tracked.split('\0').filter(Boolean), ...newSource.split('\0').filter(Boolean), ...shellCompletions]);
   for (const filename of files) await copyFile(prefix, filename);
   for (const asset of ['default/ui', 'three/renderer.js', 'obsidian/main.js', 'obsidian/styles.css', 'mobile/ui']) {

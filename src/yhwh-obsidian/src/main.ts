@@ -20,6 +20,8 @@ import { installHotkeys } from './hotkeys';
 import { NHS, NHSView } from './nhs';
 import { createSeed, hostOnly, seeds, universeName } from '../../lib/universe-seeds.cjs';
 import { mountGuide } from '../../lib/nsh.cjs';
+import { mountTerminalSettings } from '../../lib/terminal-settings-view.mjs';
+import { mountUnixBasics } from '../../lib/unix-basics.mjs';
 const { planName } = require('../../lib/names.mjs') as {
   planName(request: { kind: string; type: string; name: string; agent: string; description: string }): {
     directories: string[]; files: { path: string; content: string }[]; path: string; directory: boolean;
@@ -228,6 +230,26 @@ export default class YHWH extends Plugin {
     await this.app.workspace.revealLeaf(leaf);
     return leaf;
   }
+  async openInitial(source?: string) {
+    const { setting } = this.app as typeof this.app & { setting?: { close(): void } };
+    setting?.close();
+    const leaf = await this.show(CONSOLE);
+    await this.focusPane(leaf);
+    if (source && leaf.view instanceof ConsoleView) leaf.view.stage(source);
+  }
+  unixBasics(container: HTMLElement, close?: () => void) {
+    mountUnixBasics(container, {
+      canPractice: topic => topic.vault === true,
+      practice: source => { close?.(); return this.openInitial(source); },
+      report: error => new Notice(error.message),
+    });
+  }
+  showUnixBasics() {
+    const modal = new Modal(this.app);
+    modal.titleEl.setText('Unix basics');
+    this.unixBasics(modal.contentEl, () => modal.close());
+    modal.open();
+  }
   async toggle(type: string) {
     if (type === CONSOLE && this.hiddenConsoleGroups.size) return this.show(CONSOLE);
     const leaves = this.app.workspace.getLeavesOfType(type);
@@ -411,6 +433,19 @@ export default class YHWH extends Plugin {
     const { adapter } = this.app.vault;
     return Platform.isDesktopApp && process.platform === 'linux' && adapter instanceof FileSystemAdapter ? adapter : null;
   }
+  openDesktop(filename?: string) {
+    if (!Platform.isDesktopApp) throw new Error('Open YHWH on a Unix computer.');
+    const { adapter } = this.app.vault;
+    const directory = adapter instanceof FileSystemAdapter ? adapter.getFullPath(this.folder) : undefined;
+    const { execFile } = require('node:child_process') as typeof import('node:child_process');
+    return new Promise<void>((resolve, reject) => {
+      const target = filename || directory;
+      execFile('yhwh', ['open', 'default', ...(target ? [target] : [])], (error, _stdout, stderr) => {
+        if (error) reject(new Error(error.code === 'ENOENT' ? 'Install the yhwh command on PATH to open the desktop workspace.' : stderr.trim() || error.message));
+        else resolve();
+      });
+    });
+  }
   private hostCommand(args: string[]) {
     if (!this.linuxAdapter) throw new Error(hostOnly);
     const { execFile } = require('node:child_process') as typeof import('node:child_process');
@@ -444,7 +479,7 @@ export default class YHWH extends Plugin {
         directories.createEl('dt', { text: label });
         directories.createEl('dd', { text: value });
       }
-      el.createEl('p', { text: 'Set and export PREFIX in ~/.bshrc for new launches. make install copies files. make develop links to the checkout.' });
+      el.createEl('p', { text: 'Set PREFIX in Terminal settings for new launches. make install copies files. make develop links to the checkout.' });
       el.createEl('p', { text: status.installed ? 'YHWH shell setup is installed.' : 'Install PATH, completion, getat, and setat.' });
       const setup = status.installed ? 'Refresh setup' : 'Install setup';
       button(el, setup, setup, () => this.run(async () => {
@@ -882,6 +917,41 @@ class YHWHSettings extends PluginSettingTab {
     new Setting(el).setName('Hotkeys').setDesc('Find and edit YHWH shortcuts.')
       .addButton(button => button.setButtonText('Open Hotkeys').onClick(() => p.run(() => p.openHotkeys())));
     const update = () => p.run(async () => { await p.save(); await p.go(p.folder); });
+    const terminal = el.createEl('details', { cls: 'yhwh-shell-settings' });
+    terminal.createEl('summary', { text: 'Terminal' });
+    terminal.addEventListener('toggle', () => {
+      if (!terminal.open || terminal.querySelector('[data-host-settings]')) return;
+      const container = terminal.createDiv({ attr: { 'data-host-settings': '' } });
+      const available = Platform.isDesktopApp && ['linux', 'darwin'].includes(process.platform);
+      mountTerminalSettings(container, {
+        unavailable: !available && 'Login shells, chsh, and startup files require a Unix desktop. The vault console is available here.',
+        openInitial: () => p.openInitial(), openFile: filename => p.openDesktop(filename),
+        request: (action, value) => {
+          const host = require('../../lib/terminal-settings.cjs') as {
+            terminalSettings(): Promise<unknown>;
+            saveTerminalSettings(request: unknown): Promise<unknown>;
+            editStartup(request: unknown): Promise<unknown>;
+            changeLoginShell(shell: unknown): Promise<unknown>;
+          };
+          if (action === 'read') return host.terminalSettings();
+          if (action === 'save') return host.saveTerminalSettings(value);
+          if (action === 'edit') return host.editStartup(value);
+          return host.changeLoginShell(value);
+        },
+        report: error => new Notice(error.message),
+      });
+    });
+    const initial = el.createEl('details', { cls: 'yhwh-shell-settings' });
+    initial.createEl('summary', { text: 'Initial' });
+    new Setting(initial).setName('Vault console').setDesc('Practice file and directory commands in this vault.')
+      .addButton(control => control.setButtonText('Open Initial').onClick(() => p.run(() => p.openInitial())));
+    new Setting(initial).setName('Show Unix basics in Initial')
+      .addToggle(control => control.setValue(p.settings.initialHints).onChange(value => { p.settings.initialHints = value; update(); }));
+    p.unixBasics(initial);
+    const eternal = el.createEl('details', { cls: 'yhwh-shell-settings' });
+    eternal.createEl('summary', { text: 'Eternal' });
+    eternal.createEl('p', { text: 'Live agent sessions use the Terminal pane in the YHWH app or Shaddai on a Unix host.' });
+    if (Platform.isDesktopApp) button(eternal, 'Open YHWH', 'Open YHWH', () => p.run(() => p.openDesktop()));
     const mode = new Setting(el).setName('YHWH-ness');
     if (p.samuelMode) mode.setDesc('Samuel mode is active in this sandboxed session.');
     else mode.setDesc(ui("dawkins-plain-nietzsche-existential-yhwh-full-de"))

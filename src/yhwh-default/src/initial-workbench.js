@@ -43,7 +43,9 @@ export function createWorkbench({ catalog, token, run, runShell, details, save, 
           <label><input type="checkbox" data-full> Open app actions in workspace</label>
           <button type="button" data-tool="compose">Text composer</button>
           <button type="button" data-tool="draw">Match a gesture</button>
+          <button type="button" data-tool="settings">Initial settings</button>
         </details>
+        <button type="button" data-tool="unix-basics">Unix basics</button>
         <button type="button" data-tool="guide">Guide</button>
         <button type="button" data-tool="shortcuts">Shortcuts</button>
         <button type="button" data-tool="tutorial">Let there be Logos</button>
@@ -438,5 +440,17 @@ export function createWorkbench({ catalog, token, run, runShell, details, save, 
     }, true);
   }
   renderCatalog(); show('output');
-  return { shell, execute, renderCatalog, editGrid, select(kind) { category = kind; search.value = ''; renderCatalog(); }, focus: () => $('[data-screen="output"]').focus() };
+  return {
+    shell, execute, renderCatalog, editGrid,
+    select(kind) { category = kind; search.value = ''; renderCatalog(); },
+    stage(source) {
+      if (adding) $('[data-add]').click();
+      search.value = source;
+      renderCatalog();
+      show('output');
+      setStatus('Press Enter to run this command.');
+      search.focus();
+    },
+    focus: () => $('[data-screen="output"]').focus(),
+  };
 }

@@ -12,6 +12,7 @@ export interface Settings {
   genesisBackground: string;
   followActive: boolean;
   developerMode: boolean;
+  initialHints: boolean;
   autoOpen: boolean;
   folder: string;
   copy: Record<CopyKey, string>;
@@ -19,6 +20,7 @@ export interface Settings {
 export const DEFAULTS: Settings = { ...defaults, edition: editionState(), copy: { ...COPY } };
 export function settings(data: Partial<Settings> | null): Settings {
   return { ...DEFAULTS, ...data, energy: energy(data?.energy ?? 100), edition: editionState(data?.edition), developerMode: data?.developerMode === true,
+    initialHints: data?.initialHints !== false,
     genesisBackground: data?.genesisBackground === 'cuneiform' ? 'cuneiform' : defaults.genesisBackground,
     copy: Object.fromEntries(Object.entries(COPY).map(([k, v]) =>
       [k, typeof data?.copy?.[k as CopyKey] === 'string' ? data.copy[k as CopyKey] : v])) as Settings['copy'] };

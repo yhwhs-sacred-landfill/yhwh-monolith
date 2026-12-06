@@ -46,13 +46,14 @@ from pygments.util import ClassNotFound
 
 from .browser import Browser, clickable, label
 from .command_line import CommandCompleter, command_source
-from .common import PANELS, SETTINGS, VALUES, call, runtime_root
+from .common import PANELS, SETTINGS, UNIX_BASICS, VALUES, call, runtime_root
 from .config import Config, DEFAULTS, EDITOR_MODES, atomic_write
 from .console import ConsoleMouse
 from .console_display import ConsoleDisplay
 from .demos import write_demos
 from .files import BinaryFile, Document, fuzzy
 from .fonts import ConsoleFonts
+from .host_shell import chsh_program, login_choices, login_shell, startup_file
 from .key_input import COMPAT_ALIASES, EXTENDED, capture, stroke
 from .markdown import HEADING, LivePreview
 from .media import (
@@ -1480,15 +1481,20 @@ class Workspace:
         for tab in self.tabs:
             self.autosave(tab)
 
+    def shell_command(self):
+        return (self.config["terminal"]["shell"] or os.environ.get("YHWH_SHELL") or os.environ.get("YHWH_BASH")
+                or login_shell() or shutil.which("bash", path=self.config.yhwh.environment.get("PATH")) or "/bin/bash")
+
     def shell_settings(self):
-        command = (self.config["terminal"]["shell"] or os.environ.get("YHWH_SHELL") or os.environ.get("YHWH_BASH")
-                   or shutil.which("bash", path=self.config.yhwh.environment.get("PATH")) or "/bin/bash")
+        command = self.shell_command()
         library = self.config.library if self.config.library.etc else self.library
         anchor = self.anchor_file(self.tab)
         env = {**self.config.yhwh.environment,
                "YHWH_TAB": self.tab.identifier, "YHWH_INTERFACE": "tty", "YHWH_TTY_SOCKET": self.open_socket,
                "YHWH_TAB_ANCHOR": str(anchor), "YHWH_CWAT": str(self.tab.anchor), "YHWH_ROOT": "/",
                "YHWH_USER_PREFIX": str(self.config.yhwh.user)}
+        if account_shell := login_shell():
+            env["SHELL"] = account_shell
         env.pop("YHWH_CONSOLE_LAUNCHER", None)
         if self.graphics:
             launcher = runtime_root() / "bin/shaddai"
@@ -1517,10 +1523,11 @@ class Workspace:
             else:
                 startup = None
         interactive = ()
-        if startup is None and Path(command).name == "bash":
+        if startup is None:
             startup = DEFAULTS
             env["YHWH_SHELL_LIB"] = str(DEFAULTS / "session")
-            interactive = self.config.yhwh.interactive()
+            if Path(command).name == "bash":
+                interactive = self.config.yhwh.interactive()
         return command, env, startup, interactive
 
     def add_shell(self, directory):
@@ -2436,7 +2443,7 @@ class Workspace:
             layout = installation_paths()
             directories = "\n".join(f"{name}  {directory}" for name, directory in layout["dirs"].items())
             self.show("Installation paths", f'PREFIX  {layout["prefix"]} ({layout["source"]})\n{directories}\n'
-                      f'App log  {layout["log"]}\n\nSet and export PREFIX in ~/.bshrc for new launches.\n'
+                      f'App log  {layout["log"]}\n\nSet PREFIX under Settings → Terminal for new launches.\n'
                       'make install copies files. make develop links to the checkout.')
 
         def open_log():
@@ -2649,6 +2656,94 @@ class Workspace:
             raise ValueError("That combination is already assigned to a panel shortcut.")
         return combo
 
+    def terminal_settings(self):
+        bridge = self.config.yhwh.bridge
+        shell = self.shell_command()
+        login = login_shell()
+
+        def request(operation, value=None):
+            return call(bridge, "shell:settings", operation, shell, data=json.dumps(value).encode())
+
+        def change_shell():
+            def choose(candidate):
+                if bridge:
+                    argv = request("change", candidate)
+                else:
+                    program = chsh_program()
+                    if not program or candidate not in login_choices():
+                        raise ValueError("Choose an executable login shell listed in /etc/shells.")
+                    argv = [program, "-s", candidate]
+                self.tty_command(argv, pause=True, directory=Path.home())
+
+            if not shells:
+                raise ValueError("Install another shell listed in /etc/shells and make chsh available.")
+            self.pick("Choose a login shell for chsh", {name: partial(choose, name) for name in shells},
+                      back=self.terminal_settings)
+
+        options = {
+            "Change login shell…": change_shell,
+            "Current PATH": lambda: self.run_shell('echo "$PATH"'),
+            "Shell & installation": self.manage_bshrc,
+            "Places": self.places_menu,
+            **self.common_settings("terminal"),
+        }
+        if bridge:
+            state = request("read")
+            shells = [name for name in state["shells"] if state["changeable"] and name != login]
+            startup = state["startup"]
+            if startup:
+                target = startup["filename"]
+                options["Edit startup file"] = lambda: self.open(Path(request("edit", {"filename": target})), reuse=False)
+                if values := startup.get("values"):
+                    def edit(key, prompt, multiple=False):
+                        def save(value):
+                            data = {**values, key: value.split(":") if multiple else value,
+                                    "filename": target, "version": startup["version"]}
+                            request("save", data)
+                            self.message = f"Saved {target}. Open a new shell to load the changes."
+                        self.ask(prompt, save, ":".join(values[key]) if multiple else values[key],
+                                 back=self.terminal_settings)
+                    options.update({
+                        "Installation prefix · PREFIX": partial(edit, "prefix", "Installation prefix (blank for default)"),
+                        "Additional prefixes": partial(edit, "prefixes", "Prefixes separated by colons. Each adds its bin directory.", True),
+                        "PATH directories": partial(edit, "paths", "Directories separated by colons, in search order", True),
+                    })
+                elif problem := startup.get("problem"):
+                    options["Startup file details"] = lambda: self.show("Startup file", problem, back=self.terminal_settings)
+        else:
+            shells = [name for name in login_choices() if chsh_program() and name != login]
+            if target := startup_file(shell):
+                def open_startup():
+                    if not target.exists():
+                        atomic_write(target, b"", replace=False)
+                    self.open(target, reuse=False)
+                options["Edit startup file"] = open_startup
+        self.pick(f"Terminal · Login shell {label(login or 'unavailable')}", options, back=self.settings)
+
+    def initial_settings(self):
+        self.pick("Initial", {
+            "Open Initial": self.initial_prompt,
+            "Unix basics": self.unix_basics,
+            **self.common_settings("initial"),
+        }, back=self.settings)
+
+    def unix_basics(self):
+        def lesson(topic):
+            example = topic.get("example")
+            text = topic["description"] + (f"\n\n{example}" if example else "")
+            text += f'\n\nAsk Eternal “{topic["agent"]}”'
+            options = {"Read lesson": lambda: self.show(topic["title"], text, back=partial(lesson, topic))}
+            if topic.get("initial") and self.config.yhwh.bridge and self.editor_keys:
+                options["Try in Initial"] = partial(self.initial_prompt, example)
+            if example:
+                options["Run in Terminal"] = partial(self.run_shell, example)
+            else:
+                options["Terminal settings"] = self.terminal_settings
+            self.pick(topic["title"], options, back=self.unix_basics)
+
+        self.pick("Unix basics", {topic["title"]: partial(lesson, topic) for topic in UNIX_BASICS},
+                  back=self.initial_settings)
+
     def settings(self):
         def set_theme(theme):
             self.config.save("ui", "theme", theme)
@@ -2673,11 +2768,8 @@ class Workspace:
             }),
             "Hotkeys": self.hotkeys,
             "Pane sizing": self.panel_key_settings,
-            "Terminal": lambda: self.pick("Shell", {
-                "Shell & installation": self.manage_bshrc,
-                **self.common_settings("terminal"),
-                "--prefix": self.prefix_menu,
-            }),
+            "Terminal": self.terminal_settings,
+            "Initial": self.initial_settings,
             "Eternal": lambda: self.pick("Eternal", self.common_settings("eternal")),
             "Presence": lambda: self.pick("Presence", {
                 "Amount of YHWH (0–100)": partial(self.shared_setting, "energy", "Amount of YHWH", "100"),
@@ -3070,7 +3162,7 @@ class Workspace:
             return
         self.shell.run_command(source)
 
-    def initial_prompt(self):
+    def initial_prompt(self, starter=""):
         world = self.browser.tree.world
         bridge = self.config.yhwh.bridge
         if not bridge or not self.editor_keys:
@@ -3087,6 +3179,9 @@ class Workspace:
 
         def execute(source):
             if not source.strip():
+                return
+            if source.strip() == "unix-basics":
+                self.unix_basics()
                 return
             result = invoke(source)
             self.browser.refresh()
@@ -3117,8 +3212,10 @@ class Workspace:
             self.initial_output(result["output"])
 
         catalog = invoke()["catalog"]
-        self.ask("Initial", execute, choices=list(dict.fromkeys(item["name"] for item in catalog)),
-                 hints={item["name"]: item["kind"] + " · " + item["label"] for item in catalog})
+        hints = {item["name"]: item["kind"] + " · " + item["label"] for item in catalog}
+        if self.config.yhwh.values.get("initial_hints", "true") == "true":
+            hints = {"unix-basics": "Learn paths, shell startup and pipes", **hints}
+        self.ask("Initial", execute, starter, choices=list(hints), hints=hints)
 
     def initial_output(self, output):
         if "entries" in output:

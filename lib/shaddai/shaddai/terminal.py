@@ -22,6 +22,10 @@ from prompt_toolkit.layout.controls import UIContent, UIControl
 from prompt_toolkit.mouse_events import MouseButton, MouseEventType, MouseModifier
 
 
+def quote_fish(value):
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
 class TerminalScreen:
     """Route escape sequences to the normal or alternate screen."""
 
@@ -105,8 +109,12 @@ class Shell:
         self.at_prompt_start = True
         self.startup = None
         name = os.path.basename(command)
-        self.hooked = not program and bool(startup and name in ("bash", "zsh", "sh", "dash", "ash", "ksh"))
+        self.prompt_markers = (b"\x1b]133;A\x07",)
+        if name == "fish":
+            self.prompt_markers += (b"\x1b]133;B\x1b\\", b"\x1b]133;B\x07")
+        self.hooked = not program and bool(startup and name in ("bash", "zsh", "fish", "sh", "dash", "ash", "ksh"))
         self.read_line_hook = name in ("bash", "zsh")
+        self.quote = quote
         self.navigation_file = None
         if startup and not argv and self.read_line_hook and (anchor := self.environment.get("YHWH_TAB_ANCHOR")):
             self.navigation_file = Path(anchor).with_name(f"cd-{number}")
@@ -124,8 +132,11 @@ class Shell:
             rcfile = Path(self.startup.name) / ".zshrc"
             rcfile.write_bytes((startup / "zshrc").read_bytes())
             self.environment = {**self.environment,
-                                "YHWH_ZDOTDIR": self.environment.get("ZDOTDIR") or str(Path.home()),
+                                "YHWH_ZDOTDIR": str(Path.home() / (self.environment.get("ZDOTDIR") or ".")),
                                 "ZDOTDIR": self.startup.name}
+        elif startup and name == "fish" and not argv:
+            self.quote = quote_fish
+            self.argv.extend(["--init-command", "source " + self.quote(str(startup / "fishrc"))])
         elif startup and self.hooked and not argv:
             self.environment = {**self.environment, "YHWH_HOST_ENV": self.environment.get("ENV", ""), "ENV": str(startup / "shrc")}
         self.on_directory = on_directory
@@ -235,8 +246,7 @@ class Shell:
 
     def read_prompt(self, data):
         self.prompt_tail = (self.prompt_tail + data)[-32768:]
-        marker = b"\x1b]133;A\x07"
-        end = self.prompt_tail.rfind(marker)
+        end, marker = max((self.prompt_tail.rfind(marker), marker) for marker in self.prompt_markers)
         if end < 0:
             return
         prompt = self.prompt_tail[:end]
@@ -285,7 +295,7 @@ class Shell:
                 self.ready = False
                 self.write(self.navigation_key)
                 return
-            command = "cd -- " + quote(directory)
+            command = "cd -- " + self.quote(directory)
         elif self.commands:
             command = self.commands.pop(0)
         else:

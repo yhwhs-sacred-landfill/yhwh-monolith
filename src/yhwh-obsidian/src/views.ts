@@ -356,8 +356,10 @@ export class ConsoleView extends ItemView {
   getDisplayText() { return ui("yhwh-console"); }
   getIcon() { return 'terminal'; }
   focusPrompt() { this.input?.focus(); }
+  stage(source: string) { this.input.value = source; this.focusPrompt(); }
   async onOpen() {
     const el = this.contentEl; el.empty(); this.plugin.heading(el, ui("navigation-console"));
+    const basics = button(el, 'Unix basics', 'Unix basics', () => this.plugin.showUnixBasics());
     this.output = el.createEl('div', { cls: 'yhwh-console-output', attr: { role: 'log', 'aria-label': ui("command-output"), 'aria-live': 'polite', tabindex: '0' } });
     this.write(ui("vault-command-line-type-help-navigation-stays-in"));
     const form = el.createEl('form', { cls: 'yhwh-console-prompt' });
@@ -365,6 +367,7 @@ export class ConsoleView extends ItemView {
     this.input = form.createEl('input', { type: 'text', attr: { 'aria-label': ui("vault-command"), spellcheck: 'false', autocomplete: 'off' } });
     form.createEl('button', { type: 'submit', text: ui("run") });
     const update = () => {
+      basics.hidden = !this.plugin.settings.initialHints;
       this.plugin.decorate(el); this.cwd.setText(`${vaultPath(this.plugin.folder, this.plugin.anchor)} >`);
       this.plugin.updateLevelControls(el);
     };

@@ -26,7 +26,7 @@ ignore = [".git", ".venv", "node_modules", "__pycache__", "build"]
 search_limit = 20000
 
 [terminal]
-# Empty means $YHWH_SHELL, $YHWH_BASH, then Bash. Bash reads ~/.bashrc, ~/.bshrc, and prefix profiles.
+# Empty means $YHWH_SHELL, $YHWH_BASH, then the account's login shell.
 shell = ""
 scrollback = 5000
 

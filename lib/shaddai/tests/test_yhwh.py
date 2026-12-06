@@ -63,6 +63,34 @@ class YhwhTTYTests(unittest.TestCase):
         tty.shows("Commands")
         tty.send(name.encode() + b"\r")
 
+    def test_terminal_and_initial_settings_use_host_files_and_shared_lessons(self):
+        home = self.work.parent / "home"
+        original = "# Keep this startup file\n"
+        startup = put(home / ".bashrc", original)
+        self.env.update(HOME=str(home), YHWH_SHELL="bash")
+        tty = self.launch()
+        tty.send(b":settings\r")
+        tty.shows("Settings")
+        tty.send(b"Terminal\r")
+        tty.shows("Login shell")
+        tty.send(b"PATH directories\r")
+        tty.shows("Directories separated by colons")
+        tty.send(b"~/my commands:/usr/local/bin\r")
+        tty.shows("Open a new shell")
+        assert startup.read_text().startswith(original)
+        assert str(home / "my commands") in startup.read_text()
+
+        tty.send(b":settings\r")
+        tty.shows("Settings")
+        tty.send(b"Initial\r")
+        tty.shows("Unix basics")
+        tty.send(b"Unix basics\r")
+        tty.shows("PATH and command lookup")
+        tty.send(b"PATH and command lookup\r")
+        tty.shows("Try in Initial")
+        tty.send(b"Read lesson\r")
+        tty.shows("PATH is the ordered list")
+
     def test_bundled_email_uses_the_inbox_and_keeps_its_read_state(self):
         defaults = REPO / "etc/default"
         library = self.data / "etc/default"

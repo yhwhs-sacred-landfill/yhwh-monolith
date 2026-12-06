@@ -25,5 +25,6 @@ version = {attr = "shaddai.__version__"}
 
 [tool.setuptools.package-data]
 shaddai = ["defaults/config.toml", "defaults/mpv-input.conf", "defaults/bshrc",
-           "defaults/bashrc", "defaults/session", "defaults/path", "defaults/workspace.json",
+           "defaults/bashrc", "defaults/zshrc", "defaults/shrc", "defaults/fishrc", "defaults/session",
+           "defaults/path", "defaults/workspace.json", "defaults/unix-basics.json",
            "defaults/panels.json", "defaults/settings.json", "defaults/keys/**/*.js", "defaults/keys/*.js"]

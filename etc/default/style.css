@@ -474,6 +474,17 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 .settings-content footer { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:24px; }
 .settings-content footer label { display:flex; gap:8px; align-items:center; font-size:.875rem; }
 .settings-content footer select { max-width:160px; }
+.shell-settings-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block:8px; }
+.shell-settings-actions select { max-width:100%; min-width:0; }
+.shell-settings-fields { display:grid; gap:12px; margin-block:16px; }
+.shell-setting-field { display:grid; gap:4px; min-width:0; }
+.shell-setting-field small { color:var(--muted); }
+.dialog-body .shell-setting-field textarea { min-height:0; }
+.shell-settings-status:empty { display:none; }
+[data-shell-settings] code, .shell-settings-status { overflow-wrap:anywhere; }
+.unix-lesson { border-bottom:1px solid var(--line); padding-block:8px; }
+.unix-lesson summary { cursor:pointer; }
+.unix-lesson pre { overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
 .higher-choices { display:flex; gap:20px; padding:32px; justify-content:center; }
 .higher-choices button { font-size:1.5rem; padding:20px 45px; border:1px solid var(--line); }
 .empty-folder { display: block; padding: 5px 0 5px calc(29px + var(--file-depth) * var(--file-indent)); }

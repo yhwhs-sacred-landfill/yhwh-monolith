@@ -2,6 +2,7 @@ import { createInitial, alphabets, transliteration, quote, asText, normalizeGest
 import './initial.css';
 import { createWorkbench } from './initial-workbench.js';
 import { readGrid, serializeGrid } from '../../lib/initial-grid.mjs';
+import { mountUnixBasics } from '../../lib/unix-basics.mjs';
 import { inInitialPreview } from './preview-dialog.js';
 import { renderMarkdown } from './editor.js';
 import { fileIcons } from './file-icons.js';
@@ -124,7 +125,8 @@ export function installInitial(app, options) {
     token: commandToken, run: runInWorkbench, runShell, details: manual, save: saveGrid, mobile, hostPath: !mobile && platform !== 'win32',
     navigationKey,
     actions: {
-      compose: () => compose(scratch), draw: () => draw(), guide, tutorial,
+      compose: () => compose(scratch), draw: () => draw(), guide, tutorial, 'unix-basics': unixBasics,
+      settings: () => launchFull(() => options.settings('initial')),
       shortcuts: () => launchFull(() => app.run('shortcut-guide')),
       'add-name': () => launchFull(() => app.run('add-name')),
       places: () => launchFull(() => app.run('places')),
@@ -144,6 +146,9 @@ export function installInitial(app, options) {
   });
   const embedded = document.querySelector('#terminal-initial');
   const selector = document.querySelector('#terminal-interface');
+  const showHints = () => { workbench.shell.querySelector('[data-tool="unix-basics"]').hidden = app.active()?.config.values.initial_hints === 'false'; };
+  app.on('config', showHints);
+  showHints();
 
   async function shelf(mode) {
     await library.reload();
@@ -217,7 +222,7 @@ export function installInitial(app, options) {
     modal('Shell & installation', `<dl><dt>PREFIX · ${escape(installation.source)}</dt><dd>${escape(displayPath(installation.prefix))}</dd>
       ${Object.entries(installation.dirs).map(([name, directory]) => `<dt>${name === 'man' ? 'Man pages' : name}</dt><dd>${escape(displayPath(directory))}</dd>`).join('')}
       <dt>App log</dt><dd>${escape(displayPath(installation.log))}</dd></dl>
-      <p>Set <code>export PREFIX="…"</code> in <code>~/.bshrc</code> for new launches. <code>make install</code> copies files here. <code>make develop</code> links to the checkout.</p>
+      <p>Set <code>PREFIX</code> in Terminal settings for new launches. <code>make install</code> copies files here. <code>make develop</code> links to the checkout.</p>
       <p>${installed ? 'YHWH shell setup is installed.' : 'Install PATH, completion, getat, and setat in ~/.bshrc.'}</p>
       <div class="initial-tools">${button(installed ? 'Refresh shell setup' : 'Install shell setup', 'setup', true)}${buttons([
         [exists ? 'Edit ~/.bshrc' : 'Create and edit ~/.bshrc', 'edit'],
@@ -393,8 +398,20 @@ export function installInitial(app, options) {
         <li><strong>Atomics</strong> (<code>/bin</code>) work with files and text. <strong>Builtins</strong> (<code>/usr/bin</code>) are actions already in YHWH. Tap <strong>⋯</strong> on a command for help and options.</li>
       </ul>
       <p><code>ls | view</code> keeps a fixed list. <code>fm .</code> follows a folder as it changes. <code>chroot</code> makes a folder appear as <code>/</code> in this tab.</p>
-      </div><div class="initial-tools">${buttons([['NSH guide', 'nsh-guide'], ['Edit ~/.initialrc', 'rc'], ['Gesture dot settings', 'dot'], ['Let there be Logos', 'tutorial']])}</div>`, { back: shelf });
-    bind({ 'nsh-guide': () => launchFull(() => app.run('nsh-guide')), rc: openRC, dot: dotSettings, tutorial });
+      </div><div class="initial-tools">${buttons([['Unix basics', 'unix-basics'], ['NSH guide', 'nsh-guide'], ['Edit ~/.initialrc', 'rc'], ['Gesture dot settings', 'dot'], ['Let there be Logos', 'tutorial']])}</div>`, { back: shelf });
+    bind({ 'unix-basics': unixBasics, 'nsh-guide': () => launchFull(() => app.run('nsh-guide')), rc: openRC, dot: dotSettings, tutorial });
+  }
+  async function practice(source) {
+    await shelf();
+    workbench.stage(source);
+  }
+  function unixBasics() {
+    modal('Unix basics', '<div data-unix-basics></div>', { back: shelf });
+    mountUnixBasics(dialog.querySelector('[data-unix-basics]'), {
+      practice, runTerminal: !mobile && platform !== 'win32' ? runShell : undefined,
+      terminalSettings: () => launchFull(() => options.settings('terminal')),
+      report: showError,
+    });
   }
   async function openRC() {
     if (dialog?.open) dialog.close();
@@ -909,7 +926,8 @@ export function installInitial(app, options) {
   app.addCommand({ id: 'initial-draw', name: 'Draw a Letter', run: () => draw() });
   app.addCommand({ id: 'initial-new', name: 'New Letter', inPalette: false, run: async () => { await library.reload(); aliasEditor(); } });
   app.addCommand({ id: 'initial-rc', name: 'Initial · edit aliases file', run: openRC });
-  return { ...library, open: shelf, draw: () => draw(), switchToUnix, setDocked, focusTerminal() {
+  app.addCommand({ id: 'initial-dot-settings', name: 'Initial · gesture dot settings', inPalette: false, run: dotSettings });
+  return { ...library, open: shelf, practice, runShell, draw: () => draw(), switchToUnix, setDocked, focusTerminal() {
     if (!docked || !embedded?.contains(workbench.shell)) return false;
     workbench.focus(); return true;
   } };

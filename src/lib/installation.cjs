@@ -5,6 +5,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { bshrcFile, readBshrc } = require('./bshrc.cjs');
+const { readTerminalPrefix } = require('./terminal-settings.cjs');
 
 const exec = promisify(execFile);
 
@@ -18,6 +19,8 @@ async function installPrefix(env = process.env) {
   if (env.PREFIX) return { prefix: resolve(env.PREFIX), source: 'environment' };
   const rc = bshrcFile(home);
   if (process.platform !== 'win32' && env.YHWH_NO_SHELL_RC !== '1' && !env.YHWH_RESOLVING_PREFIX) {
+    const configured = await readTerminalPrefix({ env, home }).catch(() => null);
+    if (configured) return configured;
     try {
       if (await readBshrc(rc) !== null) {
         const { BASH_ENV, ...clean } = env;

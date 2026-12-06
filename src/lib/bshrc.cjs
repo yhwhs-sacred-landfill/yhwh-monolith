@@ -3,58 +3,20 @@ const os = require('node:os');
 const path = require('node:path');
 const paths = require('./paths.cjs');
 const { quote } = require('./shell.cjs');
+const { readShellFile, changeShellFile } = require('./shell-file.cjs');
 
 const begin = '# >>> YHWH shell setup >>>';
 const end = '# <<< YHWH shell setup <<<';
 
 function bshrcFile(home = os.homedir()) { return path.join(home, '.bshrc'); }
 
-async function readBshrc(filename = bshrcFile()) {
-  const info = await fs.stat(filename).catch(error => {
-    if (error.code !== 'ENOENT') throw error;
-  });
-  if (!info) return null;
-  if (!info.isFile() || info.size > 1024 * 1024) throw new Error(`${filename} must be a regular text file under 1 MiB.`);
-  if (process.getuid && ((info.uid !== process.getuid() && info.uid !== 0) || info.mode & 0o022)) {
-    throw new Error(`${filename} must be owned by you or root and writable only by its owner.`);
-  }
-  return fs.readFile(filename, 'utf8');
+function readBshrc(filename = bshrcFile()) {
+  return readShellFile(filename);
 }
 
 async function changeBshrc(filename, change) {
-  const target = await fs.realpath(filename).catch(error => {
-    if (error.code !== 'ENOENT') throw error;
-    return filename;
-  });
-  const lock = `${target}.yhwh-lock`;
-  let guard, staging;
-  try {
-    guard = await fs.open(lock, 'wx', 0o600);
-    const info = await fs.lstat(target).catch(error => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-    if (info && (!info.isFile() || (process.getuid && info.uid !== process.getuid()) || info.mode & 0o022)) {
-      throw new Error(`${filename} is managed or shared. Open it in the editor to make changes.`);
-    }
-    const current = await readBshrc(target);
-    const source = current ?? await fs.readFile(paths.etc('shell', 'bshrc'), 'utf8');
-    const updated = change(source);
-    if (updated === current) return;
-    staging = await fs.mkdtemp(path.join(path.dirname(target), '.bshrc-'));
-    const draft = path.join(staging, 'bshrc');
-    await fs.writeFile(draft, updated, { mode: info ? info.mode & 0o777 : 0o600 });
-    if (!info) await fs.link(draft, target);
-    else {
-      const after = await fs.lstat(target);
-      if (after.ino !== info.ino || after.mtimeMs !== info.mtimeMs || await readBshrc(target) !== current) {
-        throw new Error(`${filename} changed on disk. Reload it and try again.`);
-      }
-      await fs.rename(draft, target);
-    }
-  } finally {
-    if (staging) await fs.rm(staging, { recursive: true, force: true });
-    if (guard) { await guard.close(); await fs.unlink(lock); }
-  }
+  const initial = () => fs.readFile(paths.etc('shell', 'bshrc'), 'utf8');
+  return changeShellFile(filename, change, { initial });
 }
 
 function shellSetup(prefix, env) {

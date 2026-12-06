@@ -11,6 +11,7 @@ DEFAULTS = Path(__file__).parent / "defaults"
 VALUES = json.loads((DEFAULTS / "workspace.json").read_text())
 PANELS = json.loads((DEFAULTS / "panels.json").read_text())
 SETTINGS = json.loads((DEFAULTS / "settings.json").read_text())
+UNIX_BASICS = json.loads((DEFAULTS / "unix-basics.json").read_text())
 
 
 def runtime_root():

@@ -34,7 +34,7 @@ const { spawnSync } = require('node:child_process');
     await fs.mkdir(home);
     const bshrc = path.join(home, '.bshrc');
     await fs.writeFile(bshrc, '# User shell settings\n');
-    const env = { ...process.env, HOME: home, PATH: path.resolve(root, '../../bin') + path.delimiter + process.env.PATH };
+    const env = { ...process.env, HOME: home, YHWH_SHELL: 'bash', PATH: path.resolve(root, '../../bin') + path.delimiter + process.env.PATH };
     delete env.ELECTRON_RUN_AS_NODE;
     const installed = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['obsidian'], { encoding: 'utf8' });
     const executable = process.env.OBSIDIAN_EXECUTABLE || installed.stdout?.trim().split('\n')[0];
@@ -57,6 +57,21 @@ const { spawnSync } = require('node:child_process');
       app.setting.open();
       app.setting.openTabById('yhwh');
     });
+    await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('.yhwh-shell-settings'));
+    const shellMenus = await page.evaluate(() => {
+      const menus = [...app.setting.activeTab.containerEl.querySelectorAll('.yhwh-shell-settings')];
+      menus[0].open = true;
+      return menus.map(menu => menu.querySelector('summary').textContent);
+    });
+    assert.deepEqual(shellMenus, ['Terminal', 'Initial', 'Eternal']);
+    await page.waitForFunction(() => app.setting.activeTab.containerEl.querySelector('[data-shell-field=paths]'));
+    await page.evaluate(() => {
+      const settings = app.setting.activeTab.containerEl;
+      settings.querySelector('[data-shell-field=paths]').value = '~/my commands';
+      [...settings.querySelectorAll('button')].find(button => button.textContent === 'Save to startup file').click();
+    });
+    await page.waitForFunction(() => app.setting.activeTab.containerEl.querySelector('.shell-settings-status')?.textContent.includes('Open a new shell'));
+    assert.ok((await fs.readFile(path.join(home, '.bashrc'), 'utf8')).includes(path.join(home, 'my commands')));
     const backgroundSelector = 'select[aria-label="Genesis background"]';
     // Obsidian can place Settings in a separate window.
     await page.waitForFunction(selector => app.setting.activeTab?.containerEl.querySelector(selector), backgroundSelector);

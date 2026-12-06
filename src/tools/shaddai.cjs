@@ -30,6 +30,16 @@ async function config(directory, globalOnly) {
 async function main([action, ...args]) {
   if (action === 'config') return config(path.resolve(args[0]), args[1] === '--global');
   if (action === 'settings:save') return (await saveSettings({ [args[1]]: args[2] }, args[0])) ?? null;
+  if (action === 'shell:settings') {
+    const { terminalSettings, saveTerminalSettings, editStartup, loginShellCommand } = require('../lib/terminal-settings.cjs');
+    const [operation, shell] = args;
+    const options = shell ? { shell } : undefined;
+    const request = JSON.parse(readFileSync(0, 'utf8'));
+    if (operation === 'read') return terminalSettings(options);
+    if (operation === 'save') return saveTerminalSettings(request, options);
+    if (operation === 'edit') return editStartup(request, options);
+    if (operation === 'change') return loginShellCommand(request);
+  }
   if (action === 'key:canonical') return require('../lib/key-names.cjs').canonical(args[0]);
   if (action === 'editor:keys') return (await import('../lib/terminal-editor.mjs')).editorKeys;
   if (action === 'editor:edit') return (await import('../lib/terminal-editor.mjs')).edit(JSON.parse(readFileSync(0, 'utf8')));
