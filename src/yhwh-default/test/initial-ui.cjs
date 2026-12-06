@@ -24,6 +24,7 @@ const os=require('node:os');
     try{
       const page=await app.firstWindow(),errors=[];page.on('pageerror',error=>errors.push(error.message));
       await page.waitForFunction(()=>window.YHWH?.initial);
+      await page.waitForFunction(() => document.querySelector('#profile-avatar img').naturalWidth > 0);
       assert.equal(await page.evaluate(() => window.YHWH.active().cwd), cwd);
       assert.equal(await page.locator('.welcome [data-command="narrative"]').count(), 0);
       await page.evaluate(() => window.YHWH.run('palette'));

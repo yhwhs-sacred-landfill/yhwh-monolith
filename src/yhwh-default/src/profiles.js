@@ -2,7 +2,10 @@ import user from '../../../include/user.jpg';
 import root from '../../../include/root.jpg';
 import { avatarAccept, avatarLimit, avatarMime, avatarRoles } from '../../lib/avatar-format.mjs';
 
-const defaults = { user, root };
+const defaults = {
+  user: new URL(user, import.meta.url).href,
+  root: new URL(root, import.meta.url).href,
+};
 const names = { user: 'User', root: 'Root' };
 const avatarSide = 448;
 
