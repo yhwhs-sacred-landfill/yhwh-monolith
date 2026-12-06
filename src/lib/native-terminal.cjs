@@ -2,20 +2,9 @@ const { execFile, spawn } = require('node:child_process');
 const { once } = require('node:events');
 const os = require('node:os');
 const { promisify } = require('node:util');
-const { executable } = require('./executable.cjs');
+const { linuxTerminal } = require('./linux-terminal.cjs');
 
 const exec = promisify(execFile);
-const terminals = [
-  ['xdg-terminal-exec', '--'],
-  ['x-terminal-emulator', '-e'],
-  ['gnome-terminal', '--'],
-  ['konsole', '-e'],
-  ['ghostty', '-e'],
-  ['kitty'],
-  ['alacritty', '-e'],
-  ['foot'],
-  ['xterm', '-e'],
-];
 
 async function openTerminal(program, args, unavailable) {
   const cwd = os.homedir();
@@ -36,10 +25,12 @@ async function openTerminal(program, args, unavailable) {
     return;
   }
   if (process.platform === 'linux') {
-    for (const [name, ...flags] of terminals) {
-      const terminal = await executable(name).catch(() => null);
-      if (!terminal) continue;
-      const child = spawn(terminal, [...flags, program, ...args], { cwd, detached: true, stdio: 'ignore' });
+    const env = { ...process.env };
+    if (env.QDE_USER_CONFIG_HOME) env.XDG_CONFIG_HOME = env.QDE_USER_CONFIG_HOME;
+    const launch = await linuxTerminal(program, args, { env, desktopConfig: process.env.XDG_CONFIG_HOME });
+    if (launch) {
+      const [terminal, ...options] = launch;
+      const child = spawn(terminal, options, { cwd, env, detached: true, stdio: 'ignore' });
       await once(child, 'spawn');
       child.unref();
       return;

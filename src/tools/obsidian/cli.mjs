@@ -115,7 +115,7 @@ async function exportSupport(destination) {
   await mkdir(join(destination,'lib'),{recursive:true});
   for (const file of ['text.cjs', 'text.d.cts', 'levels.cjs', 'levels.d.cts', 'circus.cjs', 'circus.d.cts', 'universe-seeds.cjs', 'universe-seeds.d.cts',
     'inbox.cjs', 'inbox.d.cts', 'presence.cjs', 'mode-mail-images.mjs', 'mode-mail-images.d.mts', 'cvnt.cjs', 'executable.cjs', 'runtime-mode.cjs',
-    'native-terminal.cjs', 'shell.cjs', 'shell-file.cjs', 'terminal-settings.cjs', 'terminal-settings-view.mjs',
+    'linux-terminal.cjs', 'native-terminal.cjs', 'shell.cjs', 'shell-file.cjs', 'terminal-settings.cjs', 'terminal-settings-view.mjs',
     'terminal-settings-view.d.mts', 'unix-basics.mjs', 'unix-basics.d.mts',
     'verse-display.cjs', 'verse-display.d.cts', 'verse-reference.cjs', 'key-names.cjs', 'bshrc-format.cjs',
     'video-keys.cjs', 'video-keys.d.cts',

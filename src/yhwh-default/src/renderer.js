@@ -286,7 +286,7 @@ async function newTab(directory = active()?.cwd || boot.home) {
   tab.terminals = [];
   if (tab.worldName === 'folder') tab.showFiles = true;
   tab.terminalMode = 'terminal';
-  if (boot.capabilities?.terminal !== false) createTerminal(tab, id);
+  if (boot.capabilities?.terminal !== false && !boot.nativeTerminal) createTerminal(tab, id);
   tabs.push(tab); welcome(tab); activate(id);
   if (tab.showTerminal && state.config.values.shell_first === 'true') focusTerminal(tab);
   for (const message of pendingTerminal.get(id) || []) terminalMessage(message);
@@ -297,25 +297,30 @@ async function newTab(directory = active()?.cwd || boot.home) {
 function createTerminal(tab, id, container = tab.terminalElement, runtime) {
   const element = document.createElement('div'); element.className = 'terminal-session';
   container.append(element);
-  const appearance = boot.terminalAppearance;
-  const terminal = new Terminal({
-    cursorBlink: true, fontFamily: ui("-dejavu-sans-mono-monospace"), scrollback: 5000,
-    ...appearance?.options,
-    fontSize: terminalFontSize(tab.config),
-    theme: { background: '#131317', foreground: '#d4d0da', cursor: '#b7a1ef', selectionBackground: '#5c447977', ...appearance?.theme },
-  });
-  const fit = new FitAddon();
-  terminal.loadAddon(fit);
-  terminal.open(element);
-  loadTerminalImages(terminal);
-  const session = { id, terminal, fit, element, cwd: runtime?.cwd || tab.cwd, container, runtime, atPromptStart: true };
-  terminal.onData(data => {
-    if (runtime && !['\x1b[I', '\x1b[O', '\f'].includes(data)) session.atPromptStart = data === '\r';
-    bridge.terminal('write', { id, data });
-  });
+  const session = { id, element, cwd: runtime?.cwd || tab.cwd, container, runtime, atPromptStart: true };
+  if (boot.nativeTerminal) {
+    element.tabIndex = -1;
+  } else {
+    const appearance = boot.terminalAppearance;
+    const terminal = new Terminal({
+      cursorBlink: true, fontFamily: ui("-dejavu-sans-mono-monospace"), scrollback: 5000,
+      ...appearance?.options,
+      fontSize: terminalFontSize(tab.config),
+      theme: { background: '#131317', foreground: '#d4d0da', cursor: '#b7a1ef', selectionBackground: '#5c447977', ...appearance?.theme },
+    });
+    const fit = new FitAddon();
+    terminal.loadAddon(fit);
+    terminal.open(element);
+    loadTerminalImages(terminal);
+    Object.assign(session, { terminal, fit });
+    terminal.onData(data => {
+      if (runtime && !['\x1b[I', '\x1b[O', '\f'].includes(data)) session.atPromptStart = data === '\r';
+      bridge.terminal('write', { id, data });
+    });
+  }
   if (!runtime) {
     tab.terminals.push(session);
-    tab.terminalId = id; tab.terminal = terminal; tab.fit = fit;
+    tab.terminalId = id; tab.terminal = session.terminal; tab.fit = session.fit;
   }
   return session;
 }
@@ -329,13 +334,16 @@ async function startTerminal(tab) {
   if (boot.capabilities?.terminal === false) throw new Error('Local Unix shells are available on desktop.');
   const id = randomUUID();
   startingTerminals.add(id);
-  try { await call('terminal:open', tab.id, id); }
-  catch (error) { startingTerminals.delete(id); pendingTerminal.delete(id); throw error; }
-  const session = createTerminal(tab, id);
-  for (const message of pendingTerminal.get(id) || []) terminalMessage(message);
-  pendingTerminal.delete(id);
-  startingTerminals.delete(id);
-  return session;
+  try {
+    await call('terminal:open', tab.id, id);
+    if (!tabs.includes(tab)) return;
+    const session = createTerminal(tab, id);
+    for (const message of pendingTerminal.get(id) || []) terminalMessage(message);
+    return session;
+  } finally {
+    pendingTerminal.delete(id);
+    startingTerminals.delete(id);
+  }
 }
 function paneSession(tab) {
   return tab.terminalMode === 'eternal' ? tab.eternalSession : tab.terminals[0];
@@ -403,7 +411,7 @@ async function startEternal(tab) {
     const runtime = await call('eternal:open', tab.id, id);
     if (!tabs.includes(tab)) return;
     if (tab.eternalSession) {
-      tab.eternalSession.terminal.dispose();
+      tab.eternalSession.terminal?.dispose();
       tab.eternalSession.container.remove();
     }
     const container = document.createElement('div');
@@ -426,7 +434,14 @@ function focusTerminal(tab = active()) {
     if (window.YHWH?.initial?.focusTerminal()) return;
     fitTerminal();
     const session = paneSession(tab);
-    if (session && !session.exited) session.terminal.focus();
+    if (session && !session.exited) {
+      if (session.terminal) session.terminal.focus();
+      else {
+        session.element.focus({ preventScroll: true });
+        session.nativeFocus = ++nativeTerminalFocus;
+        syncNativeTerminal();
+      }
+    }
     else if (tab.terminalMode === 'eternal') $('.eternal-controls button').focus();
   });
 }
@@ -439,7 +454,7 @@ async function closeTerminal(id = active()?.terminalId, exited = false) {
   const index = tab.terminals.findIndex(item => item.id === id), session = tab.terminals[index];
   if (!exited) await call('terminal:close', tab.id, id);
   const restore = active() === tab && panePath(tab, document.activeElement)[0]?.name === 'terminal';
-  session.terminal.dispose(); session.element.remove(); tab.terminals.splice(index, 1);
+  session.terminal?.dispose(); session.element.remove(); tab.terminals.splice(index, 1);
   tab.terminalId = null; tab.terminal = null; tab.fit = null;
   if (tab.terminalMode !== 'terminal') return;
   tab.showTerminal = false; if (tab.expanded === 'terminal') tab.expanded = '';
@@ -879,8 +894,8 @@ function applyConfig(config) {
   else style.removeProperty('--editor-font');
   for (const tab of tabs) {
     const fontSize = terminalFontSize(tab.config);
-    for (const session of tab.terminals) session.terminal.options.fontSize = fontSize;
-    if (tab.eternalSession) tab.eternalSession.terminal.options.fontSize = fontSize;
+    for (const session of tab.terminals) if (session.terminal) session.terminal.options.fontSize = fontSize;
+    if (tab.eternalSession?.terminal) tab.eternalSession.terminal.options.fontSize = fontSize;
   }
   const samuel = inSamuelMode();
   const level = levelAt(currentEnergy(config), samuel);
@@ -932,8 +947,38 @@ function applyConfig(config) {
 function footerKey(level) {
   return level.id === 'dawkins' || level.id === 'nietzsche' ? level.id : 'footer';
 }
+let nativeTerminalFocus = 0;
+let nativeTerminalLayout = '';
+function syncNativeTerminal() {
+  const tab = active();
+  const session = tab && tab.terminalMode !== 'initial' && paneSession(tab);
+  const box = session && !session.exited && !document.querySelector('dialog[open]') && session.element.getBoundingClientRect();
+  const bounds = box && box.width >= 40 && box.height >= 30 && box.x >= 0 && box.y >= 0
+    ? { x: box.x, y: box.y, width: box.width, height: box.height, viewportWidth: innerWidth, viewportHeight: innerHeight } : null;
+  const argumentsForLayout = bounds ? [session.id, bounds, session.nativeFocus || 0] : [];
+  const signature = JSON.stringify(argumentsForLayout);
+  if (signature === nativeTerminalLayout) return;
+  nativeTerminalLayout = signature;
+  call('terminal:layout', ...argumentsForLayout).catch(error => notice(error.message));
+}
+
 function fitTerminal() {
   const tab = active(); if (!tab || $('#terminal-panel').hidden || tab.terminalMode === 'initial') return;
+  if (boot.nativeTerminal) {
+    if (tab.terminalMode === 'terminal' && !tab.terminals.length && !tab.startingTerminal && visible($('#terminal-panel'))) {
+      const revision = tab.focusRevision;
+      newTerminal(tab).then(() => {
+        if (tab.config.values.shell_first === 'true' && tab.focusRevision === revision) focusTerminal(tab);
+      }).catch(error => {
+        tab.showTerminal = false;
+        if (tab.expanded === 'terminal') tab.expanded = '';
+        if (active() === tab) update();
+        notice(error.message);
+      });
+    }
+    syncNativeTerminal();
+    return;
+  }
   const session = paneSession(tab); if (!session) return;
   // A panel can be hidden by an ancestor (for example expanded Files). Fitting
   // that zero-size box sends a 2x1 resize to the running shell.
@@ -1195,8 +1240,8 @@ async function closeTab(id = activeId) {
     if (closedTabs.length > 30) closedTabs.shift();
     clearDocument(tab);
     disposeFocusView(tab);
-    for (const session of tab.terminals) session.terminal.dispose();
-    tab.eternalSession?.terminal.dispose();
+    for (const session of tab.terminals) session.terminal?.dispose();
+    tab.eternalSession?.terminal?.dispose();
     tab.eternalSession?.container.remove();
     tab.document.remove();
     tab.terminalElement.remove();
@@ -1801,9 +1846,11 @@ function slashCommands({ fromPrompt = false, composer } = {}) {
   const directory = session?.runtime.directory;
   const forward = session ? (text, submit = false) => {
     if (tab !== active() || session.exited) return;
-    session.terminal.focus();
-    session.terminal.input(text, true);
-    if (submit) session.terminal.input('\r', true);
+    if (session.terminal) {
+      session.terminal.focus();
+      session.terminal.input(text, true);
+      if (submit) session.terminal.input('\r', true);
+    } else bridge.terminal('write', { id: session.id, data: submit ? `${text}\r` : text });
     focusTerminal(tab);
   } : composer ? text => {
     if (tab !== active() || !visible(composer)) return;
@@ -2119,7 +2166,7 @@ const definitions = [
   ['reload-keys', 'Reload configuration and keys', '', async () => { await call('config:reload'); await refreshKeySettings(); notice('Configuration and keys reloaded.'); }],
   ['terminal-copy', 'Copy terminal selection', 'Ctrl+Shift+C', () => {
     const session = paneSession(active());
-    if (session) return navigator.clipboard.writeText(session.terminal.getSelection());
+    if (session?.terminal) return navigator.clipboard.writeText(session.terminal.getSelection());
   }],
   ['terminal-paste', 'Paste into terminal', 'Ctrl+Shift+V', async () => {
     const session = paneSession(active());
@@ -2188,7 +2235,7 @@ const definitions = [
   ['clear-terminal', 'Clear terminal', '', () => {
     const tab = active(), session = paneSession(tab);
     if (visible($('#terminal-panel')) && session && !session.exited) {
-      if (tab.terminalMode !== 'eternal') session.terminal.clear();
+      if (tab.terminalMode !== 'eternal') session.terminal?.clear();
       bridge.terminal('write', { id: session.id, data: '\x0c' });
     }
   }],
@@ -2559,7 +2606,7 @@ async function closePaneSession(tab = active()) {
 }
 function endEternal(tab, session, code = 0) {
   session.exited = true;
-  session.terminal.options.disableStdin = true;
+  if (session.terminal) session.terminal.options.disableStdin = true;
   if (code) tab.eternalError = `Session exited (${code}).`;
   if (tab === active()) {
     const wasFocused = session.element.contains(document.activeElement);
@@ -2572,14 +2619,14 @@ function terminalMessage(message) {
   if (!tab) { if (startingTerminals.has(message.id)) { if (!pendingTerminal.has(message.id)) pendingTerminal.set(message.id, []); pendingTerminal.get(message.id).push(message); } else if (message.type === 'error') notice(message.message); return; }
   const eternal = tab.eternalSession?.id === message.id;
   const session = eternal ? tab.eternalSession : tab.terminals.find(item => item.id === message.id);
-  if (message.type === 'data') session.terminal.write(message.data);
+  if (message.type === 'data') session.terminal?.write(message.data);
   if (message.type === 'prompt' && !eternal && tab === active()) emit('shell-commands', tab);
   if (message.type === 'cwd') session.cwd = message.cwd;
   if (message.type === 'exit') {
     if (eternal) endEternal(tab, session, message.code);
     else closeTerminal(message.id, true).catch(error => notice(error.message));
   }
-  if (message.type === 'error') { notice(message.message); session.terminal.write(`\r\n${message.message}\r\n`); }
+  if (message.type === 'error') { notice(message.message); session.terminal?.write(`\r\n${message.message}\r\n`); }
 }
 bridge.on('terminal', terminalMessage);
 bridge.on('navigation', state => {
@@ -3077,6 +3124,7 @@ for (const [selector, area] of [['#navigation-area', 'left'], ['#right-panels', 
 
 (async () => {
   boot = await call('bootstrap'); words = boot.words; $('#higher-help').textContent = words.helpButton;
+  if (boot.nativeTerminal) setInterval(syncNativeTerminal, 100);
   profiles.render();
   profiles.refresh().catch(error => notice(error.message));
   if (boot.song) songPlayer.update(boot.song);

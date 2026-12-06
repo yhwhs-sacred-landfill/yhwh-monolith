@@ -29,6 +29,7 @@ const { ghosttyAppearance } = require('./terminal-appearance.cjs');
 const { createModeSongs } = require('./mode-songs.cjs');
 const { desktopRecording } = require('../../lib/desktop-recording.cjs');
 const connectBinnamon = require('./binnamon.cjs');
+const nativeTerminals = require('./native-terminals.cjs');
 
 const root = path.join(__dirname, '..');
 const worlds = require('./worlds.cjs');
@@ -55,6 +56,8 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
   const { handle, send, shell, clipboard } = platform;
   const binnamonDirectory = !three && process.env.YHWH_BINNAMON_BRIDGE_DIR;
   const binnamon = binnamonDirectory && platform.setFocusShape ? connectBinnamon(binnamonDirectory, platform.setFocusShape) : null;
+  const nativeDirectory = !three && process.platform === 'linux' && process.env.YHWH_NATIVE_TERMINAL_DIR;
+  const native = nativeDirectory ? nativeTerminals(nativeDirectory, message => host.send(message), terminalEvent) : null;
   const modeSongs = createModeSongs(state => send('song:state', state));
   const configOptions = three ? { variant: 'three' } : {};
   const verses = require('../../lib/verses.cjs').createVerseStore({ stateDirectory: profile });
@@ -76,6 +79,13 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     catch (error) { process.stderr.write(`yhwh: ${error.message}\n`); }
   }
   const terminals = new Map();
+  function sendTerminal(message) {
+    if (!native?.send(message)) host.send(message);
+  }
+  function terminalEvent(message) {
+    if (message.type === 'exit') forgetTerminal(message.id, focuses.get(terminals.get(message.id)));
+    send('terminal', message);
+  }
   const pendingOpens = [];
   const configCache = new Map();
   function flag(argv, name) { const inline = argv.find(arg => arg.startsWith(`${name}=`)); if (inline) return inline.slice(name.length + 1); const index = argv.indexOf(name); return index < 0 ? null : argv[index + 1]; }
@@ -173,7 +183,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     publishTabs();
     await watchDirectory(focus);
     if (!fromShell && focus.terminalId) {
-      host.send({ type: 'cd', id: focus.terminalId, cwd: await worlds.physical(focus, directory) });
+      sendTerminal({ type: 'cd', id: focus.terminalId, cwd: await worlds.physical(focus, directory) });
     }
     const config = await configFor(directory);
     return { worldRoot: focus.worldRoot || null, worldName: focus.worldName || null,
@@ -233,8 +243,12 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     if (focus[slot]) throw new Error(eternal ? 'This tab already has an Eternal session.' : 'This tab already has a shell.');
     terminals.set(id, focus.id);
     focus[slot] = id;
-    host.send({ type: 'start', id, cwd, env: program?.env ? { ...env, ...program.env } : env,
-      program: program && { file: program.file, args: program.args, sandboxed: program.session.mode === 'samuel' } });
+    const job = { type: 'start', id, cwd, env: program?.env ? { ...env, ...program.env } : env,
+      program: program && { file: program.file, args: program.args, sandboxed: program.session.mode === 'samuel' } };
+    try {
+      if (native) await native.start(job, () => terminals.get(id) === focus.id);
+      else host.send(job);
+    } catch (error) { forgetTerminal(id, focus); throw error; }
     if (program) return { ...program.session, directory, cwd };
   }
 
@@ -343,14 +357,14 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     await fs.mkdir(profile, { recursive: true });
     await Promise.all(['bin', 'lib', 'etc'].map(name => fs.mkdir(path.join(userDirectory(), name), { recursive: true })));
     if (process.platform !== 'win32') await initPrefix(userPrefix()).catch(error => process.stderr.write(`yhwh: ${error.message}\n`));
-    const terminalAppearance = await ghosttyAppearance();
+    const terminalAppearance = native ? null : await ghosttyAppearance();
     if (terminalAppearance?.fontSize) configOptions.terminalFontSize = String(terminalAppearance.fontSize);
     const configured = await defaultDirectory();
     const initial = await request(argv, cwd, configured);
     const initialConfig = await resolveConfig(initial.path, configOptions);
     await keys.seed(userDirectory(), initialConfig.values.keys_directory);
     host = spawn(process.env.YHWH_NODE || 'node', [path.join(paths.root, 'src/tools/default/terminal-host.cjs')], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, YHWH_BINNAMON_BRIDGE_DIR: undefined },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, YHWH_BINNAMON_BRIDGE_DIR: undefined, YHWH_NATIVE_TERMINAL_DIR: undefined },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
     });
     host.stderr.on('data', data => process.stderr.write(data));
@@ -358,9 +372,9 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     host.on('error', error => send('terminal', { type: 'error', message: error.message }));
     host.on('exit', code => { if (!quitting) send('terminal', { type: 'error', message: ui("terminal-process-exited-restart-the-app-to-start", code) }); });
     host.on('message', async message => {
-      send('terminal', message);
       const focus = focuses.get(terminals.get(message.id));
-      if (message.type === 'exit') forgetTerminal(message.id, focus);
+      if (native?.receive(message)) return;
+      terminalEvent(message);
       if (message.type === 'cwd' && focus?.terminalId === message.id) {
         const { cwd } = message;
         if (focus.worldName === 'folder' && worlds.directory(focus, cwd) !== cwd) return;
@@ -372,7 +386,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     catch (error) { process.stderr.write(`yhwh: ${error.message}\n`); }
     handle('bootstrap', async () => {
       loaded = true;
-      return { root, interface: interfaceName, binnamon: Boolean(binnamon), samuel, uid: process.geteuid?.(), profileRole: await elevated() ? 'root' : 'user', effectsURL: three ? pathToFileURL(require('../../lib/paths.cjs').output('three/renderer.js')).href : null, initial, defaultDirectory: configured, pending: pendingOpens.splice(0), words: JSON.parse(await fs.readFile(require('../../lib/paths.cjs').etc('default', 'words.json'), 'utf8')), home: os.homedir(), platform: process.platform, terminalAppearance, song: modeSongs.state() };
+      return { root, interface: interfaceName, binnamon: Boolean(binnamon), nativeTerminal: Boolean(native), samuel, uid: process.geteuid?.(), profileRole: await elevated() ? 'root' : 'user', effectsURL: three ? pathToFileURL(require('../../lib/paths.cjs').output('three/renderer.js')).href : null, initial, defaultDirectory: configured, pending: pendingOpens.splice(0), words: JSON.parse(await fs.readFile(require('../../lib/paths.cjs').etc('default', 'words.json'), 'utf8')), home: os.homedir(), platform: process.platform, terminalAppearance, song: modeSongs.state() };
     });
     handle('binnamon:sync', (layout, action) => binnamon ? binnamon.sync(layout, action) : null);
     handle('avatar:get', pictures);
@@ -393,10 +407,10 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       try {
         const result = await navigate(id, focus.cwd, true);
         focus.anchor = await tabAnchor.create(result.cwd, anchor => {
-          if (focus.terminalId) host.send({ type: 'anchor', id: focus.terminalId });
+          if (focus.terminalId) sendTerminal({ type: 'anchor', id: focus.terminalId });
           send('anchor-changed', { id, anchor });
         });
-        await startTerminal(focus, id);
+        if (!native) await startTerminal(focus, id);
         publishTabs();
         return { ...result, anchor: result.cwd };
       } catch (error) { focus.anchor?.close(); focus.watcher?.close(); clearTimeout(focus.watchTimer); focuses.delete(id); publishTabs(); throw error; }
@@ -437,14 +451,14 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       const focus = focuses.get(id);
       if (!focus) throw new Error('Closed tab.');
       const prefixes = await setPrefix(directory, enabled, await prefixEnvironment(focus));
-      for (const terminalId of terminals.keys()) host.send({ type: 'anchor', id: terminalId });
+      for (const terminalId of terminals.keys()) sendTerminal({ type: 'anchor', id: terminalId });
       return prefixes;
     });
     handle('focus:close', id => {
       const focus = focuses.get(id); focus?.watcher?.close(); clearTimeout(focus?.watchTimer); focuses.delete(id);
       focus?.anchor?.close();
       publishTabs();
-      for (const [terminalId, owner] of terminals) if (owner === id) { terminals.delete(terminalId); host.send({ type: 'close', id: terminalId }); }
+      for (const [terminalId, owner] of terminals) if (owner === id) { terminals.delete(terminalId); sendTerminal({ type: 'close', id: terminalId }); }
     });
     handle('terminal:open', async (id, terminalId) => {
       const focus = focuses.get(id); if (!focus) throw new Error('Closed tab.');
@@ -454,10 +468,11 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       const focus = focuses.get(id); if (!focus) throw new Error('Closed tab.');
       return startTerminal(focus, terminalId, true);
     });
+    handle('terminal:layout', (id, bounds, focus) => native?.layout(id, bounds, focus));
     handle('terminal:close', (id, terminalId) => {
       if (terminals.get(terminalId) !== id) return;
       forgetTerminal(terminalId, focuses.get(id));
-      host.send({ type: 'close', id: terminalId });
+      sendTerminal({ type: 'close', id: terminalId });
     });
     handle('shell:prefix', (id, action) => shellPrefix(focuses.get(id), action));
     handle('shell:settings', (action, request) => {
@@ -472,7 +487,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       const focus = focuses.get(id);
       if (!focus?.terminalId) throw new Error('Open this tab’s shell first.');
       if (typeof source !== 'string' || !source.trim() || source.includes('\0') || Buffer.byteLength(source) > 16000) throw new Error('Enter a shell command up to 16 KB.');
-      host.send({ type: 'run', id: focus.terminalId, source });
+      sendTerminal({ type: 'run', id: focus.terminalId, source });
     });
     handle('world:enter', async (id, name) => {
       const focus = focuses.get(id);
@@ -618,7 +633,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
   }
 
   function terminal(type, message) {
-    if (['write', 'resize'].includes(type) && terminals.has(message?.id)) host.send({ ...message, type });
+    if (['write', 'resize'].includes(type) && terminals.has(message?.id)) sendTerminal({ ...message, type });
   }
 
   function quit(closeFocus = false) {
@@ -630,6 +645,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
   function stop() {
     quitting = true;
     binnamon?.stop();
+    native?.stop();
     modeSongs.stop();
     windowSession?.close();
     windowSession = undefined;
@@ -640,5 +656,5 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     if (host?.connected) host.disconnect();
   }
 
-  return { start, open, request, terminal, quit, stop, resetBinnamon: () => binnamon?.reset() };
+  return { start, open, request, terminal, quit, stop, resetBinnamon() { native?.layout(); return binnamon?.reset(); } };
 };

@@ -10,7 +10,7 @@ const { root, etc, completion } = require('../../lib/paths.cjs');
 const sessions = new Map();
 const send = message => { if (process.connected) process.send(message); };
 
-function start({ id, cwd, env = {}, program }) {
+function start({ id, cwd, env = {}, program, terminal: native }) {
   let terminal, temporary, navigationFile;
   const login = program ? null : loginShell();
   const file = program?.file || terminalShell({ ...process.env, ...env }, login);
@@ -23,6 +23,11 @@ function start({ id, cwd, env = {}, program }) {
   // Drop the launcher's terminal identity before assigning the current one.
   for (const key of ['TERM_PROGRAM_VERSION', 'KITTY_WINDOW_ID', 'WEZTERM_EXECUTABLE', 'WEZTERM_VERSION',
     'TMUX', 'TMUX_PANE', 'ZELLIJ', 'ZELLIJ_SESSION_NAME', 'ZELLIJ_VERSION']) delete environment[key];
+  if (native) {
+    delete environment.TERM_PROGRAM;
+    delete environment.COLORTERM;
+    Object.assign(environment, native.environment);
+  }
   if (program?.sandboxed) {
     for (const key of [
       'YHWH_APP_CONTROL', 'YHWH_APP_MAILBOX', 'YHWH_TTY_SOCKET', 'YHWH_MAILBOX',
@@ -54,7 +59,8 @@ function start({ id, cwd, env = {}, program }) {
       environment.ENV = etc('shell', 'shrc');
       args = ['-i'];
     }
-    terminal = pty.spawn(file, args, { cwd, env: environment, name: 'xterm-256color', cols: 100, rows: 25 });
+    terminal = pty.spawn(file, args, { cwd, env: environment, name: environment.TERM,
+      cols: native?.cols || 100, rows: native?.rows || 25 });
   } catch (error) {
     if (temporary) fs.rmSync(temporary, { recursive: true, force: true });
     throw error;
@@ -153,7 +159,7 @@ process.on('message', message => {
     }
   } catch (error) {
     send({ type: 'error', id: message.id, message: error.message });
-    if (message.type === 'start' && message.program) send({ type: 'exit', id: message.id, code: 1 });
+    if (message.type === 'start' && (message.program || message.terminal)) send({ type: 'exit', id: message.id, code: 1 });
   }
 });
 

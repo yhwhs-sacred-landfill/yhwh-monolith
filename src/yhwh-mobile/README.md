@@ -19,6 +19,8 @@ Three share the shell and can switch to it from the terminal header.
 Files also shares the desktop keyboard behavior, including Left to fold an
 open directory. Ghostty appearance and host shell synchronization apply to
 desktop PTYs. Mobile logos reads its commands from the app workspace.
+Embedding the system terminal requires the Binnamon or QDE window manager.
+Android and iOS provide the Initial and local Eternal conversations in the app.
 The Initial offers `getat` and `setat` for the current tab across accessible folders.
 The host session registry used by `yhwh ps` is outside the mobile sandbox.
 
