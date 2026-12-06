@@ -21,7 +21,7 @@ async function main() {
   const metadata = JSON.parse(await fs.readFile(output('mobile/metafile.json'), 'utf8'));
   for (const name of [
     'src/yhwh-default/src/renderer.js', 'src/yhwh-default/src/editor.js', 'src/lib/verse-library.cjs', 'src/lib/file-type.cjs',
-    'src/lib/inbox.cjs', 'etc/default/words.json', 'etc/default/yhwh-emails.json', 'etc/default/mode-mail.json',
+    'src/lib/inbox.cjs', 'src/lib/mail-activity.mjs', 'etc/default/mail-use.json', 'etc/default/words.json', 'etc/default/yhwh-emails.json', 'etc/default/mode-mail.json',
     'etc/nsh.json',
     'etc/default/fan-mail.json', 'mnt/sinai/mnt/sinai/README.md', 'mnt/roots/mnt/horeb/READWE.md',
     'share/yhwh/assets/mail/biblical-polygyny.png',
@@ -64,6 +64,30 @@ async function main() {
       await page.waitForFunction(id => window.YHWH.active().id === id, secondTab);
       await initial.waitFor({ state: 'hidden' });
       await page.getByRole('button', { name: 'Manage tabs' }).tap();
+      const rows = page.locator('.mobile-tab-row');
+      const tabOrder = () => rows.evaluateAll(rows => rows.map(row => row.dataset.tabId));
+      const drag = await context.newCDPSession(page);
+      const grip = await rows.nth(2).locator('.tab-drag-handle').boundingBox();
+      const target = await rows.first().boundingBox();
+      const pickup = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
+      const drop = { x: target.x + target.width / 2, y: target.y + target.height * .25 };
+      await drag.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pickup] });
+      await drag.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [drop] });
+      await rows.first().and(page.locator('[data-tab-drop="before"]')).waitFor();
+      assert.deepEqual(await tabOrder(), [firstTab, secondTab, thirdTab]);
+      await page.screenshot({ path: path.join(artifacts, `${device.name}-tab-drop.png`) });
+      await drag.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await drag.detach();
+      assert.equal(await page.locator('.tab-drag-preview, [data-tab-drop]').count(), 0);
+      assert.equal(await page.evaluate(() => window.YHWH.active().id), secondTab);
+      assert.deepEqual(await tabOrder(), [thirdTab, firstTab, secondTab]);
+      const moved = rows.and(page.locator(`[data-tab-id="${thirdTab}"]`));
+      await moved.locator('.tab-drag-handle').tap();
+      const down = moved.getByRole('button', { name: /^Move down:/ });
+      await down.tap();
+      await down.tap();
+      assert.deepEqual(await tabOrder(), [firstTab, secondTab, thirdTab]);
+      assert.ok(await down.isDisabled());
       await page.locator('.mobile-tab-row').nth(1).getByRole('button', { name: /^Close / }).tap();
       await page.waitForFunction(id => window.YHWH.active().id === id, thirdTab);
       await page.evaluate(() => window.YHWH.run('close-tab'));
@@ -339,12 +363,14 @@ async function main() {
       await page.waitForFunction(() => window.YHWH?.active().editor?.state.doc.toString().includes('Unsaved recovery draft'));
       assert.equal(await page.evaluate(() => window.YHWH.active().dirty), true);
       assert.doesNotMatch(await page.evaluate(async () => (await window.yhwh.call('file:read', '/notes.md')).content), /Unsaved recovery draft/);
-      // Save the recovered test buffer before the night-mail reload check.
+      // Save the recovered test buffer before reloading during the Inbox checks.
       await page.evaluate(() => window.YHWH.run('save'));
-      await require('../../test/mail-preview.cjs')(page);
-      await require('../../test/night-inbox.cjs')(page, path.join(artifacts, `${device.name}-night-name.png`));
+      await page.evaluate(() => {
+        window.openedMailLinks = [];
+        window.open = url => { window.openedMailLinks.push(url); };
+      });
+      await require('../../test/mail-preview.cjs')(page, () => page.evaluate(() => window.openedMailLinks));
       await require('../../test/startup-inbox.cjs')(page, Object.fromEntries(['night', 'keyboard', 'settings', 'yahoo'].map(name => [name, path.join(artifacts, `${device.name}-startup-${name}.png`)])));
-      await require('../../test/midnight-inbox.cjs')(page, path.join(artifacts, `${device.name}-seedis.png`));
       const improvements = require('../../test/interface-improvements-2.cjs');
       const deviceArtifacts = path.join(artifacts, device.name); await fs.mkdir(deviceArtifacts, { recursive: true });
       await page.evaluate(async () => { await window.yhwh.call('file:create', '/table.csv'); await window.yhwh.call('file:save', '/table.csv', 'Name,Value\nAbe,42\n', null); });

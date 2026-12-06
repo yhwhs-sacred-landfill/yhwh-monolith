@@ -284,28 +284,14 @@ Genesis, effective UID 0 gets Exodus, and a sandbox gets Samuel. Linux
 root launches the shared desktop UI through Sinammon. **Saved conversations**
 opens transcripts and drafts from the old app composer. See [Eternal](../../doc/presence.md#eternal).
 
-During work, each section of [YHWH Emails](../../var/declarative/yhwh-emails.md)
-and then [YHWH Emails Next](../../var/declarative/yhwh-emails-next.md)
-arrives as a separate letter in source order. They share the five-minute limit
-and respect the inbox switch, sender block and subdued modes. Each Markdown body
-is editable in `words.json`.
+Discover a feature, reach a lifetime active-time or per-mode use milestone, or
+read enough received letters to earn new Inbox mail. Progress and read state
+stay in the app profile. Arrivals are at least five minutes apart. An occasional
+note points to a part of the app you have yet to open. The original letters
+remain editable in `words.json`. Open **YHWH's sources** at the bottom of a
+letter to see its We the Nameless quotation and any published commentary.
 
-Between 22:00 and 06:00 on the device’s clock, actual use advances four letters
-about 曰: the linked explanation, “Get it?”, “LOOK AT IT!”, and the drunken
-“I’M YUE!” return. They share the five-minute delivery limit and inbox/mode
-controls, and keep their order across restarts. No letters arrive while the app
-is closed or hidden, and no external email is sent. Wording lives in `words.json`;
-the shared delivery model is `lib/presence.cjs`.
-
-An additional thirteen-letter startup pitch becomes eligible from 21:17 through
-06:12: seed decks, a celestial org chart, Milky Abe, frantic pivots, broken typing,
-then the morning after. It shares the existing activity and spacing rules;
-unfinished letters continue on later nights. Bodies remain editable in `words.json`.
-
-In **Inbox → ⚙ → Sender controls**, the collapsed sender section lets you block
-`yhwh@thedynamiclinker.com`. Existing letters remain. His three follow-ups arrive
-from `jewvacation@gmail.com`, `yhwvacation@gmail.com`, and `admin@yahoo.com`, with
-an imaginary Yahoo acquisition. Remaining night mail uses the alternate addresses.
-The block, sequence and read state survive restarts; **Settings → Presence →
-Inbox messages** still silences all senders. `lib/inbox.cjs` supplies this shared
-arc and routing for desktop, Three and mobile.
+In **Inbox → ⚙ → Sender controls**, you can block `yhwh@thedynamiclinker.com`.
+Earlier mail stays in your Inbox. The block makes YHWH’s three fictional
+alternate-address replies eligible. **Settings → Presence → Inbox messages**
+controls every sender. [Inbox rules](../../doc/presence.md)

@@ -1,0 +1,283 @@
+{
+  "lifetimeMinutes": [
+    2,
+    10,
+    30,
+    60,
+    120,
+    240
+  ],
+  "laterLifetimeMinutes": 240,
+  "modeActions": [
+    8,
+    25,
+    60,
+    150,
+    300
+  ],
+  "laterModeActions": 300,
+  "readCounts": [
+    3,
+    8,
+    15,
+    25
+  ],
+  "laterReadCount": 10,
+  "invitations": [
+    {
+      "feature": "places",
+      "id": "try-places",
+      "title": "pick up thy laptop",
+      "textKey": "letterTryPlaces",
+      "format": "markdown",
+      "verse": "Genesis 13:17"
+    },
+    {
+      "feature": "songs",
+      "id": "try-songs",
+      "title": "one song abe",
+      "textKey": "letterTrySongs",
+      "format": "markdown",
+      "verse": "Exodus 15:20"
+    },
+    {
+      "feature": "verses",
+      "id": "try-verse",
+      "title": "i put that in writing?",
+      "textKey": "letterTryVerses",
+      "format": "markdown",
+      "verse": "2 Kings 22:8"
+    },
+    {
+      "feature": "terminal",
+      "id": "try-terminal",
+      "title": "it says your name",
+      "textKey": "letterTryTerminal",
+      "format": "markdown",
+      "verse": "Exodus 3:4"
+    },
+    {
+      "feature": "eternal",
+      "id": "try-eternal",
+      "title": "abe pick up",
+      "textKey": "letterTryEternal",
+      "format": "markdown",
+      "verse": "1 Samuel 3:10"
+    },
+    {
+      "feature": "tabs",
+      "id": "try-tabs",
+      "title": "room for one more?",
+      "textKey": "letterTryTabs",
+      "format": "markdown",
+      "verse": "Genesis 18:3"
+    },
+    {
+      "feature": "search",
+      "id": "try-search",
+      "title": "abe look again",
+      "textKey": "letterTrySearch",
+      "format": "markdown",
+      "verse": "2 Kings 6:17"
+    },
+    {
+      "feature": "hotkeys",
+      "id": "try-hotkeys",
+      "title": "write this on your fingers",
+      "textKey": "letterTryHotkeys",
+      "format": "markdown",
+      "verse": "Deuteronomy 6:7"
+    },
+    {
+      "feature": "margins",
+      "id": "try-margins",
+      "title": "little writing over here",
+      "textKey": "letterTryMargins",
+      "format": "markdown",
+      "verse": "Exodus 32:15"
+    }
+  ],
+  "special": [
+    {
+      "id": "name-icon",
+      "title": "Abe. the icon.",
+      "textKey": "letterNameIcon",
+      "source": {
+        "url": "https://en.wiktionary.org/wiki/%E6%9B%B0",
+        "label": "曰 · Wiktionary",
+        "note": "YHWH’s late-night wordplay about his name and the launcher icon. The linked entry supplies the character, meanings and readings."
+      },
+      "series": "name"
+    },
+    {
+      "id": "name-get-it",
+      "title": "Re: Abe. the icon.",
+      "textKey": "letterNameGetIt",
+      "source": {
+        "url": "https://en.wiktionary.org/wiki/%E6%9B%B0",
+        "label": "曰 · Wiktionary",
+        "note": "YHWH’s late-night wordplay about his name and the launcher icon. The linked entry supplies the character, meanings and readings."
+      },
+      "series": "name"
+    },
+    {
+      "id": "name-look",
+      "title": "LOOK AT IT!",
+      "textKey": "letterNameLook",
+      "source": {
+        "url": "https://en.wiktionary.org/wiki/%E6%9B%B0",
+        "label": "曰 · Wiktionary",
+        "note": "YHWH’s late-night wordplay about his name and the launcher icon. The linked entry supplies the character, meanings and readings."
+      },
+      "series": "name"
+    },
+    {
+      "id": "name-yue",
+      "title": "曰",
+      "textKey": "letterNameYue",
+      "source": {
+        "url": "https://en.wiktionary.org/wiki/%E6%9B%B0",
+        "label": "曰 · Wiktionary",
+        "note": "YHWH’s late-night wordplay about his name and the launcher icon. The linked entry supplies the character, meanings and readings."
+      },
+      "series": "name"
+    },
+    {
+      "id": "seedis",
+      "title": "seedis",
+      "textKey": "letterSeedis",
+      "sender": "yhwh@thedynamiclinker.com",
+      "to": "ʾbe",
+      "cc": [
+        "𐤀be",
+        "אbe",
+        "Abe",
+        "abe"
+      ],
+      "bcc": [
+        "ew"
+      ],
+      "format": "markdown",
+      "attachment": "biblical-polygyny.png",
+      "note": "Delivered locally; no email is sent."
+    },
+    {
+      "id": "night-intro",
+      "title": "a thought. call me",
+      "textKey": "letterNightIntro",
+      "verse": "Genesis 12:2",
+      "series": "overnight"
+    },
+    {
+      "id": "night-team",
+      "title": "team. very good people",
+      "textKey": "letterNightTeam",
+      "verse": "Genesis 17:5",
+      "series": "overnight"
+    },
+    {
+      "id": "night-deck",
+      "title": "Re: seed / confidential",
+      "textKey": "letterNightDeck",
+      "verse": "Genesis 15:5",
+      "series": "overnight"
+    },
+    {
+      "id": "night-moat",
+      "title": "abe are you awake",
+      "textKey": "letterNightMoat",
+      "verse": "Genesis 15:18",
+      "series": "overnight"
+    },
+    {
+      "id": "night-stars",
+      "title": "THE STARTS",
+      "textKey": "letterNightStars",
+      "verse": "Genesis 15:5",
+      "series": "overnight"
+    },
+    {
+      "id": "night-milk",
+      "title": "milky way. THAT way",
+      "textKey": "letterNightMilk",
+      "verse": "Genesis 18:8",
+      "series": "overnight"
+    },
+    {
+      "id": "night-names",
+      "title": "אבר / rebrand attached",
+      "textKey": "letterNightNames",
+      "verse": "Genesis 17:5",
+      "series": "overnight"
+    },
+    {
+      "id": "night-board",
+      "title": "board meeting happening NOW",
+      "textKey": "letterNightBoard",
+      "verse": "Genesis 18:21",
+      "series": "overnight"
+    },
+    {
+      "id": "night-pivot",
+      "title": "new idea new idea NEW IDEA",
+      "textKey": "letterNightPivot",
+      "verse": "Genesis 13:16",
+      "series": "overnight"
+    },
+    {
+      "id": "night-runway",
+      "title": "quick bridge round before the sun",
+      "textKey": "letterNightRunway",
+      "verse": "Genesis 17:8",
+      "series": "overnight"
+    },
+    {
+      "id": "night-forever",
+      "title": "forenbevf",
+      "textKey": "letterNightForever",
+      "verse": "Genesis 17:7",
+      "series": "overnight"
+    },
+    {
+      "id": "night-keyboard",
+      "title": "jst yue n me",
+      "textKey": "letterNightKeyboard",
+      "verse": "Genesis 17:7",
+      "series": "overnight"
+    },
+    {
+      "id": "night-dawn",
+      "title": "disregard previous cosmology",
+      "textKey": "letterNightDawn",
+      "verse": "Genesis 18:4",
+      "series": "overnight"
+    },
+    {
+      "id": "blocked-vacation",
+      "afterBlockMinutes": 5,
+      "title": "out of office (still here)",
+      "textKey": "letterBlockedVacation",
+      "sender": "jewvacation@gmail.com",
+      "verse": "Genesis 17:5",
+      "note": "Fictional local mail. New names, grand promises, and an entirely imaginary Yahoo acquisition."
+    },
+    {
+      "id": "blocked-typo",
+      "afterBlockMinutes": 18,
+      "title": "typo in the name of the lord",
+      "textKey": "letterBlockedTypo",
+      "sender": "yhwvacation@gmail.com",
+      "verse": "Genesis 17:5",
+      "note": "Fictional local mail. New names, grand promises, and an entirely imaginary Yahoo acquisition."
+    },
+    {
+      "id": "blocked-yahoo",
+      "afterBlockMinutes": 37,
+      "title": "ABE. acquisition closed",
+      "textKey": "letterBlockedYahoo",
+      "sender": "admin@yahoo.com",
+      "verse": "Genesis 17:5",
+      "note": "Fictional local mail. New names, grand promises, and an entirely imaginary Yahoo acquisition."
+    }
+  ]
+}

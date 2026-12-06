@@ -171,22 +171,22 @@ async function main(args=process.argv.slice(2)) {
   }
   if (['nu', 'cd', 'go'].includes(command.toLowerCase())) return universe(command.toLowerCase(), rest);
   if (command === 'inbox') {
+    const usage = 'Usage: yhwh inbox [MESSAGE-ID [--sources]]';
     if (rest.length === 1 && ['-h', '--help'].includes(rest[0])) {
-      console.log('Usage: yhwh inbox [MESSAGE-ID]\nList bundled YHWH email subjects and IDs, or read a message.');
+      console.log(`${usage}\nList bundled YHWH email subjects and IDs, or read a message. Use --sources to expand the source footer.`);
       return 0;
     }
-    if (rest.length > 1) throw new Error('Usage: yhwh inbox [MESSAGE-ID]');
-    const { primarySender, emailLetters, modeLetters, recurringLetters, attachmentsFor } = require('./inbox.cjs');
-    const correspondence = [...emailLetters, ...modeLetters, ...recurringLetters];
+    if (rest.length > 2 || (rest.length === 2 && rest[1] !== '--sources') || rest[0] === '--sources') throw new Error(usage);
+    const { primarySender, inboxLetters, inboxLetter, attachmentsFor, citationFor } = require('./inbox.cjs');
     if (!rest.length) {
-      for (const letter of correspondence) console.log(`${letter.id}\t${letter.title}`);
+      for (const letter of inboxLetters) console.log(`${letter.id}\t${letter.title}`);
       return 0;
     }
-    const letter = correspondence.find(item => item.id === rest[0]);
+    const letter = inboxLetter(rest[0]);
     if (!letter) throw new Error(`Unknown YHWH email: ${rest[0]}. Run yhwh inbox to list messages.`);
     const words = JSON.parse(fs.readFileSync(paths.etc('default', 'words.json'), 'utf8'));
-    console.log(`From: YHWH <${primarySender}>\n${letter.to ? `To: ${letter.to}\n` : ''}Subject: ${letter.title}\n\n${words[letter.textKey]}`);
-    if (letter.source && letter.level) console.log(`${letter.source.label} · ${letter.source.url}`);
+    console.log(`From: YHWH <${letter.sender || primarySender}>\n${letter.to ? `To: ${letter.to}\n` : ''}Subject: ${letter.title}\n\n${words[letter.textKey]}`);
+    if (letter.source) console.log(`${letter.source.label} · ${letter.source.url}`);
     if (letter.songId) {
       const track = require('./levels.cjs').songs.find(track => track.id === letter.songId && track.asset);
       if (track) {
@@ -195,7 +195,12 @@ async function main(args=process.argv.slice(2)) {
       }
     }
     for (const attachment of attachmentsFor(letter)) console.log(paths.share('assets', 'mail', attachment.name));
-    if (letter.verse) console.log(letter.verse);
+    const citation = citationFor(letter);
+    if (citation) {
+      const { mailSourceText, mailSourcesLabel } = require('./mail-source-text.cjs');
+      console.log(`\n${mailSourcesLabel}`);
+      if (rest[1] === '--sources') console.log(`\n${await mailSourceText(citation)}`);
+    }
     return 0;
   }
   if(command==='keys')return require('./keys-cli.cjs').main(rest);

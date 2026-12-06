@@ -244,7 +244,9 @@ export function installMobile(app, storage) {
     dialog.addEventListener('close', () => unsubscribe.forEach(off => off()), { once: true });
     content.append(list, status);
     installTabDrag(list, { vertical: true, handle: '.tab-drag-handle', move: reorder });
-    const add = document.createElement('button'); add.textContent = '+ New tab'; add.onclick = () => { dialog.close(); app.run('new-tab'); }; content.append(add);
+    const add = document.createElement('button');
+    add.textContent = '+ New tab'; add.dataset.mailCommand = 'new-tab';
+    add.onclick = () => { dialog.close(); app.run('new-tab'); }; content.append(add);
   });
   const merchShortcut = document.querySelector('#merch-shortcut');
   merchShortcut.addEventListener('click', event => {
@@ -256,6 +258,7 @@ export function installMobile(app, storage) {
       if (id === 'eternal' && !app.commands.has(id)) continue;
       const button = document.createElement('button');
       button.textContent = label;
+      button.dataset.mailCommand = id;
       button.onclick = () => { dialog.close(); app.run(id); };
       content.append(button);
     }

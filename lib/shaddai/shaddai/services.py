@@ -33,8 +33,18 @@ def address_letter(letter, receipt, text):
 
 
 def web_links(text):
-    return {match[1] or match[3]: match[2] or match[3].rstrip(".,)]")
-            for match in WEB.finditer(text)}
+    return {match[1] or match[3]: web_destination(match) for match in WEB.finditer(text)}
+
+
+def web_link_at(line, column):
+    for match in WEB.finditer(line):
+        if match.start() <= column < match.end():
+            return web_destination(match)
+    return None
+
+
+def web_destination(match):
+    return match[2] or match[3].rstrip(".,)]")
 
 
 def read_json(path, default):
@@ -147,10 +157,25 @@ class Services:
         return self.mode_mail.get("messages", [])
 
     @cached_property
+    def mail_use_policy(self):
+        try:
+            return self.config.library.json("default/mail-use.json")
+        except FileNotFoundError:
+            return {}
+
+    @cached_property
+    def mail_sources(self):
+        try:
+            return self.config.library.json("default/mail-sources.json")
+        except FileNotFoundError:
+            return {}
+
+    @cached_property
     def letters(self):
         work = self.config.library.json("default/action-letters.json") if self.config.library.etc else {}
         recurring = {key: letter for _, series in self.recurring_mail for key, letter in series.items()}
-        return work | self.email_letters | {letter["id"]: letter for letter in self.mode_letters} | recurring
+        local = (*self.mode_letters, *self.mail_use_policy.get("special", []), *self.mail_use_policy.get("invitations", []))
+        return work | self.email_letters | {letter["id"]: letter for letter in local} | recurring
 
     def inbox_letter(self, key):
         return self.letters.get(key.partition(":")[0])
@@ -278,36 +303,41 @@ class Services:
         except ValueError:
             return 100
 
-    def pending_letters(self, level_id, energy, work):
-        if level_id in ("samuel", "exodus"):
-            return tuple(letter["id"] for letter in self.mode_letters if letter["level"] == level_id)
-        if energy >= 100:
-            return (*work, *self.email_letters)
-        return ("inspect",) if energy > 0 and "inspect" in work else ()
+    def mail_citation(self, letter, fallback=None):
+        return self.mail_sources.get(letter.get("id", "").partition(":")[0]) or letter.get("verse") or fallback
 
-    def misdelivery_for(self, level_id):
-        config = self.mode_mail.get("misdelivery", {})
-        return config if level_id in config.get("levels", []) else None
+    def mail_envelope(self, letter, level_id, index=0):
+        profile = self.mode_mail.get("delivery", {}).get(level_id, {})
+        to = profile.get("name", letter.get("to", "Abe"))
+        if level_id == "genesis" and letter.get("id") == "seedis":
+            to = letter["to"]
+        return {"to": to, "verse": self.mail_citation(letter, profile.get("verses", [None])[0])}
 
-    def mail_envelope(self, letter, level_id, index):
-        profile = self.mode_mail.get("delivery", {}).get(level_id)
-        to, verse = letter.get("to", "Abe"), letter.get("verse")
-        if profile:
-            to = profile["name"]
-            if not verse or not verse.startswith(tuple(book + " " for book in profile["books"])):
-                choices = profile["verses"]
-                verse = choices[index % len(choices)]
-        return {"to": to, "verse": verse}
+    def mail_collections(self, level):
+        personal = level in ("samuel", "exodus")
+        authored = [letter["id"] for letter in self.mode_letters if letter["level"] == level] if personal else list(self.email_letters)
+        wayward = [letter["id"] for letter in self.mode_letters if letter.get("mayMisdeliver")
+                   and level in self.mode_mail.get("misdelivery", {}).get("levels", [])]
+        recurring = [key for config, templates in self.recurring_mail
+                     if level == config.get("letter", {}).get("level") for key in templates]
+        special = [letter["id"] for letter in self.mail_use_policy.get("special", [])
+                   if not personal or "afterBlockMinutes" in letter]
+        return authored, wayward, recurring, special
 
     def preview_mail(self, level):
-        work = tuple(key for key in WALK if key in self.letters)
-        choices = self.pending_letters(level["id"], level["energy"], work)
-        if self.misdelivery_for(level["id"]):
-            choices += tuple(letter["id"] for letter in self.mode_letters if letter.get("mayMisdeliver"))
-        for config, templates in self.recurring_mail:
-            if level["id"] == config.get("letter", {}).get("level"):
-                choices += tuple(templates)
-        return tuple(dict.fromkeys(choices))
+        level_id = level["id"]
+        if level_id == "dawkins":
+            return ()
+        if level_id == "nietzsche":
+            return ("inspect",) if "inspect" in self.letters else ()
+        authored, wayward, recurring, special = self.mail_collections(level_id)
+        work = () if level_id in ("samuel", "exodus") else tuple(key for key in (*WALK, "offering") if key in self.letters)
+        guides = [letter["id"] for letter in self.mail_use_policy.get("invitations", [])
+                  if letter["feature"] in self.mail_guide_features]
+        return tuple(dict.fromkeys([*authored, *work, *wayward, *recurring, *special, *guides]))
+
+    # Match the feature names exposed by the workspace's own commands.
+    mail_guide_features = {"places", "songs", "verses", "terminal", "eternal", "tabs", "search", "hotkeys"}
 
     def mail_enabled(self):
         return (self.config["agent"]["mail"] and self.config.library.etc
@@ -316,116 +346,122 @@ class Services:
     def record_letter(self, state, candidate, level_id, now):
         letters = state.setdefault("letters", {})
         letter = self.inbox_letter(candidate)
-        letters[candidate] = {"read": False, "at": now, **self.mail_envelope(letter, level_id, len(letters))}
+        letters[candidate] = {"read": False, "at": now, "sender": letter.get("sender", SENDER),
+                              **self.mail_envelope(letter, level_id)}
         state["last"] = now
+        if "afterBlockMinutes" not in letter:
+            use = state["mail_use"]
+            use["delivered"] += 1
+            use.pop("pending", None)
 
-    def poke(self, *, pressed=False, immediate=False):
-        if not pressed and self.state("inbox").get("poke_due_at") is None:
-            return "", None
+    @staticmethod
+    def crossed(previous, current, milestones, repeat, unit=1):
+        last = milestones[-1] * unit
+        return (any(previous < point * unit <= current for point in milestones)
+                or max(0, current - last) // (repeat * unit) > max(0, previous - last) // (repeat * unit))
+
+    def record_mail_use(self, state, level, enabled, feature=None, active_ms=0, read_id=None):
+        policy = self.mail_use_policy
+        if not policy or not (feature or active_ms > 0 or read_id):
+            return False
+        letters = state.get("letters", {})
+        use = state.setdefault("mail_use", {
+            "active_ms": 0, "features": [], "mode_actions": {}, "delivered": 0,
+            "read_ids": [key for key, row in letters.items() if row.get("read") and key != read_id],
+        })
+        changed = earned = False
+        if active_ms > 0:
+            total = use["active_ms"] + active_ms
+            earned = self.crossed(use["active_ms"], total, policy["lifetimeMinutes"],
+                                  policy["laterLifetimeMinutes"], 60000)
+            use["active_ms"] = total
+            changed = True
+        if feature:
+            if feature not in use["features"]:
+                use["features"].append(feature)
+                earned = True
+            count = use["mode_actions"].get(level, 0)
+            use["mode_actions"][level] = count + 1
+            earned |= self.crossed(count, count + 1, policy["modeActions"], policy["laterModeActions"])
+            changed = True
+        if read_id in letters and read_id not in use["read_ids"]:
+            count = len(use["read_ids"])
+            use["read_ids"].append(read_id)
+            earned |= self.crossed(count, count + 1, policy["readCounts"], policy["laterReadCount"])
+            changed = True
+
+        if not enabled or state.get("blocked") or level == "dawkins":
+            changed |= use.pop("pending", None) is not None
+        elif earned and (level != "nietzsche" or feature == "terminal") and use.get("pending", {}).get("level") != level:
+            use["pending"] = {"level": level, "feature": feature}
+        return changed
+
+    def choose_mail(self, state, level, now, enabled, active):
+        if not enabled or level == "dawkins" or now - state.get("last", float("-inf")) < self.config["agent"]["mail_interval"]:
+            return None
+        received = {key.partition(":")[0] for key in state.get("letters", {})}
+
+        def available(keys):
+            return next((key for key in keys if key in self.letters and key not in received
+                         and (level != "nietzsche" or key == "inspect")), None)
+
+        policy = self.mail_use_policy
+        if state.get("blocked"):
+            blocked_at = state.get("blocked_at", float("inf"))
+            return available(letter["id"] for letter in policy.get("special", [])
+                             if "afterBlockMinutes" in letter and now >= blocked_at + letter["afterBlockMinutes"] * 60)
+        use = state.get("mail_use", {})
+        pending = use.get("pending", {})
+        if not active or not pending or pending.get("level") != level:
+            return None
+        invitation = available(letter["id"] for letter in policy["invitations"]
+                               if letter["feature"] in self.mail_guide_features and letter["feature"] not in use["features"])
+        authored, wayward, recurring, special = self.mail_collections(level)
+        local = datetime.fromtimestamp(now)
+        unlocked_special = []
+        for key in special:
+            series = self.letters[key].get("series")
+            if key == "seedis" and local.hour == local.minute == 0:
+                unlocked_special.insert(0, key)
+            elif (series == "name" and (local.hour < 6 or local.hour >= 22)
+                  or series == "overnight" and (local.hour < 7 or local.hour >= 21)):
+                unlocked_special.append(key)
+        extra = available([*unlocked_special, *recurring, *wayward])
+        if use["delivered"] % 3 == 1 and invitation:
+            return invitation
+        if use["delivered"] % 3 == 2 and extra:
+            return extra
+        if level not in ("samuel", "exodus"):
+            feature_letters = {"files": "house", "save": "bread", "places": "seed",
+                               "terminal": "inspect", "tabs": "covenant"}
+            authored = [feature_letters.get(pending.get("feature")), *authored, *WALK, "offering"]
+        return available(authored) or invitation or extra
+
+    def delivery(self, feature=None, *, active_ms=0):
+        if not self.mail_use_policy:
+            return
+        active = bool(feature or active_ms > 0)
+        if not active:
+            inbox = self.state("inbox")
+            if not inbox.get("blocked") and "poke_due_at" not in inbox:
+                return False
+        level = self.current_level().get("id", "genesis")
         enabled = self.mail_enabled()
-        level = self.current_level() if enabled else {}
-        level_id = level.get("id")
-        energy = level.get("energy", self.energy(self.config.yhwh.values))
-        pending = self.pending_letters(level_id, energy, ()) if enabled else ()
-        message, due = "", None
-
-        def update(state):
-            nonlocal message, due
-            now = time()
-            due = state.get("poke_due_at")
-            changed = False
-
-            def next_letter():
-                if not state.get("blocked"):
-                    return next((key for key in pending if key not in state.get("letters", {})), None)
-
-            if due is not None and now >= due and not immediate:
-                del state["poke_due_at"]
-                due, changed = None, True
-                if candidate := next_letter():
-                    self.record_letter(state, candidate, level_id, now)
-                    message = "YHWH sent you a letter."
-            if not pressed:
-                return changed
-            candidate = next_letter()
-            if candidate is None:
-                message = "No YHWH letter is available in this mode with the current Inbox settings."
-                return changed
-            if immediate:
-                state.pop("poke_due_at", None)
-                due = None
-                self.record_letter(state, candidate, level_id, now)
-                message = "YHWH sent you a letter."
-                return True
-            if due is not None:
-                message = "A letter from YHWH is already queued."
-                return changed
-            due = state["poke_due_at"] = now + 60
-            message = "YHWH will send a letter in one minute."
-            return True
-
-        self.update("inbox", update)
-        return message, due
-
-    def next_recurring_letter(self, letters, level_id, now):
-        due_letters = []
-        for config, templates in self.recurring_mail:
-            if not templates or level_id != config["letter"]["level"]:
-                continue
-            previous = next((key for key in reversed(letters)
-                             if key.partition(":")[0] in templates and key.partition(":")[2].isdigit()), None)
-            since = letters.get(previous, next(iter(letters.values()), {})).get("at")
-            if since is None:
-                continue
-            due = since + config["intervalMinutes"] * 60
-            if now >= due:
-                sequence = int(previous.partition(":")[2]) + 1 if previous else 0
-                key = f"{tuple(templates)[sequence % len(templates)]}:{sequence}"
-                due_letters.append((due, key))
-        if due_letters:
-            return min(due_letters, key=lambda entry: entry[0])[1]
-
-    def delivery(self, key):
-        if not self.mail_enabled():
-            return
-        shared_config = self.config.yhwh.active
-        if not shared_config and not os.environ.get("YHWH_HOME"):
-            return
-        values = self.config.yhwh.values
-        level = self.current_level()
-        level_id = level.get("id")
-        energy = level.get("energy", self.energy(values))
-        pending = self.pending_letters(level_id, energy, (key,) if shared_config else ())
-        misdelivery = self.misdelivery_for(level_id)
-        misdelivery_interval = misdelivery["intervalMinutes"] * 60 if misdelivery else None
-        if not pending and misdelivery_interval is None:
-            return
+        delivered = False
 
         def deliver(state):
+            nonlocal delivered
             now = time()
-            if state.get("blocked") or now - state.get("last", 0) < self.config["agent"]["mail_interval"]:
-                return False
-            letters = state.setdefault("letters", {})
-            candidate = None
-            if misdelivery_interval is not None:
-                first_arrival = next(iter(letters.values()), {}).get("at")
-                since = state.get("last_misdelivery", first_arrival)
-                if since is not None and now - since >= misdelivery_interval:
-                    candidate = next((letter["id"] for letter in self.mode_letters
-                                      if letter.get("mayMisdeliver") and letter["id"] not in letters), None)
-                    if candidate is not None:
-                        state["last_misdelivery"] = now
-            if candidate is None:
-                candidate = (key if key in pending and key not in letters
-                             else self.next_recurring_letter(letters, level_id, now))
-            if candidate is None and state.get("poke_due_at") is None:
-                candidate = next((letter_id for letter_id in pending if letter_id not in letters), None)
-            if candidate is None:
-                return False
-            self.record_letter(state, candidate, level_id, now)
-            return True
+            changed = state.pop("poke_due_at", None) is not None
+            changed |= self.record_mail_use(state, level, enabled, feature, active_ms)
+            if candidate := self.choose_mail(state, level, now, enabled, active):
+                self.record_letter(state, candidate, level, now)
+                delivered = True
+                return True
+            return changed
 
         self.update("inbox", deliver)
+        return delivered
 
     def walk(self, key):
         if self.config.yhwh.values.get("narrative") != "true":
@@ -441,11 +477,22 @@ class Services:
         self.update("walk", record)
 
     def letter(self, key):
+        level = self.current_level().get("id", "genesis")
+        enabled = self.mail_enabled()
+        message = {}
+
         def mark_read(state):
-            state["letters"][key]["read"] = True
+            receipt = state["letters"][key]
+            message.update(receipt)
+            if receipt["read"]:
+                return False
+            receipt["read"] = True
+            self.record_mail_use(state, level, enabled, read_id=key)
+            now = time()
+            if candidate := self.choose_mail(state, level, now, enabled, True):
+                self.record_letter(state, candidate, level, now)
             return True
 
-        message = self.state("inbox")["letters"][key]
         self.update("inbox", mark_read)
         return self.letter_details(key, message)
 
@@ -454,15 +501,23 @@ class Services:
         title = address_letter(letter, message, letter["title"])
         body = address_letter(letter, message, self.words[letter["textKey"]])
         to = message.get("to") or letter.get("to") or "Abe"
-        envelope = f"From: {SENDER}\nTo: {to}"
+        envelope = f"From: {message.get('sender') or letter.get('sender') or SENDER}\nTo: {to}"
+        for field in ("cc", "bcc"):
+            if letter.get(field):
+                envelope += f"\n{field.upper()}: {', '.join(letter[field])}"
         if "at" in message:
             date = datetime.fromtimestamp(message["at"]).astimezone().isoformat(timespec="minutes")
             envelope += f"\nDate: {date}"
-        return title, f"{envelope}\n\n{body}", message.get("verse", letter.get("verse"))
+        return title, f"{envelope}\n\n{body}", self.mail_citation(letter, message.get("verse"))
 
     def block(self, blocked):
         def change(state):
+            if bool(state.get("blocked")) == blocked:
+                return False
             state["blocked"] = blocked
+            if blocked:
+                state["blocked_at"] = time()
+                state.get("mail_use", {}).pop("pending", None)
             return True
 
         self.update("inbox", change)
@@ -498,7 +553,8 @@ class Services:
             return []
         book, chapter, first, suffix, last = match.groups()
         verses = self.verses.get(book, {}).get(chapter, [])
-        exact = [verse for verse in verses if verse["verse"] == first + (suffix or "")]
+        label = (first + (suffix or "")).replace("–", "-")
+        exact = [verse for verse in verses if verse["verse"].replace("–", "-") == label]
         requested = range(int(first), int(last or first) + 1)
         return exact or [verse for verse in verses if any(
             number in requested for number in verse["numbers"]

@@ -125,3 +125,19 @@ test('mail quotes use the manuscript source hands and point only the Priestly so
   assert.match(styled, /<span class="source source-p hebrew"[^>]+>וַיְכַס/);
   assert.match(verseDisplay(mixed.id).originalText, /^ויעל משה אל ההר וַיְכַס/);
 });
+
+test('every YHWH letter has its own manuscript source with the original commentary when available', async () => {
+  const { citedVerseDisplay } = require('../../lib/verse-display.cjs');
+  const { inboxLetters, deliveryFor } = require('../../lib/inbox.cjs');
+  const store = createVerseStore();
+  for (const letter of inboxLetters) {
+    const { verse } = deliveryFor(letter, 'genesis');
+    assert.ok(verse, letter.id);
+    const originals = await store.get(verse);
+    const quotes = citedVerseDisplay(verse);
+    assert.deepEqual(quotes.map(quote => quote.reference), originals.map(source => source.reference), letter.id);
+    assert.ok(quotes.every(quote => quote.english && quote.original), letter.id);
+    assert.deepEqual(quotes.map(quote => quote.commentary || ''), originals.map(source => source.commentary), letter.id);
+  }
+  assert.match(citedVerseDisplay('Genesis 16:10')[0].commentary, /multiply your children/);
+});

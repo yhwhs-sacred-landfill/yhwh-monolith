@@ -161,9 +161,10 @@ async function suggestion(words, { interfaces, commands, prompts, tabs }) {
     return universeArgs({ new: 'nu', ls: 'nu' }[args[0]] || args[0], args.slice(1));
   }
   if (command === 'inbox') {
-    if (args.length) return [];
-    const { emailLetters, modeLetters } = require('./inbox.cjs');
-    return choices([...help, ...[...emailLetters, ...modeLetters].map(letter => letter.id)]);
+    const { inboxLetters } = require('./inbox.cjs');
+    const ids = inboxLetters.map(letter => letter.id);
+    if (args.length === 1 && ids.includes(args[0])) return choices(['--sources']);
+    return args.length ? [] : choices([...help, ...ids]);
   }
   if (command === 'keys') {
     if (!args.length) return [...choices([...help, 'list', 'paths', 'cd', 'bshrc']), ...pathKind('directory')];

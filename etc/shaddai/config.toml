@@ -42,7 +42,7 @@ directories = ["/usr/share/kbd/consolefonts", "/usr/share/consolefonts", "/usr/l
 # Executable override for the Codex backend in Eternal.
 codex = "codex"
 mail = true
-mail_interval = 600
+mail_interval = 300
 quiet = false
 
 # Additional terminal aliases. Shared defaults and overrides come from etc/keys and ~/.bshrc.

@@ -890,7 +890,7 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
                         self.assertIn(command, actions, (context, binding.name))
 
     def test_shared_files_shortcuts_and_terminal_mouse(self):
-        _, tty = self.start(env={"yhwh_terminal": "false"})
+        _, tty = self.start(env={"yhwh_terminal": "false", "SHADDAI_PREFIX": ".shaddai-test"})
         tty.shows("readme.txt")
         tty.send(b"\x1bpFiles: Icon view\r")
         tty.shows("Icon view")

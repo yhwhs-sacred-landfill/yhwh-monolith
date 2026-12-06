@@ -80,6 +80,7 @@ window.addEventListener('yhwh:ready', () => {
   if (Capacitor.isNativePlatform()) {
     App.addListener('backButton', () => app.run('mobile-back')).catch(error => app.notice(error.message));
     App.addListener('appStateChange', ({ isActive }) => {
+      app.setMailForeground(isActive);
       if (isActive) refreshFiles().catch(error => app.notice(error.message));
     }).catch(error => app.notice(error.message));
     // Native keyboard resizing and visualViewport keep editing controls above

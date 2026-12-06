@@ -5,7 +5,7 @@ Usage: yhwh <command> [arguments]
        yhwh --unix [arguments]  Run the installed yhwh-unix command
 
   open [default|three|obsidian|sinammon|tty] [PATH]  Open an interface (default: default)
-  inbox [MESSAGE-ID]  List or read bundled YHWH emails
+  inbox [MESSAGE-ID [--sources]]  List or read bundled YHWH emails
   name               Create places and things, or manage enabled prefixes.
   help nsh [WORD]    Read the NSH guide or follow one word to its definition.
   help dict          Explain extensionless dictionary notes and scopes.

@@ -144,7 +144,10 @@ module.exports = async function checkMerch(page, { opened, screenshot, provider 
   if (screenshot) await page.screenshot({ path: screenshot });
   await close();
 
-  // Leave the regular mail queue available but mark the tab topic as seen.
+  // Earn store mail from a real workspace interaction after setup.
+  await run('modes');
+  await dialog.locator('[data-energy="100"]').click();
+  await page.waitForFunction(() => document.body.dataset.level === 'genesis');
   await page.evaluate(() => localStorage.setItem('yhwh:presence:v1', JSON.stringify({
     letters: [{ id: 'covenant', at: Date.now(), read: true }], lastLetter: Date.now(),
   })));
@@ -155,16 +158,16 @@ module.exports = async function checkMerch(page, { opened, screenshot, provider 
   if (provider) { await close(); await run('about'); }
   await openedBy(() => shop('shopify').click(), secondary);
   await close();
-  await run('new-tab');
+  const inbox = () => page.locator('[data-command="inbox"]:visible').first().click();
+  await inbox();
   const received = () => page.evaluate(() => JSON.parse(localStorage.getItem('yhwh:presence:v1')).letters.filter(letter => letter.id === 'merch').length);
   assert.equal(await received(), 0);
   await page.clock.setFixedTime(new Date(2027, 1, 10, 12, 5));
-  await run('new-tab');
-  await run('inbox');
+  await inbox();
   await page.locator('[data-mail="merch"]').click();
   assert.equal(await page.locator('.mail-body .merch-links').textContent(), 'YHWH merch!');
   await page.clock.setFixedTime(new Date(2027, 1, 10, 12, 10));
-  await run('new-tab');
+  await inbox();
   assert.equal(await received(), 1);
 
   await run('merch-setup');

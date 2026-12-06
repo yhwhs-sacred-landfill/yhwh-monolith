@@ -145,11 +145,12 @@ plugin settings. Edits are saved to plugin `data.json`, persist across updates,
 and can be reset to defaults. They don't rewrite installed JavaScript.
 
 **Help and about** links to The Dynamic Linker and *Genesis* by The Nameless.
-**YHWH: Read YHWH emails** opens the bundled letters from
-[YHWH Emails](../../var/declarative/yhwh-emails.md) and
-[YHWH Emails Next](../../var/declarative/yhwh-emails-next.md). Pick a subject
-to read its message and follow its links.
-This reader is available from **Help and about**.
+**YHWH: Read YHWH emails** opens the vault’s local Inbox. Feature discovery,
+active use, and reading milestones earn letters. **Mail settings** controls
+the Inbox and sender block. Use **Bundled correspondence** to read the original
+series on demand. Expand **YHWH's sources** at the bottom of a letter for its
+We the Nameless quotation and any published commentary for the passage.
+**Help and about** also opens the Inbox.
 **Offerings** contains the requested Stripe setup guide and a local file picker.
 Payments and uploads are explicitly unconnected. Selecting a piece reveals
 only its filename; sharing happens through your email app. **Coming soon**

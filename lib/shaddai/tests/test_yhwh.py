@@ -6,9 +6,11 @@ import socket
 from tempfile import TemporaryDirectory
 from time import time
 import unittest
+from unittest.mock import patch
 
 from test_workspace import LAUNCHER, REPO, WorkspaceTTY, F10, FOCUS_FILES
-from shaddai.services import process_confined
+from shaddai.config import Config
+from shaddai.services import Services, process_confined
 from shaddai.yhwh import settings_file
 
 
@@ -38,7 +40,8 @@ class YhwhTTYTests(unittest.TestCase):
         }))
         app_data = REPO / "etc"
         fixture_data = self.data / "etc"
-        for name in ("default/action-letters.json", "default/text-verses.json"):
+        for name in ("default/action-letters.json", "default/text-verses.json",
+                     "default/mail-use.json", "default/mail-sources.json"):
             (fixture_data / name).symlink_to(app_data / name)
         (fixture_data / "verses").symlink_to(REPO / "share/yhwh/verses")
         (self.data / "share").symlink_to(REPO / "share", target_is_directory=True)
@@ -98,46 +101,30 @@ class YhwhTTYTests(unittest.TestCase):
         (library / "words.json").write_text((defaults / "words.json").read_text())
         put(self.user / "rc", "/\n    terminal=false\n")
         inbox = Path(self.env["SHADDAI_PREFIX"]) / "var/inbox.json"
-        put(inbox, json.dumps({"letters": {"covenant": {"read": True, "at": 1}}, "last": 1}))
+        received = time()
+        put(inbox, json.dumps({"letters": {
+            "covenant": {"read": True, "at": received - 60},
+            "qohelet": {"read": False, "at": received},
+        }, "last": received}))
         tty = self.launch()
-        self.command(tty, "New app tab")
         self.command(tty, "Inbox")
         tty.shows("* Q--- ohelet")
         tty.send(b"Q--- ohelet\r")
         tty.shows("Abe it's Q--- _(oh hell)_ ohelet.")
-        tty.shows("https://youtu.be/tH2w6Oxx0kQ")
+        url = "https://youtu.be/tH2w6Oxx0kQ"
+        tty.shows(url)
+        row, column = next((row, line.index(url) + 1) for row, line in enumerate(tty.screen.display, 1) if url in line)
+        tty.send(f"\x1b[<1;{column};{row}M\x1b[<1;{column};{row}m".encode())
+        tty.wait_for(lambda _: self.opened.exists())
+        self.assertEqual(self.opened.read_text().strip(), url)
+        self.opened.unlink()
         tty.send(b"\x1bg")
         tty.shows("Open link")
-        tty.send(b"https://youtu.be/tH2w6Oxx0kQ\r")
+        tty.send(url.encode() + b"\r")
         tty.wait_for(lambda _: self.opened.exists())
-        self.assertEqual(self.opened.read_text().strip(), "https://youtu.be/tH2w6Oxx0kQ")
+        self.assertEqual(self.opened.read_text().strip(), url)
         self.assertEqual({key: item["read"] for key, item in json.loads(inbox.read_text())["letters"].items()},
                          {"covenant": True, "qohelet": True})
-
-    @unittest.skipIf(process_confined(), "Genesis host mode is unavailable in a Samuel sandbox")
-    def test_dave_letter_can_arrive_during_genesis_work(self):
-        defaults = REPO / "etc/default"
-        library = self.data / "etc/default"
-        for name in ("mode-mail.json", "levels.json"):
-            (library / name).symlink_to(defaults / name)
-        (library / "words.json").write_text((defaults / "words.json").read_text())
-        put(self.user / "rc", "/\n    terminal=false\n")
-        inbox = Path(self.env["SHADDAI_PREFIX"]) / "var/inbox.json"
-        first = time() - 1800
-        put(inbox, json.dumps({"letters": {"covenant": {"read": True, "at": first}}, "last": first}))
-        tty = self.launch()
-        self.command(tty, "New app tab")
-        self.command(tty, "Inbox")
-        tty.shows("* Re: return shipping")
-        tty.send(b"Re: return shipping\r")
-        tty.shows("To: Abe")
-        tty.shows("Abe, the Philistines")
-        tty.shows("five gold mice")
-        received = json.loads(inbox.read_text())
-        self.assertTrue(received["letters"]["samuel-return-shipping"]["read"])
-        self.assertEqual(received["letters"]["samuel-return-shipping"]["to"], "Abe")
-        self.assertEqual(received["letters"]["samuel-return-shipping"]["verse"], "Genesis 15:5")
-        self.assertEqual(received["last_misdelivery"], received["last"])
 
     @unittest.skipIf(process_confined(), "Exodus host mode is unavailable in a Samuel sandbox")
     def test_mode_song_plays_the_active_youtube_song_at_its_offset(self):
@@ -189,7 +176,7 @@ class YhwhTTYTests(unittest.TestCase):
         self.assertEqual(Path(args[-1]).resolve(), REPO / "share/yhwh/assets/songs/spread-sheet-music.mp4")
 
     @unittest.skipIf(process_confined(), "Genesis host mode is unavailable in a Samuel sandbox")
-    def test_astounding_letter_repeats_and_links_to_the_bundled_video(self):
+    def test_old_astounding_receipt_links_to_the_bundled_video(self):
         defaults = REPO / "etc/default"
         library = self.data / "etc/default"
         for name in ("levels.json", "songs.json", "yhwh-emails.json"):
@@ -197,12 +184,9 @@ class YhwhTTYTests(unittest.TestCase):
         (library / "words.json").write_text((defaults / "words.json").read_text())
         put(self.user / "rc", "/\n    mode=genesis\n    terminal=false\n")
         inbox = Path(self.env["SHADDAI_PREFIX"]) / "var/inbox.json"
-        first = time() - 960
-        put(inbox, json.dumps({"letters": {"covenant": {"read": True, "at": first}}, "last": first}))
+        put(inbox, json.dumps({"letters": {"astounding:0": {"read": False, "at": time()}}, "last": time()}))
         capture = self.song_player()
-
         tty = self.launch()
-        self.command(tty, "New app tab")
         self.command(tty, "Inbox")
         tty.shows("* Astounding (1)")
         tty.send(b"Astounding (1)\r")
@@ -219,13 +203,6 @@ class YhwhTTYTests(unittest.TestCase):
 
         state = json.loads(inbox.read_text())
         self.assertTrue(state["letters"]["astounding:0"]["read"])
-        state["letters"]["astounding:0"]["at"] = state["last"] = first + 5
-        put(inbox, json.dumps(state))
-        tty = self.launch()
-        self.command(tty, "New app tab")
-        self.command(tty, "Inbox")
-        tty.shows("* Astounding (2)")
-        self.assertFalse(json.loads(inbox.read_text())["letters"]["astounding:1"]["read"])
 
     def test_at_returns_to_the_current_tab_prefix(self):
         put(self.work / "prefix/prefix-marker.txt", "prefix\n")
@@ -242,42 +219,45 @@ class YhwhTTYTests(unittest.TestCase):
         tty.send(b"@")
         tty.shows("prefix-marker.txt")
 
-    def test_poke_queues_one_letter_and_developer_mode_delivers_immediately(self):
+    def test_inbox_uses_persisted_activity_reading_and_block_milestones(self):
         defaults = REPO / "etc/default"
         library = self.data / "etc/default"
         for name in ("yhwh-emails.json", "levels.json", "mode-mail.json"):
             (library / name).symlink_to(defaults / name)
-        put(self.user / "rc", "/\n    terminal=false\n")
+        (library / "words.json").write_text((defaults / "words.json").read_text())
         inbox = Path(self.env["SHADDAI_PREFIX"]) / "var/inbox.json"
-        put(inbox, json.dumps({"letters": {}, "last": time()}))
-        tty = self.launch()
-        start = time()
-        self.command(tty, "Poke YHWH")
-        tty.shows("YHWH will send a letter in one minute.")
-        queued = json.loads(inbox.read_text())
-        self.assertGreaterEqual(queued["poke_due_at"], start + 60)
-        self.assertLessEqual(queued["poke_due_at"], time() + 60)
-        self.assertEqual(queued["letters"], {})
-        self.command(tty, "Poke YHWH")
-        tty.shows("A letter from YHWH is already queued.")
-        self.assertEqual(json.loads(inbox.read_text()), queued)
+        with patch.dict(os.environ, self.env):
+            def services():
+                return Services(Config(self.work))
 
-        self.command(tty, "Toggle developer mode")
-        tty.shows("ιχ")
-        self.command(tty, "Poke YHWH")
-        tty.shows("YHWH sent you a letter.")
-        delivered = json.loads(inbox.read_text())
-        self.assertNotIn("poke_due_at", delivered)
-        letter = "samuel-first-knock" if process_confined() else "qohelet"
-        self.assertEqual(list(delivered["letters"]), [letter])
-        self.assertFalse(delivered["letters"][letter]["read"])
+            letters = services()
+            with patch("shaddai.services.time", return_value=36000):
+                self.assertFalse(letters.delivery())
+                self.assertFalse(letters.delivery(active_ms=119000))
+                self.assertEqual(letters.state("inbox").get("letters"), None)
+            with patch("shaddai.services.time", return_value=36001):
+                letters = services()
+                self.assertTrue(letters.delivery(active_ms=1000))
+                state = letters.state("inbox")
+                self.assertEqual(state["mail_use"]["active_ms"], 120000)
+                self.assertEqual(len(state["letters"]), 1)
 
-        tty.quit()
-        put(inbox, json.dumps({**delivered, "poke_due_at": time() - 1}))
-        self.launch().shows("YHWH sent you a letter.")
-        resumed = json.loads(inbox.read_text())
-        self.assertNotIn("poke_due_at", resumed)
-        self.assertEqual(len(resumed["letters"]), 2)
+            put(inbox, json.dumps({"letters": {key: {"read": False, "at": 1} for key in ("house", "bread", "inspect")}}))
+            with patch("shaddai.services.time", return_value=37000):
+                letters.letter("house")
+                letters.letter("house")
+                letters.letter("bread")
+                self.assertEqual(len(letters.state("inbox")["letters"]), 3)
+                letters.letter("inspect")
+                self.assertEqual(len(letters.state("inbox")["letters"]), 4)
+                letters.block(True)
+            with patch("shaddai.services.time", return_value=37299):
+                self.assertFalse(services().delivery())
+            with patch("shaddai.services.time", return_value=37300):
+                self.assertTrue(services().delivery())
+                receipt = letters.state("inbox")["letters"]["blocked-vacation"]
+                self.assertEqual(receipt["sender"], "jewvacation@gmail.com")
+                self.assertFalse(receipt["read"])
 
     def test_developer_inbox_previews_another_level_without_delivering(self):
         defaults = REPO / "etc/default"
@@ -287,8 +267,8 @@ class YhwhTTYTests(unittest.TestCase):
         (library / "words.json").write_text((defaults / "words.json").read_text())
         put(self.user / "rc", "/\n    terminal=false\n")
         inbox = Path(self.env["SHADDAI_PREFIX"]) / "var/inbox.json"
-        received = json.dumps({"letters": {"covenant": {"read": False, "at": 1}}, "last": 1})
-        put(inbox, received)
+        received = {"covenant": {"read": False, "at": time()}}
+        put(inbox, json.dumps({"letters": received, "last": time()}))
         tty = self.launch(size=(30, 80))
         tty.shows("[ ] χρ")
         header = tty.screen.display[0]
@@ -305,7 +285,7 @@ class YhwhTTYTests(unittest.TestCase):
         tty.send(b"1. Dave. I heard that.\r")
         tty.shows("To: Dave")
         tty.shows("Dave. I can hear you knocking.")
-        self.assertEqual(inbox.read_text(), received)
+        self.assertEqual(json.loads(inbox.read_text())["letters"], received)
         self.command(tty, "Toggle developer mode")
         tty.shows("[ ] χρ")
         tty.shows("Inbox")
@@ -424,6 +404,8 @@ class YhwhTTYTests(unittest.TestCase):
     def test_shared_config_key_exec_world_overlay_books_email_and_fonts(self):
         put(self.user / "rc", '/\n    terminal=false\n    show_hidden=false\n')
         put(self.user / "etc/profile", "export FROM_PROFILE=shared-profile\n")
+        inbox = Path(self.env["SHADDAI_PREFIX"]) / "var/inbox.json"
+        put(inbox, json.dumps({"letters": {"inspect": {"read": False, "at": time()}}}))
         project = self.work / "My Project"
         put(project / ".yhwh/rc", '.\n    show_hidden=true\n')
         put(project / ".yhwh/etc/keys/f12", '#!/bin/sh\nprintf "key from %s\\n" "$FROM_PROFILE"\n', 0o755)
@@ -467,6 +449,10 @@ class YhwhTTYTests(unittest.TestCase):
         tty.shows("I came down to look")
         tty.send(b"I came down to look\r")
         tty.shows("Shell letter")
+        tty.send(b"\x1b>")
+        tty.shows("YHWH's sources")
+        self.assertFalse(any(" -We the Nameless." in line for line in tty.screen.display))
+        tty.send(b"\r")
         tty.shows("Ok so YHWH mentions that Sodom and Gomorrah are:")
         tty.send(b"\x1b>")
         tty.shows("From Genesis 18:20–21 -We the Nameless.")

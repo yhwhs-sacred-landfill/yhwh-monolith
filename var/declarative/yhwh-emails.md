@@ -1,6 +1,6 @@
 # YHWH Emails
 
-Each section below is an individual letter from YHWH. The app delivers them in source order during work, subject to the [Inbox rules](../../doc/presence.md). [YHWH Emails Next](yhwh-emails-next.md) follows this sequence. The authored bodies and links are retained in editable app copy.
+Each section below is an individual letter from YHWH. Use milestones make them eligible in source order, subject to the [Inbox rules](../../doc/presence.md). [YHWH Emails Next](yhwh-emails-next.md) follows this sequence. The authored bodies and links are retained in editable app copy. See the [curated Inbox citations](../../etc/default/mail-sources.json).
 
 Abe it's Q--- _(oh hell)_ ohelet.
 

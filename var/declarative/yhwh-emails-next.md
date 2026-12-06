@@ -138,7 +138,7 @@ Abe. Did you see this? It’s the company handbook. Company means somebody stays
 
 Open a directory you own. That’s the land, Abe. To you and your seed. I put the whole business plan on the glass and then my phone asked if I was ready. I said yes to my phone, so legally I think we’ve started.
 
-*Genesis 13:14-17 · We The Nameless*
+*Genesis 13:15 · We The Nameless*
 
 ![The Book of Roots defines company as the experience of being with others.](../../share/yhwh/assets/mail/getting-root-book-of-roots-company-handbook.jpg)
 
@@ -154,7 +154,7 @@ Then we take over the w||ld. By w||ld I mean your box, starting with a directory
 
 **Coming soon b---** *(burp)* **Abey.**
 
-*Genesis 12:1-3 · We The Nameless*
+*Genesis 12:1 · We The Nameless*
 
 ![A reference attributes the reading “El, (god) of eternity” to William F. Albright.](../../share/yhwh/assets/mail/getting-root-william-albright-el-god-of-eternity.jpg)
 
@@ -162,15 +162,15 @@ Then we take over the w||ld. By w||ld I mean your box, starting with a directory
 
 ## Profile pictures · Abe
 
-YHWH sends Abe a picture letter during work in Genesis. The first is eligible 30 minutes after the first Inbox arrival, and later pictures are spaced at least 30 minutes apart. The Inbox switch, sender block, and ordinary five-minute mail spacing apply. The next eligible action delivers one letter and continues the rotation across restarts. Each arrival keeps its own read state.
+An earned Genesis milestone can bring Abe a picture letter. Each edition arrives once and keeps its own read state.
 
 Look I dont like pictures, its the damn second commandment even though everyone translates it wrong, but I see a guy sometimes and I think yeah thats me, heres one.
 
-The [rotation](../../etc/default/yhwh-emails.json) goes from Ryuk to the Hormone Monster, drunk Rick, Ryuk again, and George Carlin, then repeats. It uses images from the [shared mail profile pictures](../../share/yhwh/assets/mail/profile-pictures), including a still from the [Rick GIF](../../mnt/sinai/home/yhwh/media/memes/rick-forever-and-ever-2.gif) and a labeled [AI illustration of late-era Carlin](../../share/yhwh/assets/mail/profile-pictures/george-carlin-illustration.jpg). The body is editable in [words.json](../../etc/default/words.json).
+The [rotation](../../etc/default/yhwh-emails.json) goes from Ryuk to the Hormone Monster, drunk Rick, Ryuk again, and George Carlin. It uses images from the [shared mail profile pictures](../../share/yhwh/assets/mail/profile-pictures), including a still from the [Rick GIF](../../mnt/sinai/home/yhwh/media/memes/rick-forever-and-ever-2.gif) and a labeled [AI illustration of late-era Carlin](../../share/yhwh/assets/mail/profile-pictures/george-carlin-illustration.jpg). The body is editable in [words.json](../../etc/default/words.json).
 
 ## Astounding · Abe
 
-YHWH sends this letter during work in Genesis. It first becomes eligible 15 minutes after the first Inbox arrival and recurs every 15 minutes at the earliest. Each arrival keeps its own read state. The Inbox switch, sender block, and five-minute mail spacing apply.
+An earned Genesis milestone can bring Abe this letter once.
 
 Abe look, this is what people are doing at other companies Abe. WE CAN TAKE OVER THE WHOLE ME-DAMN COSMOS ABE I SWEAR TO ME!
 

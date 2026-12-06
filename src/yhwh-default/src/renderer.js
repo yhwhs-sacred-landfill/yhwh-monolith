@@ -44,14 +44,14 @@ import { yhwhAddress } from '../../lib/mail-message.cjs';
 import { installInitial } from './initial.js';
 import { installLogos } from './logos.js';
 import { randomUUID } from '../../lib/random-uuid.mjs';
-import { canReceiveLetter, nextNightLetter } from '../../lib/presence.cjs';
+import { watchMailActivity } from '../../lib/mail-activity.mjs';
 import { levels, songs, modeSongPlaylist, stripe, welcomeHeading, levelAt, freeEnergy, freeMaximum, themeEnergy, unlockedLevels, editionState, nextUpgrade, unstealUpgrade, createLevelAsides, addressCopy } from '../../lib/levels.cjs';
 import { mountSongPicker } from '../../lib/song-picker.mjs';
 import { createModeSongPlayer } from './mode-song-player.js';
 import { addGenesisTranslation } from '../../lib/genesis-inscription.mjs';
 import { addWelcomeBackground, genesisBackgrounds } from '../../lib/welcome-background.mjs';
 import { mountBinnamon } from './binnamon.js';
-import { primarySender, actionLetters, inboxLetter, emailLetters, personalMailLevel, previewMail, startNight, nextStartupLetter, nextEmailLetter, nextModeLetter, nextPokeLetter, nextMisdeliveredLetter, nextRecurringLetter, nextMidnightLetter, nextMidnight, attachmentsFor, senderFor, deliveryFor, addressLetter } from '../../lib/inbox.cjs';
+import { primarySender, inboxLetter, emailLetters, previewMail, attachmentsFor, addressLetter, citationFor, recordMailUse, nextUseLetter, recordUseDelivery } from '../../lib/inbox.cjs';
 import mailAttachments from '../../lib/mode-mail-images.mjs';
 import { createProfiles } from './profiles.js';
 
@@ -967,7 +967,7 @@ function update() {
   const terminalWasHidden = terminalPanel.hidden;
   terminalPanel.hidden = !layout.showTerminal;
   renderTerminalPane(tab);
-  if (terminalWasHidden && !terminalPanel.hidden) { progressWalk('shell'); receive('inspect'); }
+  if (terminalWasHidden && !terminalPanel.hidden) progressWalk('shell');
   if (terminalWasHidden && !terminalPanel.hidden) requestAnimationFrame(() => {
     if (active() === tab && !terminalPanel.hidden) fitTerminal();
   });
@@ -1153,7 +1153,7 @@ async function refresh(tab = active()) {
     try { folder.entries = await call('directory:list', tab.id, path); }
     catch { if (tab.folders.get(path) === folder) tab.folders.delete(path); }
   }));
-  if (tab.id === activeId) { renderFiles(); renderTerminalPane(tab); applyConfig(tab.config); deliverPendingPoke(); }
+  if (tab.id === activeId) { renderFiles(); renderTerminalPane(tab); applyConfig(tab.config); }
   emit('refresh', tab);
 }
 async function refreshKeySettings() {
@@ -1379,7 +1379,6 @@ function save(tab = active(), force = false) {
     tab.dirty = editor.state.doc.toString() !== text; tab.autosaveError = null;
     if (tab.id === activeId) update();
     emit('save', file); scheduleAutosave(tab);
-    if (presence.steps.length >= 2) receive('offering');
   });
   tab.saveQueue = operation;
   return operation;
@@ -1798,6 +1797,8 @@ function settings(category = 'appearance', recent) {
       await call('settings:save', data, scope);
       if (changedEnergy && edition.selected) saveEdition({ ...edition, selected: undefined });
       boot.defaultDirectory = startDirectory;
+      syncPresence();
+      if (data.inbox === 'false' && presence.mailUse) delete presence.mailUse.pending;
       presence.enabled = data.narrative === 'true'; savePresence(); await Promise.all(tabs.map(tab => refresh(tab))); for (const item of tabs) scheduleAutosave(item); dialog.close();
     } catch (error) { notice(error.message); }
   };
@@ -2172,6 +2173,7 @@ function modes() {
 async function setEnergy(value) {
   const automatic = value === 'auto';
   if (inSamuelMode() || (!automatic && (!Number.isInteger(value) || value < 0 || value > edition.unlocked))) return;
+  mailActivity.sync();
   if (automatic) value = freeEnergy({ mode: 'auto' }, eternalConfig().mode);
   const level = levelAt(value), revision = ++energyRevision;
   if (level.offer) {
@@ -2584,10 +2586,23 @@ addCommand({ id: 'new-file', name: 'Add name', inPalette: false, run: () => name
 addCommand({ id: 'new-directory', name: 'Add place', inPalette: false, run: () => names.add({ kind: 'place' }) });
 
 const presenceKey = 'yhwh:presence:v1';
-function readPresence() {
-  try { return JSON.parse(localStorage.getItem(presenceKey)) || {}; } catch { return {}; }
+let storedPresence;
+let presence;
+function syncPresence() {
+  const stored = localStorage.getItem(presenceKey);
+  if (stored === storedPresence) return;
+  let prior = {};
+  try { prior = JSON.parse(stored) || {}; } catch {}
+  storedPresence = stored;
+  presence = { letters: [], steps: [], enabled: false, ...prior };
 }
-let presence = { letters: [], steps: [], enabled: false, ...readPresence() };
+syncPresence();
+window.addEventListener('storage', event => {
+  if (event.key !== presenceKey && event.key !== null) return;
+  syncPresence();
+  updateInboxBadge();
+  if (active()?.focusView === 'inbox' && !active().mailId && !active().mailPreview) renderInbox();
+});
 const developerMode = $('#developer-mode');
 const developerKey = 'yhwh:developer-mode';
 developerMode.checked = localStorage.getItem(developerKey) === 'true';
@@ -2598,118 +2613,124 @@ developerMode.onchange = () => {
   if (!developerMode.checked) for (const tab of tabs) tab.mailPreview = null;
   if (active()?.focusView === 'inbox') renderInbox();
 };
-function savePresence() { localStorage.setItem(presenceKey, JSON.stringify(presence)); updateInboxBadge(); }
+function savePresence() {
+  storedPresence = JSON.stringify(presence);
+  localStorage.setItem(presenceKey, storedPresence);
+  updateInboxBadge();
+}
 function updateInboxBadge() {
   const count = presence.letters.filter(letter => !letter.read).length;
   $('#inbox-count').textContent = count ? ` · ${count}` : '';
 }
-function mailOptions() {
+const mailCommands = Object.entries({
+  files: 'open-file open-directory toggle-files expand-files focus-files files-back back forward parent location add-name mobile-shared-storage mobile-app-files mobile-open-folder mobile-import',
+  editor: 'focus-editor focus-document view-mode reading-view markdown-source choose-view-mode mobile-undo mobile-redo mobile-bold mobile-link',
+  save: 'save save-as',
+  tabs: 'new-tab close-tab reopen-tab next-tab previous-tab move-tab-left move-tab-right tab-1 tab-2 tab-3 tab-4 tab-5 tab-6 tab-7 tab-8 tab-9 mobile-tabs',
+  terminal: 'focus-terminal toggle-terminal expand-terminal cycle-terminal terminal-copy terminal-paste initial',
+  eternal: 'eternal eternal-start',
+  songs: 'yhwh-songs play-mode-song',
+  verses: 'verses',
+  dictionary: 'dictionary-help',
+  settings: 'settings profiles',
+  palette: 'palette',
+  inbox: 'inbox',
+  hotkeys: 'help hotkeys shortcut-guide recent-shortcuts',
+  places: 'places',
+  margins: 'margins',
+  about: 'about',
+  offerings: 'offerings burnt piece choose-offering',
+  modes: 'modes',
+}).flatMap(([feature, commands]) => commands.split(' ').map(command => [command, feature]));
+const mailFeatureForCommand = new Map(mailCommands);
+const mailFeatures = [...new Set(mailFeatureForCommand.values()), 'search'];
+const lastMailPaneUse = new Map();
+const forwardedMailKeys = new WeakSet();
+const realMailEvent = event => event.isTrusted || forwardedMailKeys.has(event);
+let mobileMailForeground = true;
+function mailIsForeground() {
+  return document.visibilityState === 'visible'
+    && (boot?.interface === 'mobile' ? mobileMailForeground : document.hasFocus());
+}
+function refreshMail(event = {}, foreground = mailIsForeground()) {
+  if (!active()) return;
+  syncPresence();
+  const preview = active().mailPreview;
   const { id: level } = currentLevel();
-  return { now: Date.now(), inbox: active().config.values.inbox !== 'false', theme: level, level };
+  const options = {
+    now: Date.now(), inbox: active().config.values.inbox !== 'false',
+    theme: level, level, active: Boolean(event.feature || event.activeMs || event.readId),
+    features: mailFeatures.filter(feature => feature !== 'terminal' || boot.capabilities?.terminal !== false),
+    merch: Boolean(merch.configured()),
+  };
+  const changed = !preview && recordMailUse(presence, { ...event, level }, options);
+  const letter = foreground && !preview && nextUseLetter(presence, options);
+  if (letter) recordUseDelivery(presence, letter, options);
+  if (changed || letter) savePresence();
+  if (letter && active().focusView === 'inbox' && !active().mailId) renderInbox();
 }
-function receive(id, midnightOnly = false, working = Boolean(id)) {
-  if (!active() || document.visibilityState !== 'visible') return;
-  const options = mailOptions();
-  const { level } = options;
-  if (startNight(presence, options.now)) savePresence();
-  const personal = personalMailLevel(level);
-  // Keep the next ordered letter available for the pending poke.
-  const orderedWork = !Number.isFinite(presence.pokeDueAt);
-  const misdelivered = working && !midnightOnly ? nextMisdeliveredLetter(presence, options) : undefined;
-  let letter = personal ? undefined : nextMidnightLetter(presence, options);
-  if (personal && !midnightOnly) {
-    const reply = nextStartupLetter(presence, options);
-    letter = reply?.afterBlockMinutes !== undefined ? reply : misdelivered || (orderedWork && working && nextModeLetter(presence, options));
-  }
-  if (!personal && !letter && !midnightOnly) {
-    const startup = nextStartupLetter(presence, options);
-    const work = id && canReceiveLetter(presence, id, options) && actionLetters[id] && { id, ...actionLetters[id] };
-    const shop = id && merch.configured() && canReceiveLetter(presence, 'merch', options) && { id: 'merch', ...actionLetters.merch };
-    // Keep the existing timed arcs ahead of other work mail.
-    letter = startup?.afterBlockMinutes !== undefined ? startup
-      : nextNightLetter(presence, options) || startup || misdelivered || work || shop
-        || (working && nextRecurringLetter(presence, options)) || (orderedWork && id && nextEmailLetter(presence, options));
-  }
-  if (!letter || !canReceiveLetter(presence, letter.id, options)) return;
-  deliverLetter(letter, options, letter === misdelivered);
-}
-function deliverLetter(letter, { now, level }, misdelivered = false) {
-  const sender = senderFor(presence, letter);
-  if (!sender) return;
-  if (misdelivered) presence.lastMisdelivery = now;
-  const envelope = deliveryFor(letter, level, presence.letters.length);
-  presence.letters.push({ id: letter.id, sender, ...envelope, read: false, at: now });
-  presence.lastLetter = now;
-  savePresence();
-  if (active().focusView === 'inbox' && !active().mailId && !active().mailPreview) renderInbox();
-}
-const pokeDelay = 60000;
-let pokeTimer;
-function deliverPendingPoke() {
-  clearTimeout(pokeTimer);
-  if (!active() || !Number.isFinite(presence.pokeDueAt)) return;
-  const options = mailOptions();
-  if (options.now < presence.pokeDueAt) {
-    pokeTimer = setTimeout(deliverPendingPoke, Math.min(pokeDelay, presence.pokeDueAt - options.now));
+const mailActivity = watchMailActivity(
+  (activeMs, foreground) => refreshMail({ activeMs }, foreground),
+  mailIsForeground,
+);
+
+function recordMailInteraction(event) {
+  if (!realMailEvent(event) || !active() || !mailIsForeground() || active().mailPreview) return;
+  const target = event.target;
+  if (!target.closest || target.closest('.developer-mode, [data-mail-catalog], [data-mail-preview]')) return;
+  mailActivity.use();
+  const command = event.type === 'click' && target.closest('[data-command], [data-palette-command], [data-mail-command]');
+  let feature = command && mailFeatureForCommand.get(command.dataset.command || command.dataset.paletteCommand || command.dataset.mailCommand);
+  if (feature) {
+    refreshMail({ feature });
     return;
   }
-  delete presence.pokeDueAt;
-  const letter = nextPokeLetter(presence, options);
-  if (letter) deliverLetter(letter, options);
-  else savePresence();
+  const find = event.type === 'keydown' && (event.ctrlKey || event.metaKey)
+    && event.key.toLowerCase() === 'f' && target.closest('.cm-editor, .pdf-viewer');
+  if (!find && event.type === 'keydown' && (event.ctrlKey || event.metaKey || event.altKey || /^F\d+$/.test(event.key))) return;
+  if (find || target.closest('#file-filter, .cm-search')) feature = 'search';
+  else if (target.closest('[data-energy], [data-runtime-level], #energy')) feature = 'modes';
+  else if (target.closest('#file-list, #location')) feature = 'files';
+  else if (target.closest('#tabs [data-tab-id], .mobile-tab-list')) feature = 'tabs';
+  else if (target.closest('.cm-editor, #file-title')) feature = 'editor';
+  else if (target.closest('#terminals')) feature = 'terminal';
+  else if (target.closest('#eternal-sessions, #eternal-composer')) feature = 'eternal';
+  if (!feature) return;
+  const now = performance.now(), key = `${currentLevel().id}:${feature}`;
+  if (now - (lastMailPaneUse.get(key) ?? -Infinity) < 3000) return;
+  lastMailPaneUse.set(key, now);
+  refreshMail({ feature });
 }
-function pokeYhwh() {
-  if (!active()) return;
-  if (!developerMode.checked) deliverPendingPoke();
-  const options = mailOptions();
-  const letter = nextPokeLetter(presence, options);
-  if (!letter) return notice('No YHWH letter is available in this mode with the current Inbox settings.');
-  if (developerMode.checked) {
-    clearTimeout(pokeTimer);
-    delete presence.pokeDueAt;
-    deliverLetter(letter, options);
-    return notice('YHWH sent you a letter.');
-  }
-  if (Number.isFinite(presence.pokeDueAt)) return notice('A letter from YHWH is already queued.');
-  presence.pokeDueAt = options.now + pokeDelay;
-  savePresence();
-  deliverPendingPoke();
-  notice('YHWH will send a letter in one minute.');
+function recordMailShortcut(event, command) {
+  const feature = mailFeatureForCommand.get(command);
+  if (feature && realMailEvent(event) && mailIsForeground() && !active()?.mailPreview) refreshMail({ feature });
 }
-// Ordinary letters need actual use; seedis also has a visible-app midnight timer.
-function receiveOnUse(event) {
-  const tab = active();
-  if (tab?.focusView === 'inbox' && tab.mailPreview) return;
-  if (!event.target.closest?.('.developer-mode, [data-command="poke-yhwh"], [data-mail-catalog], [data-mail-preview]')) receive(undefined, false, true);
+for (const type of ['click', 'keydown', 'input', 'wheel', 'touchstart']) {
+  document.addEventListener(type, recordMailInteraction, { capture: true, passive: true });
 }
-document.addEventListener('click', receiveOnUse);
-document.addEventListener('keydown', receiveOnUse);
-// Wake at local midnight even if the user isn't typing. Hidden/suspended apps
-// never backfill this letter later in the day. Recheck the clock on resume.
-let midnightTimer;
-function scheduleMidnightMail() {
-  clearTimeout(midnightTimer);
-  midnightTimer = setTimeout(() => { receive(undefined, true); scheduleMidnightMail(); }, Math.max(1, Math.min(60000, nextMidnight() - Date.now())));
-}
-function resumeMail() { deliverPendingPoke(); receive(); scheduleMidnightMail(); }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') resumeMail();
-  else for (const tab of tabs) flushAutosave(tab);
+  mailActivity.sync();
+  if (document.visibilityState !== 'visible') for (const tab of tabs) flushAutosave(tab);
 });
-window.addEventListener('blur', () => { for (const tab of tabs) flushAutosave(tab); });
-window.addEventListener('focus', () => { resumeMail(); checkExodus(); if (boot) profiles.refresh().catch(error => notice(error.message)); });
-scheduleMidnightMail();
+window.addEventListener('blur', () => { mailActivity.sync(); for (const tab of tabs) flushAutosave(tab); });
+window.addEventListener('focus', () => { mailActivity.sync(); checkExodus(); if (boot) profiles.refresh().catch(error => notice(error.message)); });
+window.addEventListener('pagehide', () => mailActivity.sync());
 function inbox() { focusView('inbox'); }
 function mailSettings() {
   const dialog = modal('Mail settings', `<form id="mail-settings-form"><details class="mail-sender-settings"><summary>Sender controls</summary><label class="setting-row"><span>Block ${primarySender}<small>Applies to this exact address. Earlier letters stay in your inbox.</small></span><input type="checkbox" role="switch" name="blocked_yhwh" ${presence.blockedYhwh ? 'checked' : ''}></label></details><div class="dialog-actions"><button type="button" data-mail-cancel>Cancel</button><button type="submit" class="primary">Save</button></div></form>`);
-  dialog.querySelector('form').insertAdjacentHTML('afterbegin', '<p class="muted">I pick your name and my verse from the YHWH-ness level when I hit Send. I can still get the story mixed up, Mo. Abe. Shit.</p>');
+  dialog.querySelector('form').insertAdjacentHTML('afterbegin', '<p class="muted">I pick your name from the YHWH-ness level when I hit Send. I can still get the story mixed up, Mo. Abe. Shit.</p>');
   dialog.querySelector('[data-mail-cancel]').onclick = () => dialog.close();
   dialog.querySelector('form').onsubmit = event => {
     event.preventDefault();
+    syncPresence();
     const blocked = event.target.elements.blocked_yhwh.checked;
-    if (blocked && !presence.blockedYhwh && !Number.isFinite(presence.blockedAt)) presence.blockedAt = Date.now();
+    if (blocked && !presence.blockedYhwh) {
+      presence.blockedAt = Date.now();
+      if (presence.mailUse) delete presence.mailUse.pending;
+    }
     presence.blockedYhwh = blocked;
     savePresence(); dialog.close();
+    refreshMail();
   };
 }
 $('[data-mail-settings]').onclick = mailSettings;
@@ -2738,9 +2759,9 @@ function renderMailMessage(host, letter, state, { preview = false, back }) {
   const attachment = mailAttachmentFigures(attachmentsFor(letter));
   const track = letter.songId && songs.find(track => track.id === letter.songId && track.asset);
   const videoLink = track ? `<p><a href="#yhwh-song-${escape(track.id)}" data-mail-video>Watch ${escape(track.label)}</a></p>` : '';
-  const note = source?.note || letter.note, verse = state.verse || letter.verse;
+  const verse = citationFor(letter, state.verse);
   const citation = verse ? `<div data-citation="${escape(verse)}"></div><footer class="mail-attribution">${escape(verseText('mail-attribution-prefix', verse))}<a href="${escape(verseCopy['mail-attribution-url'])}">${escape(verseCopy['mail-attribution-title'])}</a>.</footer>` : '';
-  const sources = note || citation ? `<div class="mail-source">${note ? `<p>${escape(note)}</p>` : ''}${citation}</div>` : '';
+  const sources = citation ? `<details class="mail-source"><summary>${escape(verseText('mail-sources'))}</summary>${citation}</details>` : '';
   const action = !preview && letter.command ? `<p><button data-command="${letter.command}">${escape(letter.action)}</button></p>` : '';
   host.innerHTML = `<article class="mail-message" ${preview ? 'data-mail-preview' : ''}><button type="button" data-mail-back>${preview ? '← All emails' : '← Inbox'}</button><h1>${escape(title)}</h1><div class="mail-envelope"><strong>YHWH</strong><span class="mail-address">${senders.map(sender => `&lt;${escape(sender)}&gt;`).join(' or ')}</span>${recipients}${date}</div><div class="mail-body">${body}${source ? `<p><a href="${escape(source.url)}">${escape(source.label)}</a></p>` : ''}${shopLinks}${videoLink}</div>${attachment}${action}${sources}</article>`;
   host.querySelector('[data-mail-back]').onclick = back;
@@ -2750,7 +2771,7 @@ function renderMailMessage(host, letter, state, { preview = false, back }) {
     openSongVideo(track);
   };
   const embedded = preview || Boolean(letter.level) || !/^Genesis /i.test(verse || '');
-  verseUI.hydrate(host, { inlineCommentary: true, embedded, editable: !preview });
+  verseUI.hydrate(host, { sourceOnly: true, embedded });
 }
 function closeMailPreview(tab) {
   tab.mailPreview = null;
@@ -2813,16 +2834,20 @@ function renderInbox() {
     host.innerHTML = `${catalog}<div class="mail-list" aria-label="Messages">${rows || `<p class="mail-empty muted">${escape(address('No letters. A quiet miracle, Abe.', 1))}</p>`}</div>`;
     const opener = host.querySelector('[data-mail-catalog]');
     if (opener) opener.onclick = () => {
+      mailActivity.pause();
       tab.mailPreview = { level: currentLevel().id, id: null };
       renderInbox();
       host.querySelector('select').focus();
     };
-    for (const row of host.querySelectorAll('[data-mail]')) row.onclick = () => {
+    for (const row of host.querySelectorAll('[data-mail]')) row.onclick = event => {
       tab.mailId = row.dataset.mail;
-      presence.letters.find(item => item.id === tab.mailId).read = true;
-      savePresence(); renderInbox();
+      if (event.isTrusted) refreshMail({ readId: tab.mailId });
+      syncPresence();
+      const receipt = presence.letters.find(item => item.id === tab.mailId);
+      if (receipt && !receipt.read) { receipt.read = true; savePresence(); }
+      renderInbox();
       $('#inbox-view').scrollTop = 0;
-      host.querySelector('[data-mail-back]').focus({ preventScroll: true });
+      host.querySelector('[data-mail-back]')?.focus({ preventScroll: true });
     };
   }
 }
@@ -2834,6 +2859,7 @@ const walk = [
   { id: 'world', title: 'There was a book before the app.', text: 'Under God and Man are other directories. Other voices. We The Nameless. Sudocode. You can leave whenever you like. I’m still asking about the house.', verse: 'Genesis 28:16–17', command: 'higher-help', action: 'Open the door' },
 ];
 function narrative() {
+  syncPresence();
   presence.enabled = true; savePresence();
   const step = walk.find(item => !presence.steps.includes(item.id));
   const dialog = modal('Take a walk', step ? `<span class="eyebrow">${presence.steps.length + 1} / ${walk.length}</span><h3>${escape(step.title)}</h3><p>${escape(step.text)}</p><small>Literary adaptation</small><div data-citation="${escape(step.verse)}"></div><div class="dialog-actions"><button data-command="pause-walk">Pause the walk</button><button class="primary" data-command="${step.command}">${step.action}</button></div><p class="muted">Progress follows what you do. Return here whenever you want.</p>` : '<h3>You found a door, not the bottom.</h3><p>The walk is complete. The rest is yours to explore.</p><button data-command="palette">Keep digging →</button>');
@@ -2841,6 +2867,7 @@ function narrative() {
   for (const button of $('#dialog').querySelectorAll('[data-command]')) button.addEventListener('click', () => $('#dialog').close());
 }
 function progressWalk(id) {
+  syncPresence();
   if (!(presence.enabled || active()?.config.values.narrative === 'true')) return;
   if (walk.find(item => !presence.steps.includes(item.id))?.id === id) { presence.steps.push(id); savePresence(); }
 }
@@ -2870,13 +2897,11 @@ addCommand({ id: 'focus-document', name: 'Focus document', run: () => focusView(
 addCommand({ id: 'margins', name: 'In the margins · Genesis', run: () => focusView(active().focusView === 'margins' ? 'document' : 'margins') });
 addCommand({ id: 'verses', name: 'Browse We The Nameless · chapter and verse', run: () => verseUI.browse() });
 addCommand({ id: 'inbox', name: 'Inbox · letters from YHWH', run: inbox });
-addCommand({ id: 'poke-yhwh', name: 'Poke YHWH', run: pokeYhwh });
 addCommand({ id: 'narrative', name: 'Take a walk', inPalette: false, run: narrative });
-addCommand({ id: 'pause-walk', name: 'Pause the walk', inPalette: false, run: async () => { presence.enabled = false; savePresence(); await call('settings:save', { narrative: 'false' }); await refresh(); } });
-listeners.set('open', new Set([() => { progressWalk('open'); receive('house'); }]));
-listeners.set('save', new Set([() => { progressWalk('save'); receive('bread'); }]));
-listeners.set('tab', new Set([() => { if (tabs.length > 1) receive('covenant'); }]));
-listeners.set('navigate', new Set([() => { receive('seed'); renderChat(); if (active().worldRoot) progressWalk('world'); }]));
+addCommand({ id: 'pause-walk', name: 'Pause the walk', inPalette: false, run: async () => { syncPresence(); presence.enabled = false; savePresence(); await call('settings:save', { narrative: 'false' }); await refresh(); } });
+listeners.set('open', new Set([() => progressWalk('open')]));
+listeners.set('save', new Set([() => progressWalk('save')]));
+listeners.set('navigate', new Set([() => { renderChat(); if (active().worldRoot) progressWalk('world'); }]));
 listeners.set('focus', new Set([() => { renderChat(); updateInboxBadge(); }]));
 
 const pendingTerminal = new Map(), startingTerminals = new Set();
@@ -2999,7 +3024,38 @@ function followLink({ href, wiki, newTab: separateTab, anchor }) {
   };
   return follow().catch(error => notice(error.message));
 }
+const linkSelector = '[data-url], a[href]';
+const middleLinkSelector = `${linkSelector}, .cm-content [data-live-link]`;
+function followLinkElement(link, newTab) {
+  if (link.hasAttribute('data-url')) return call('external', link.dataset.url).catch(error => notice(error.message));
+  return followLink({
+    href: link.getAttribute('href'), newTab, anchor: link,
+    wiki: link.classList.contains('internal-link') || !!link.closest('.conversation-log'),
+  });
+}
+// WebKit versions without auxclick use mouseup.
+const supportsAuxclick = 'onauxclick' in document;
+let pressedLink;
+document.addEventListener('mousedown', event => {
+  if (event.button !== 1) return;
+  const link = event.target.closest(middleLinkSelector);
+  if (!supportsAuxclick) pressedLink = link;
+  if (link) event.preventDefault();
+});
+document.addEventListener(supportsAuxclick ? 'auxclick' : 'mouseup', event => {
+  if (event.button !== 1) return;
+  const link = event.target.closest(middleLinkSelector);
+  const matchesPress = supportsAuxclick || link === pressedLink;
+  pressedLink = null;
+  if (!link || !matchesPress || event.defaultPrevented) return;
+  event.preventDefault();
+  if (link.matches('.mail-message [data-mail-video]')) link.click();
+  else if (link.matches('.cm-content [data-live-link]')) {
+    followLink({ href: link.dataset.liveLink, wiki: link.dataset.wiki === 'true', newTab: true });
+  } else followLinkElement(link, true);
+});
 document.addEventListener('click', event => {
+  if (event.button) return;
   if (inlineVideo(event.target) && active()?.showTerminal) {
     const tab = active();
     tab.showTerminal = false;
@@ -3008,11 +3064,12 @@ document.addEventListener('click', event => {
   }
   const edit = event.target.closest('[data-edit-word]'); if (edit) { editWords(edit.dataset.editWord); return; }
   const shop = event.target.closest('[data-merch-store]'); if (shop) { merch.open(shop.dataset.merchStore).catch(error => notice(error.message)); return; }
-  const external = event.target.closest('[data-url]'); if (external) { call('external', external.dataset.url).catch(error => notice(error.message)); return; }
-  const anchor = event.target.closest('a');
-  if (anchor) {
-    event.preventDefault();
-    followLink({ href: anchor.getAttribute('href'), wiki: anchor.classList.contains('internal-link') || !!anchor.closest('.conversation-log'), newTab: event.ctrlKey || event.metaKey, anchor });
+  const link = event.target.closest(linkSelector);
+  if (link) {
+    if (!event.defaultPrevented) {
+      event.preventDefault();
+      followLinkElement(link, event.ctrlKey || event.metaKey);
+    }
     return;
   }
   const button = event.target.closest('[data-command]'); if (button) { run(button.dataset.command); return; }
@@ -3075,10 +3132,12 @@ tabStrip.addEventListener('yhwh:desktop-tab-key', event => {
   if (!chord) return;
   const [, modifier, digit, letter] = chord;
   const target = document.hasFocus() ? document.activeElement : event.currentTarget;
-  target.dispatchEvent(new KeyboardEvent('keydown', {
+  const forwarded = new KeyboardEvent('keydown', {
     key: digit || letter.toUpperCase(), code: digit ? `Digit${digit}` : `Key${letter.toUpperCase()}`,
     ctrlKey: modifier !== 'alt', altKey: modifier === 'alt', shiftKey: Boolean(letter), bubbles: true, cancelable: true,
-  }));
+  });
+  forwardedMailKeys.add(forwarded);
+  target.dispatchEvent(forwarded);
 });
 let pdfClickTimer;
 function selectAllFiles() {
@@ -3298,6 +3357,7 @@ function dispatchBinding(event, binding, tab, context) {
   event.stopImmediatePropagation();
   const action = commandFor(binding, context, { commandsOnly: boot.interface === 'mobile' }) || binding.command;
   if (event.repeat && !(binding.spec?.incremental || withinDirection(action) || videoActions[action]?.repeat)) return;
+  recordMailShortcut(event, action);
   rememberShortcut(event, context, action, binding.kind === 'exec' ? 'Executable binding' : 'Custom key module', binding.when);
   if (binding.kind === 'panel') {
     moveSplit(binding.spec).catch(error => notice(error.message));
@@ -3398,6 +3458,7 @@ document.addEventListener('keydown', event => {
   if (navigation) {
     event.preventDefault();
     if (!event.repeat) {
+      recordMailShortcut(event, navigation);
       rememberShortcut(event, context, navigation, '', 'files');
       run(navigation);
     }
@@ -3464,14 +3525,18 @@ for (const [selector, area] of [['#navigation-area', 'left'], ['#right-panels', 
   try { await openRequest(boot.initial); } catch (error) { notice(error.message); if (!tabs.length) await newTab(boot.home); }
   for (const opening of boot.pending) await openRequest(opening);
   if (boot.binnamon) mountBinnamon((...args) => call('binnamon:sync', ...args));
-  deliverPendingPoke();
+  if ('pokeDueAt' in presence) { delete presence.pokeDueAt; savePresence(); }
+  mailActivity.sync();
   for (const [id, messages] of pendingTerminal) { if (tabs.some(tab => tab.id === id)) for (const message of messages) terminalMessage(message); }
   pendingTerminal.clear();
   // A small public surface for plugins and interactive inspection. No Node in
   // the renderer; disk operations still cross the explicit preload boundary.
   window.YHWH = { ...pluginAPI(), commands, tabs, active, run, refresh, newTab, openFile, setAnchor, createName: names.create, focusTerminal: revealTerminal };
   const mobile = boot.interface === 'mobile';
-  if (mobile) Object.assign(window.YHWH, { reorderTab, tabTitle, updateMobileHome(home, samuel) {
+  if (mobile) Object.assign(window.YHWH, { reorderTab, tabTitle, setMailForeground(foreground) {
+    mobileMailForeground = foreground;
+    mailActivity.sync();
+  }, updateMobileHome(home, samuel) {
     if (boot.home === home && boot.samuel === samuel) return;
     Object.assign(boot, { home, samuel });
     update();

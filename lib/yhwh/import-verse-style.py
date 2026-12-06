@@ -92,15 +92,37 @@ destination = share / 'verses'
 genesis = [v for v in library['verses'] if v['book'] == 'Genesis']
 # The browser retains draft Genesis entries. Mail resolves canonical chapters.
 (destination / 'genesis-display.json').write_text(json.dumps({v['id']: display(v) for v in genesis}, ensure_ascii=False) + '\n')
+
+# Include current mail sources even when they come from books outside the
+# original mail series. The standalone plugin uses these compact records.
+defaults = root / 'etc/default'
+mail_sources = json.loads((defaults / 'mail-sources.json').read_text())
+mail_use = json.loads((defaults / 'mail-use.json').read_text())
+references = {*mail_sources.values(), *(letter['verse'] for letter in mail_use['invitations'])}
+requested_numbers = {}
+for reference in references:
+    match = re.fullmatch(r'(.+ \d+):(\d+)(?:[a-z]|[-–](\d+))?', reference)
+    if not match:
+        raise ValueError(f'Invalid mail source: {reference}')
+    book_chapter, first, last = match.groups()
+    requested_numbers.setdefault(book_chapter, set()).update(range(int(first), int(last or first) + 1))
+
 mail_books = {'Exodus', 'Numbers', 'Joshua', '1 Samuel', '2 Samuel'}
 mail_styles = {}
 for verse in library['verses']:
     if verse['variant'] or not verse['chapter']:
         continue
-    if verse['book'] in mail_books:
-        mail_styles[verse['id']] = display(verse) | terminal_display(verse)
-    elif verse['book'] == 'Genesis' and (terminal := terminal_display(verse)):
-        mail_styles[verse['id']] = terminal
+    book_chapter = f"{verse['book']} {verse['chapter']}"
+    cited = bool(requested_numbers.get(book_chapter, set()).intersection(verse['numbers']))
+    style = {}
+    if verse['book'] in mail_books or (cited and verse['book'] != 'Genesis'):
+        style.update(display(verse))
+    if verse['book'] in mail_books or cited or verse['book'] == 'Genesis':
+        style.update(terminal_display(verse))
+    if cited and verse['commentary']:
+        style['commentary'] = verse['commentary']
+    if style:
+        mail_styles[verse['id']] = style
 entries = [f'  {json.dumps(key)}: {json.dumps(value, ensure_ascii=False)}' for key, value in mail_styles.items()]
 (destination / 'mail-display.json').write_text('{\n' + ',\n'.join(entries) + '\n}\n')
 css = (source / 'ebook/epub.css').read_text()

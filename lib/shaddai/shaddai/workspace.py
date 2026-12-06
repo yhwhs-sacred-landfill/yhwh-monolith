@@ -65,7 +65,7 @@ from .media import (
 from .navigation import serve_paths
 from .recording import ConsoleRecording
 from .terminal import Shell, TerminalControl
-from .services import SENDER, WALK, Services, address_letter, web_links
+from .services import SENDER, WALK, Services, address_letter, web_link_at, web_links
 from .tab_sessions import WindowSession
 from .yhwh import FolderRoot, KeyFile, Prefixes, World, home_key_bindings, save_home_key
 
@@ -258,7 +258,9 @@ class Workspace:
         self.library = config.library
         self.services = Services(config)
         self.developer_mode = self.services.state("developer-mode").get("enabled", False)
-        self.poke_timer = None
+        self.mail_sampled_at = monotonic()
+        self.mail_active_until = 0
+        self.mail_pane_used = {}
         self.fonts = ConsoleFonts()
         self.console_mouse = None
         self.graphics = None
@@ -320,10 +322,12 @@ class Workspace:
         self.reader_links = {}
         self.reader_return = None
         self.reader_wrap = True
+        self.reader_fold = None
         self.level_aside_positions = {}
         self.reading = False
         self.reader = TextArea(read_only=True, wrap_lines=Condition(lambda: self.reader_wrap), search_field=self.search,
                                scrollbar=True, lexer=MarkdownLexer())
+        self.reader.control.mouse_handler = partial(self.reader_mouse, self.reader.control.mouse_handler)
         self.help_return = None
         self.help_title = "Help & keys"
         self.help_page = TextArea(read_only=True, scrollbar=True, wrap_lines=True)
@@ -516,7 +520,8 @@ class Workspace:
         async def interface(address):
             self.open_socket = address
             self.window_session = self.attempt(WindowSession)
-            self.attempt(self.poke_mail)
+            app.key_processor.before_key_press += self.mail_input
+            app.create_background_task(self.watch_mail(app))
             if self.fonts.console:
                 self.console_mouse = ConsoleMouse(app, self.fonts.device, mouse, self.console_point)
             try:
@@ -536,6 +541,7 @@ class Workspace:
 
                 await app.run_async(pre_run=open_initial)
             finally:
+                self.flush_mail_use()
                 await self.stop_recording()
                 if self.graphics:
                     await self.graphics.stop()
@@ -785,7 +791,6 @@ class Workspace:
             ("", " Run ", clickable(self.program_prompt)),
             ("", " Settings ", clickable(self.settings)),
             ("", " Inbox ", clickable(self.inbox)),
-            ("", " Poke YHWH ", clickable(partial(self.attempt, self.poke_mail, True))),
             ("class:muted", " Need Some Help? ", clickable(self.help_worlds)),
         ])
         mode = " [x] ιχ " if self.developer_mode else " [ ] χρ "
@@ -1169,6 +1174,7 @@ class Workspace:
         self.tree_visible = not self.tree_visible
         self.expanded_panes.discard("editor")
         if self.tree_visible and (self.zoom != "terminal" or self.visible("files")):
+            self.mail_use("files")
             self.focus("files", keep_expanded=True)
         elif self.pane == "files":
             self.restore_pane(keep_expanded=True)
@@ -1181,6 +1187,7 @@ class Workspace:
             if self.pane == "terminal":
                 self.restore_pane()
         else:
+            self.mail_use("terminal")
             self.focus("terminal")
 
     def toggle_maximized_terminal(self):
@@ -1202,6 +1209,7 @@ class Workspace:
             self.maximize("terminal")
 
     def show_terminal(self):
+        self.mail_use("terminal")
         self.tab.terminal_mode = "terminal"
         self.focus("terminal")
 
@@ -1418,7 +1426,7 @@ class Workspace:
     def new_tab(self):
         self.add_tab(Document())
         self.switch_tab(len(self.tabs) - 1)
-        self.letter("covenant")
+        self.progress_walk("covenant")
 
     def open(self, path, *, reuse=True):
         path = Path(os.path.abspath(path))
@@ -1457,7 +1465,8 @@ class Workspace:
             self.reading = False
             self.browser.tree.reveal(path)
             self.focus("editor")
-            self.letter("house")
+            self.mail_use("editor")
+            self.progress_walk("house")
 
         if reuse:
             self.confirm_discard([self.tab], opened)
@@ -1496,6 +1505,7 @@ class Workspace:
         get_app().invalidate()
 
     def switch_tab(self, index):
+        self.mail_use("tabs")
         index %= len(self.tabs)
         if index == self.tab_index:
             return
@@ -1600,7 +1610,8 @@ class Workspace:
             self.browser.refresh()
             self.browser.tree.reveal(tab.document.path)
             self.message = f"Saved {tab.document.name}"
-            self.letter("bread")
+            self.mail_use("save")
+            self.progress_walk("bread")
             if after:
                 after()
 
@@ -1639,7 +1650,7 @@ class Workspace:
             try:
                 tab.document.text = tab.editor.text
                 tab.document.save()
-                self.letter("bread")
+                self.progress_walk("bread")
             except (OSError, ValueError) as error:
                 tab.save_paused = True
                 self.message = f"{tab.document.name}: {error}"
@@ -1706,7 +1717,7 @@ class Workspace:
                                  self.config["terminal"]["scrollback"], environment=env, interactive=interactive,
                                  startup=startup, on_directory=lambda shell, cwd: self.shell_directory(tab, shell, cwd)))
         self.shell_index = len(self.shells) - 1
-        self.letter("inspect")
+        self.progress_walk("inspect")
 
     def anchor_file(self, tab):
         if tab.shell_state is None:
@@ -1914,6 +1925,8 @@ class Workspace:
         self.ask("Quick open", choose, choices=list(names))
 
     def palette(self, title="Commands", commands=None, *, back=None):
+        if commands is None:
+            self.mail_use("palette")
         self.close_help()
         commands = self.commands if commands is None else commands
         names = {name.casefold(): action for _, name, action, _ in commands}
@@ -1937,6 +1950,7 @@ class Workspace:
         self.palette(title, [(None, name, action, False) for name, action in choices.items()], back=back)
 
     def show_help(self):
+        self.mail_use("hotkeys")
         if self.help_return is not None and self.help_title == "Help & keys":
             self.close_help()
             return
@@ -2052,6 +2066,7 @@ class Workspace:
         self.ask("Word (empty for guide)", lambda word: self.nsh_guide(word.strip()))
 
     def dictionary_help(self):
+        self.mail_use("dictionary")
         try:
             guide = self.library.data("dictionary.md").read_text(encoding="utf-8")
         except OSError as error:
@@ -2090,15 +2105,49 @@ class Workspace:
             self.layout.focus(previous)
             self.sync_editor_keys(get_app())
 
-    def show(self, title, text, links=None, *, back=None, wrap=True):
+    def show(self, title, text, links=None, *, back=None, wrap=True, fold=None):
         self.reader_title = title
         self.reader_links = links if links is not None else web_links(text)
         self.reader_return = back
         self.reader_wrap = wrap
+        self.reader_fold = fold
+        if fold:
+            self.reader_fold_row = text.count("\n") + 2
+            self.reader_base_links = self.reader_links
+            text += f"\n\n{fold[0]}"
         self.reader.text = "\n".join(label(line.expandtabs(4)) for line in text.split("\n"))
         self.reader.buffer.cursor_position = 0
         self.reading = True
         self.focus("editor")
+
+    def reader_mouse(self, fallback, event):
+        if (self.reader_fold and event.event_type == MouseEventType.MOUSE_UP
+                and event.button == MouseButton.LEFT and event.position.y == self.reader_fold_row
+                and self.answer_action is None):
+            self.toggle_reader_fold()
+            return None
+        if (event.button == MouseButton.MIDDLE and event.event_type == MouseEventType.MOUSE_UP
+                and self.reader_links and self.answer_action is None):
+            column, row = event.position
+            lines = self.reader.document.lines
+            if 0 <= row < len(lines) and (url := web_link_at(lines[row], column)):
+                self.attempt(self.external, url)
+                return None
+        return fallback(event)
+
+    def toggle_reader_fold(self):
+        heading, sources, links = self.reader_fold
+        document = self.reader.document
+        start = document.translate_row_col_to_index(self.reader_fold_row, 0)
+        end = start + len(heading)
+        collapsed = document.text[:end]
+        if len(document.text) == end:
+            self.reader.text = collapsed + "\n\n" + "\n".join(label(line.expandtabs(4)) for line in sources.split("\n"))
+            self.reader_links = {**self.reader_base_links, **links}
+        else:
+            self.reader.text = collapsed
+            self.reader_links = self.reader_base_links
+        self.reader.buffer.cursor_position = start
 
     def close_reader(self):
         back = self.reader_return
@@ -2489,6 +2538,7 @@ class Workspace:
         self.focus("files")
 
     def places_menu(self):
+        self.mail_use("places")
         env = self.config.yhwh.environment.copy()
         try:
             records = self.anchor_file(self.tab).with_name("shell").read_bytes().split(b"\0")
@@ -2917,6 +2967,7 @@ class Workspace:
                   back=self.initial_settings)
 
     def settings(self):
+        self.mail_use("settings")
         def set_theme(theme):
             self.config.save("ui", "theme", theme)
             self.message = f"Theme set to {theme}"
@@ -2971,7 +3022,8 @@ class Workspace:
             raise FileNotFoundError("YHWH mnt/ is unavailable. Set YHWH_HOME to the directory containing it.")
         if self.browser.change_world(World(name, mount / {"God": "sinai", "Man": "roots"}[name], mount / "we")):
             self.focus("files")
-            self.letter("seed")
+            self.mail_use("files")
+            self.progress_walk("seed")
 
     def leave_world(self):
         self.browser.change_world(None)
@@ -2988,8 +3040,7 @@ class Workspace:
         options["Open library source"] = partial(self.open, source)
         self.pick(f"Books · {name}", options)
 
-    def letter(self, key):
-        self.attempt(self.services.delivery, key)
+    def progress_walk(self, key):
         self.attempt(self.services.walk, key)
 
     def walk(self):
@@ -3014,18 +3065,62 @@ class Workspace:
             self.reader_return = self.inbox
             self.close_reader()
 
-    def poke_mail(self, pressed=False):
-        message, due = self.services.poke(pressed=pressed, immediate=pressed and self.developer_mode)
-        if self.poke_timer is not None:
-            self.poke_timer.cancel()
-        self.poke_timer = None
-        if due is not None:
-            self.poke_timer = asyncio.get_running_loop().call_later(max(0, due - time()), self.attempt, self.poke_mail)
-        if message:
-            self.message = message
-            get_app().invalidate()
+    def mail_previewing(self):
+        back = getattr(self.reader_return, "func", self.reader_return)
+        return ((self.reading and back in (self.mail_preview, self.mail_preview_levels))
+                or (self.answer_action is not None and self.question.startswith("All emails")))
 
-    def inbox(self):
+    def mail_input(self, processor):
+        if self.mail_previewing():
+            self.mail_active_until = 0
+            return
+        now = monotonic()
+        if now > self.mail_active_until:
+            self.flush_mail_use()
+        self.mail_active_until = now + 60
+        if self.answer_action is None and self.help_return is None:
+            control = self.layout.current_control
+            feature = None
+            if control is self.browser.control:
+                feature = "files"
+            elif control is self.tab.editor.control:
+                feature = "editor"
+            elif control is self.terminal:
+                feature = "terminal"
+            elif control is self.program_controls["terminal"] and self.tab.terminal_mode == "eternal":
+                feature = "eternal"
+            if feature and now - self.mail_pane_used.get(feature, float("-inf")) >= 3:
+                self.mail_pane_used[feature] = now
+                self.mail_use(feature)
+
+    def mail_use(self, feature):
+        if monotonic() < self.mail_active_until and not self.mail_previewing():
+            self.attempt(self.services.delivery, feature)
+
+    def flush_mail_use(self):
+        now = monotonic()
+        previous = self.mail_sampled_at
+        self.mail_sampled_at = now
+        elapsed = max(0, min(now, self.mail_active_until) - previous)
+        if elapsed and now - previous <= 30 and not self.mail_previewing():
+            return self.attempt(lambda: self.services.delivery(active_ms=round(elapsed * 1000)))
+        return False
+
+    async def watch_mail(self, app):
+        while True:
+            await asyncio.sleep(15)
+            delivered = self.flush_mail_use()
+            if delivered or (not self.mail_previewing() and self.attempt(self.services.delivery)):
+                if (self.answer_action is not None and self.question in ("Inbox", "Inbox · no letters yet")
+                        and not self.answer.text):
+                    self.finish_answer()
+                    self.inbox(track=False)
+                self.message = "YHWH sent you a letter."
+                app.invalidate()
+
+    def inbox(self, *, track=True):
+        if track:
+            self.mail_use("inbox")
         state = self.services.state("inbox")
         letters = state.get("letters", {})
         commands = {"Back to workspace": partial(self.focus, "editor")}
@@ -3038,16 +3133,22 @@ class Workspace:
                 if sequence := key.partition(":")[2]:
                     title += f" ({int(sequence) + 1})"
                 commands[marker + title] = partial(self.read_letter, key)
-        toggle = ("Unblock " if state.get("blocked") else "Block ") + SENDER
-
-        def block():
-            self.services.block(not state.get("blocked"))
-            self.inbox()
-
-        commands[toggle] = block
+        commands["Mail settings"] = self.mail_settings
         self.pick("Inbox" if letters else "Inbox · no letters yet", commands, back=commands["Back to workspace"])
 
+    def mail_settings(self):
+        blocked = self.services.state("inbox").get("blocked", False)
+        toggle = ("Unblock " if blocked else "Block ") + SENDER
+
+        def change():
+            self.services.block(not blocked)
+            self.inbox()
+
+        self.pick("Mail settings", {toggle: change, "Back to Inbox": self.inbox}, back=self.inbox)
+
     def mail_preview_levels(self):
+        self.flush_mail_use()
+        self.mail_active_until = 0
         if not self.config.library.etc:
             self.show("All emails", "Bundled correspondence is unavailable.", back=self.inbox)
             return
@@ -3089,21 +3190,17 @@ class Workspace:
             track = next((track for track in self.services.song_playlist() if track["id"] == song_id), None)
             if track:
                 links[f"Watch {track['label']}"] = partial(self.play_song, track)
-        passages = [text]
-        if note := letter.get("note"):
-            passages.append(note)
+        fold = None
         if citation:
             copy = self.config.library.json("default/text-verses.json")
+            passages = []
             for verse in self.services.cited_verses(citation):
-                passages.extend([verse["english"], self.services.mail_original(verse), self.services.commentary(verse)])
+                passages.extend([verse["english"], self.services.mail_original(verse), verse["commentary"]])
             book = copy["mail-attribution-title"]
             prefix = copy["mail-attribution-prefix"].replace("{{0}}", citation)
             passages.append(f"{prefix}{book}.")
-            text = "\n\n".join(filter(None, passages))
-            self.show(title, text, {**web_links(text), **links, book: copy["mail-attribution-url"]}, back=back)
-        else:
-            text = "\n\n".join(passages)
-            self.show(title, text, {**web_links(text), **links}, back=back)
+            fold = (copy["mail-sources"], "\n\n".join(filter(None, passages)), {book: copy["mail-attribution-url"]})
+        self.show(title, text, {**web_links(text), **links}, back=back, fold=fold)
 
     def fan_mail(self):
         rows = self.config.library.json("default/fan-mail.json")
@@ -3132,11 +3229,13 @@ class Workspace:
         self.show(title, "\n\n".join(self.services.address(words[key], 2) for key in keys))
 
     def about(self):
+        self.mail_use("about")
         body = self.services.address(self.services.words["aboutBody"], 2)
         notes = self.services.current_level().get("about", [])
         self.show("About YHWH", "\n\n".join([body, *notes]))
 
     def play_mode_song(self):
+        self.mail_use("songs")
         level = self.services.current_level()
         if level.get("song"):
             self.play_song(level)
@@ -3158,6 +3257,7 @@ class Workspace:
         self.focus("editor")
 
     def song_links(self):
+        self.mail_use("songs")
         if self.tab.song_picker:
             return self.close_song_picker()
         songs = self.services.song_playlist()
@@ -3173,6 +3273,7 @@ class Workspace:
         self.focus("editor")
 
     def levels(self):
+        self.mail_use("modes")
         current = self.services.current_level()
         if self.services.samuel:
             self.show_level(current)
@@ -3190,6 +3291,7 @@ class Workspace:
         self.pick(f"YHWH-ness · {current['label']}", commands)
 
     def choose_level(self, level, *, unlock=False):
+        self.flush_mail_use()
         self.services.select_level(level, unlock=unlock)
         self.show_level(level)
 
@@ -3232,6 +3334,7 @@ class Workspace:
         })
 
     def offerings(self):
+        self.mail_use("offerings")
         self.pick("Offerings", {
             "About offerings": partial(self.authored, "Offerings", "offeringsBody", "pieceBody", "burntBody"),
             "Piece offering · compose email": self.piece_offering,
@@ -3245,6 +3348,7 @@ class Workspace:
         self.show(words["seedTitle"], "\n\n".join(self.services.address(words[key], 1) for key in ("seedBody", "seedQuote", "seedAttribution")), links)
 
     def verses(self):
+        self.mail_use("verses")
         books = self.services.verses
         def chapter(name):
             self.pick(name, {f"Chapter {number}": partial(self.verse_list, name, number) for number in books[name]})
@@ -3266,6 +3370,7 @@ class Workspace:
                   back=partial(self.verse_list, verse["book"], verse["chapter"]))
 
     def eternal_terminal(self):
+        self.mail_use("eternal")
         if (program := self.tab.programs.get("eternal")) and not program.exited:
             self.tab.terminal_mode = "eternal"
             self.focus("terminal")
@@ -3635,6 +3740,7 @@ class Workspace:
             self.message = "No shortcuts have run yet."
 
     def hotkeys(self):
+        self.mail_use("hotkeys")
         names = {LEGACY_ACTIONS.get(name, name.replace("_", "-")): title for name, title, _, _ in self.commands if name}
         choices = {"Capture a key combination": self.capture_binding}
         for action in sorted(self.key_actions(), key=lambda key: names.get(key, key).casefold()):
@@ -3792,7 +3898,6 @@ class Workspace:
             (None, "Syntax highlighting", self.choose_language, False),
             ("follow_link", "Follow link", self.follow_link, False),
             ("inbox", "Inbox · letters from YHWH", self.inbox, True),
-            (None, "Poke YHWH", partial(self.poke_mail, True), True),
             (None, "Toggle developer mode", self.toggle_developer_mode, True),
             (None, "Need Some Help? · God / Man", self.help_worlds, True),
             (None, "Leave world", self.leave_world, True),
@@ -3826,6 +3931,7 @@ class Workspace:
         ]
 
     def find(self):
+        self.mail_use("search")
         self.focus("editor")
         start_search(self.reader.control if self.reading else self.tab.editor.control)
 
@@ -3924,6 +4030,12 @@ class Workspace:
         @keys.add("q", filter=~answering & reading)
         def close_reader(event):
             self.close_reader()
+
+        @keys.add("enter", filter=~answering & reading & Condition(
+            lambda: self.reader_fold and self.reader.document.cursor_position_row == self.reader_fold_row
+        ))
+        def toggle_reader_fold(event):
+            self.toggle_reader_fold()
 
         @keys.add("escape", filter=~answering & ~helping & ~in_pty & ~reading & ~vim & Condition(lambda: self.zoom is not None))
         def restore(event):

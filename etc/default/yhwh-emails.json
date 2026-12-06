@@ -69,7 +69,6 @@
     }
   ],
   "astounding": {
-    "intervalMinutes": 15,
     "letter": {
       "id": "astounding",
       "level": "genesis",
@@ -80,7 +79,6 @@
     }
   },
   "profilePictures": {
-    "intervalMinutes": 30,
     "letter": {
       "level": "genesis",
       "to": "Abe",

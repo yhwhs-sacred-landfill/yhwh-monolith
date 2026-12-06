@@ -685,13 +685,22 @@ process.stdin.on('data', chunk => {
     assert.deepEqual(await app.evaluate(() => globalThis.openedLinks), []);
     await liveWeb.click({ modifiers: ['Control'] });
     await page.waitForFunction(() => document.activeElement.classList.contains('cm-content'));
-    assert.deepEqual(await app.evaluate(() => globalThis.openedLinks), ['https://thedynamiclinker.com/']);
+    await liveWeb.click({ button: 'middle' });
+    const web = 'https://thedynamiclinker.com/';
+    assert.deepEqual(await app.evaluate(() => globalThis.openedLinks), [web, web]);
     await run('view-mode');
     const externalLink = page.locator('.reading-view a').filter({ hasText: 'Open the web' });
     await externalLink.click();
-    assert.deepEqual(await app.evaluate(() => globalThis.openedLinks), ['https://thedynamiclinker.com/', 'https://thedynamiclinker.com/']);
+    await externalLink.click({ button: 'middle' });
+    assert.deepEqual(await app.evaluate(() => globalThis.openedLinks), [web, web, web, web]);
     assert.equal(await page.evaluate(() => window.YHWH.active().file.mode), 'reading');
     assert.equal(await page.evaluate(() => window.YHWH.active().dirty), false);
+    const linkTab = await page.evaluate(() => window.YHWH.active().id);
+    await page.locator('.reading-view a').filter({ hasText: 'Wiki note' }).click({ button: 'middle' });
+    await page.waitForFunction(id => window.YHWH.active().id !== id && window.YHWH.active().file?.name === 'notes.md', linkTab);
+    assert.equal(await page.evaluate(id => window.YHWH.tabs.find(tab => tab.id === id).file.name, linkTab), 'links.md');
+    await run('close-tab');
+    await page.waitForFunction(id => window.YHWH.active().id === id, linkTab);
     await page.locator('.reading-view a').filter({ hasText: 'Open a note' }).click();
     await page.waitForFunction(() => window.YHWH.active().file.name === 'notes.md');
     await open(path.join(directory, 'links.md')); await run('view-mode');
@@ -864,6 +873,9 @@ process.stdin.on('data', chunk => {
     await page.screenshot({ path: path.join(artifacts, '12-inbox.png') });
     await page.locator('.mail-row').first().click();
     assert.match(await page.locator('#inbox-view').innerText(), /Abe/);
+    const sources = page.locator('details.mail-source');
+    assert.equal(await sources.evaluate(element => element.open), false);
+    await sources.locator('summary').click();
     const bookLink = page.locator('.mail-attribution a');
     const bookLinkStyle = () => bookLink.evaluate(link => ({
       color: getComputedStyle(link).color,
@@ -1061,13 +1073,9 @@ process.stdin.on('data', chunk => {
     await page.getByRole('navigation', { name: 'Chat history' }).getByRole('button', { name: 'Old work' }).click();
     assert.match(await page.locator('.conversation-log').innerText(), /Your old answer/);
     await run('chat-close');
-    await require('../../test/mail-preview.cjs')(page);
-    await require('../../test/night-inbox.cjs')(page, path.join(artifacts, '14-night-name.png'));
-    console.log('✓ ordered night letters, exact character copy, clickable source, spacing and persisted read state');
+    await require('../../test/mail-preview.cjs')(page, () => app.evaluate(() => globalThis.openedLinks || []));
     await require('../../test/startup-inbox.cjs')(page, Object.fromEntries(['night', 'keyboard', 'settings', 'yahoo'].map(name => [name, path.join(artifacts, `15-startup-${name}.png`)])));
-    console.log('✓ overnight startup arc, legacy sender, hidden block setting, alternate senders, master mute and persistence');
-    await require('../../test/midnight-inbox.cjs')(page, path.join(artifacts, '16-seedis.png'));
-    console.log('✓ midnight timer, suspended-app cutoff, seedis envelope, Markdown, footnote, bundled attachment and persistence');
+    console.log('✓ Inbox discovery, foreground activity, reading milestones, sender settings and alternate senders');
     await require('../../test/levels-ui.cjs')(page, path.join(artifacts, '17-yue.png'));
     const tierNote = path.join(directory, 'levels-verification.md');
     await fs.writeFile(tierNote, '# A document open during the upgrade\n');

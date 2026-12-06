@@ -21,7 +21,7 @@ function createVerseLibrary({ loadData, loadEdits = async () => ({}), persistEdi
   }
   function present(state, verse) {
     const override = state.edits[verse.id];
-    return { ...verse, commentary: override?.text ?? verse.commentary, commentaryEdited: !!override };
+    return { ...verse, sourceCommentary: verse.commentary, commentary: override?.text ?? verse.commentary, commentaryEdited: !!override };
   }
   async function chapter(book, number) {
     const state = await load();

@@ -19,7 +19,7 @@ function citedVerseDisplay(reference) {
     if (!id.startsWith(prefix)) continue;
     const [verse, file] = id.slice(prefix.length).split('@');
     if (!/\/(?:[12]-)?\d+\.tex(?:#\d+)?$/.test(file)) continue;
-    candidates.push({ ...style, verse, reference: `${book} ${chapter}:${verse}`, samuel: file.startsWith('08-samuel/') });
+    candidates.push({ ...style, commentary: mail[id]?.commentary, verse, reference: `${book} ${chapter}:${verse}`, samuel: file.startsWith('08-samuel/') });
   }
   const exact = candidates.filter(item => item.verse === label);
   const requested = verseNumbers(label);

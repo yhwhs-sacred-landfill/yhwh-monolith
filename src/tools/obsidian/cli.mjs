@@ -104,7 +104,7 @@ async function exportSupport(destination) {
   await cp(join(system,'etc/obsidian'),join(destination,'etc'),{recursive:true});
   await copyFile(join(system, 'etc/nsh.json'), join(destination, 'etc/nsh.json'));
   await mkdir(join(destination, 'etc/default'), { recursive: true });
-  for (const file of ['levels.json', 'songs.json', 'yhwh-emails.json', 'mode-mail.json', 'action-letters.json', 'words.json', 'text-verses.json', 'unix-basics.json'])
+  for (const file of ['levels.json', 'songs.json', 'yhwh-emails.json', 'mode-mail.json', 'action-letters.json', 'mail-use.json', 'mail-sources.json', 'words.json', 'text-verses.json', 'unix-basics.json'])
     await copyFile(join(system, 'etc/default', file), join(destination, 'etc/default', file));
   const css = await readFile(join(system, 'etc/default/verse-source.css'), 'utf8');
   await writeFile(join(destination, 'etc/default/verse-source.css'), css.replaceAll('../../share/yhwh/fonts/', 'fonts/'));
@@ -114,7 +114,8 @@ async function exportSupport(destination) {
     await copyFile(join(system, 'share/yhwh/verses', file), join(destination, 'etc/verses', file));
   await mkdir(join(destination,'lib'),{recursive:true});
   for (const file of ['text.cjs', 'text.d.cts', 'levels.cjs', 'levels.d.cts', 'circus.cjs', 'circus.d.cts', 'universe-seeds.cjs', 'universe-seeds.d.cts',
-    'inbox.cjs', 'inbox.d.cts', 'presence.cjs', 'mode-mail-images.mjs', 'mode-mail-images.d.mts', 'cvnt.cjs', 'executable.cjs', 'runtime-mode.cjs',
+    'inbox.cjs', 'inbox.d.cts', 'presence.cjs', 'mail-activity.mjs', 'mail-activity.d.mts',
+    'mode-mail-images.mjs', 'mode-mail-images.d.mts', 'cvnt.cjs', 'executable.cjs', 'runtime-mode.cjs',
     'linux-terminal.cjs', 'native-terminal.cjs', 'shell.cjs', 'shell-file.cjs', 'terminal-settings.cjs', 'terminal-settings-view.mjs',
     'terminal-settings-view.d.mts', 'unix-basics.mjs', 'unix-basics.d.mts',
     'verse-display.cjs', 'verse-display.d.cts', 'verse-reference.cjs', 'key-names.cjs', 'bshrc-format.cjs',

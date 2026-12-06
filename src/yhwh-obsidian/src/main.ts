@@ -1,12 +1,19 @@
 import { text as interfaceText } from '../../lib/text.cjs';
 import interfaceCopy from '../../../etc/obsidian/text-main.json';
 const ui = interfaceText(interfaceCopy);
+const mailFeatures = ['files', 'editor', 'save', 'search', 'settings', 'songs', 'hotkeys', 'about', 'offerings', 'inbox', 'modes'];
+const commandMailFeatures: Record<string, string> = {
+  'open-navigator': 'files', 'toggle-navigator': 'files', 'focus-files': 'files', 'open-atlas': 'files',
+  'new-file': 'files', 'new-folder': 'files', up: 'files',
+};
 import { Component, FileSystemAdapter, FileView, MarkdownRenderer, Modal, Notice, Platform, Plugin, PluginSettingTab, requestUrl, setIcon, Setting, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 import { ancestors, config, COPY, CopyKey, isText, parent, resolvePath, Settings, settings } from './core';
 import email from '../../../etc/default/yhwh-emails.json';
 import modeMail from '../../../etc/default/mode-mail.json';
 import mailImages from '../../lib/mode-mail-images.mjs';
-import { addressLetter, attachmentsFor, previewMail, recurringLetters, type InboxLetter } from '../../lib/inbox.cjs';
+import { addressLetter, attachmentsFor, citationFor, inboxLetter, previewMail, recurringLetters,
+  recordMailUse, nextUseLetter, recordUseDelivery, type InboxLetter, type MailPresence, type MailReceipt } from '../../lib/inbox.cjs';
+import { watchMailActivity } from '../../lib/mail-activity.mjs';
 import { citedVerseDisplay } from '../../lib/verse-display.cjs';
 import letterCopy from '../../../etc/default/words.json';
 import verseCopy from '../../../etc/default/text-verses.json';
@@ -57,6 +64,12 @@ export default class YHWH extends Plugin {
   private folderHistory: string[] = [];
   private folderHistoryIndex = -1;
   private closed = false;
+  private mailPresence: MailPresence = { letters: [] };
+  private inboxEnabled = true;
+  private mailActivity?: ReturnType<typeof watchMailActivity>;
+  private mailPreview = false;
+  private refreshMailList?: () => void;
+  private lastMailPaneUse = new Map<string, number>();
 
   async onload() {
     this.closed = false;
@@ -65,7 +78,11 @@ export default class YHWH extends Plugin {
       const { isSamuelRuntime } = require('../../lib/runtime-mode.cjs') as { isSamuelRuntime(): Promise<boolean> };
       this.samuelMode = await isSamuelRuntime();
     }
-    this.settings = settings(await this.loadData());
+    const stored = await this.loadData();
+    this.settings = settings(stored);
+    this.mailPresence = Array.isArray(stored?.mailPresence?.letters) ? stored.mailPresence : { letters: [] };
+    this.inboxEnabled = stored?.inboxEnabled !== false;
+    this.trackMail();
     this.current = { ...this.settings };
     this.folder = this.app.vault.getAbstractFileByPath(this.settings.folder) instanceof TFolder ? this.settings.folder : '';
     this.anchor = this.folder;
@@ -76,7 +93,10 @@ export default class YHWH extends Plugin {
     this.registerView(ATLAS, leaf => new Atlas(leaf, this));
     this.registerView(NHS, leaf => new NHSView(leaf));
     this.registerView(SONGS, leaf => new SongLibrary(leaf, () => this.level().id));
-    this.addRibbonIcon('flame', ui("yhwh-open-navigator"), () => this.run(() => this.show(NAV)));
+    this.addRibbonIcon('flame', ui("yhwh-open-navigator"), () => {
+      this.useMail('files');
+      this.run(() => this.show(NAV));
+    });
     this.status = this.addStatusBarItem();
     this.status.addClass('yhwh-status');
     this.registerDomEvent(this.status, 'click', () => this.help());
@@ -113,7 +133,11 @@ export default class YHWH extends Plugin {
     ];
     for (const [id, name, callback, key] of commands) this.addCommand({ id, name,
       ...(key ? { hotkeys: [{ modifiers: ["Ctrl" as const], key }] } : {}),
-      callback: () => this.run(callback),
+      callback: () => {
+        const feature = commandMailFeatures[id];
+        if (feature) this.useMail(feature);
+        this.run(callback);
+      },
     });
     this.addSettingTab(new YHWHSettings(this));
     this.registerEvent(this.app.workspace.on('file-open', file => {
@@ -154,7 +178,10 @@ export default class YHWH extends Plugin {
   navigatorKey(event: KeyboardEvent, navigator: Navigator) {
     return this.hotkeys?.dispatch(event, { pane: 'files', navigator }) ?? true;
   }
-  openHotkeys() { return this.hotkeys?.open(); }
+  openHotkeys() {
+    this.useMail('hotkeys');
+    return this.hotkeys?.open();
+  }
   watch(callback: () => void): () => void {
     this.listeners.add(callback);
     return () => this.listeners.delete(callback);
@@ -167,7 +194,7 @@ export default class YHWH extends Plugin {
   }
   async save() {
     // Navigation and settings edits can overlap; preserve their write order.
-    const snapshot = JSON.parse(JSON.stringify(this.settings));
+    const snapshot = JSON.parse(JSON.stringify({ ...this.settings, mailPresence: this.mailPresence, inboxEnabled: this.inboxEnabled }));
     this.saving = this.saving.catch(() => {}).then(() => this.saveData(snapshot));
     await this.saving;
   }
@@ -588,6 +615,8 @@ export default class YHWH extends Plugin {
   level() { return levelAt(this.settings.edition.selected ?? this.current.energy, this.samuelMode); }
   async selectLevel(value: number) {
     if (this.samuelMode || value > this.settings.edition.unlocked) return;
+    this.mailActivity?.sync();
+    this.useMail('modes');
     this.settings.edition = { ...this.settings.edition, selected: value > freeMaximum ? value : undefined };
     if (value <= freeMaximum) this.settings.energy = value;
     await this.go(this.folder);
@@ -646,6 +675,7 @@ export default class YHWH extends Plugin {
     return controls;
   }
   async songLinks() {
+    this.useMail('songs');
     const { view } = await this.show(SONGS);
     if (view instanceof SongLibrary) view.list()?.focus();
   }
@@ -785,6 +815,7 @@ export default class YHWH extends Plugin {
     this.circusError = '';
   }
   help() {
+    this.useMail('about');
     const modal = new Modal(this.app);
     modal.titleEl.setText(ui("yhwh-help-and-about"));
     const el = modal.contentEl; this.decorate(el);
@@ -811,20 +842,120 @@ export default class YHWH extends Plugin {
     modal.open();
     heading?.focus();
   }
+  private mailIsForeground() { return document.visibilityState === 'visible' && document.hasFocus(); }
+
+  private trackMail() {
+    this.mailActivity = watchMailActivity(
+      (activeMs, foreground) => this.updateMail({ activeMs }, foreground),
+      () => this.mailIsForeground(),
+    );
+    this.registerDomEvent(document, 'visibilitychange', () => this.mailActivity?.sync());
+    this.registerDomEvent(window, 'focus', () => this.mailActivity?.sync());
+    this.registerDomEvent(window, 'blur', () => this.mailActivity?.sync());
+    const use = (event: Event) => {
+      if (!event.isTrusted || this.mailPreview || !(event.target instanceof HTMLElement)) return;
+      const target = event.target;
+      if (!target.closest('.yhwh, .yhwh-mail, [data-type^="yhwh-"], .yhwh-plugin-settings')) return;
+      this.mailActivity?.use();
+      const feature = target.closest('.yhwh-filter') ? 'search' : target.closest('.yhwh-source') ? 'editor'
+        : target.closest('.yhwh-files') ? 'files' : undefined;
+      if (feature && this.mailIsForeground()) {
+        const key = `${this.level().id}:${feature}`, now = performance.now();
+        if (now - (this.lastMailPaneUse.get(key) ?? -Infinity) < 3000) return;
+        this.lastMailPaneUse.set(key, now);
+        this.updateMail({ feature }, true);
+      }
+    };
+    for (const type of ['click', 'keydown', 'input', 'wheel', 'touchstart'] as const) {
+      this.registerDomEvent(document, type, use, { capture: true, passive: true });
+    }
+  }
+
+  useMail(feature: string) {
+    if (this.mailPreview || !this.mailIsForeground()) return;
+    this.mailActivity?.use();
+    this.updateMail({ feature }, true);
+  }
+
+  private updateMail(event: { feature?: string; activeMs?: number; readId?: string }, foreground: boolean) {
+    if (this.mailPreview || this.closed) return;
+    const level = this.level().id;
+    const options = {
+      level, theme: level, now: Date.now(), features: mailFeatures, inbox: this.inboxEnabled,
+      active: Boolean(event.feature || event.activeMs || event.readId),
+    };
+    const changed = recordMailUse(this.mailPresence, { ...event, level }, options);
+    const letter = foreground && nextUseLetter(this.mailPresence, options);
+    if (letter) recordUseDelivery(this.mailPresence, letter, options);
+    if (changed || letter) this.run(() => this.save());
+    if (letter) this.refreshMailList?.();
+  }
+
   emails() {
+    this.useMail('inbox');
     const modal = new Modal(this.app);
     const el = modal.contentEl;
+    el.addClass('yhwh-mail');
     let reading: Component | undefined;
     let goBack: () => void;
     const messages: InboxLetter[] = [...email.messages, ...modeMail.messages, ...recurringLetters];
     let level = this.level().id;
     type Preview = ReturnType<typeof previewMail>[number];
-    const clear = () => { reading?.unload(); reading = undefined; el.empty(); };
+    const clear = (previewing = false) => {
+      if (previewing && !this.mailPreview) this.mailActivity?.pause();
+      this.mailPreview = previewing;
+      this.refreshMailList = undefined;
+      reading?.unload();
+      reading = undefined;
+      el.empty();
+    };
     const list = (returnTo?: string) => {
       clear();
       goBack = () => modal.close();
       modal.setTitle('YHWH emails');
+      button(el, 'Mail settings', 'Mail settings', mailSettings);
+      button(el, 'Bundled correspondence', 'Bundled correspondence', () => bundled());
       if (this.settings.developerMode) button(el, 'All emails', 'All emails', () => catalog(true));
+      const subjects = el.createEl('ul');
+      const receipts = [...this.mailPresence.letters].sort((a, b) => b.at - a.at);
+      for (const receipt of receipts) {
+        const message = inboxLetter(receipt.id);
+        if (!message) continue;
+        const title = addressLetter(message, receipt, message.title);
+        const control = button(subjects.createEl('li'), (receipt.read ? '' : '● ') + title, title,
+          () => this.run(() => read(message, undefined, receipt)));
+        control.dataset.mailId = receipt.id;
+        if (receipt.id === returnTo) control.focus();
+      }
+      if (!subjects.childElementCount) el.createEl('p', { text: 'No letters yet.' });
+      this.refreshMailList = () => list(el.querySelector<HTMLButtonElement>('[data-mail-id]:focus')?.dataset.mailId);
+    };
+    const mailSettings = () => {
+      clear();
+      goBack = () => list();
+      modal.setTitle('Mail settings');
+      button(el, '← YHWH emails', 'Back to YHWH emails', goBack);
+      new Setting(el).setName('Inbox messages')
+        .setDesc('New letters from YHWH.')
+        .addToggle(toggle => toggle.setValue(this.inboxEnabled).onChange(enabled => {
+          this.inboxEnabled = enabled;
+          if (!enabled && this.mailPresence.mailUse) delete this.mailPresence.mailUse.pending;
+          this.run(() => this.save());
+        }));
+      new Setting(el).setName('Block ' + email.sender)
+        .setDesc('Applies to this exact address. Earlier letters stay in your inbox.')
+        .addToggle(toggle => toggle.setValue(Boolean(this.mailPresence.blockedYhwh)).onChange(blocked => {
+          if (blocked && !this.mailPresence.blockedYhwh) this.mailPresence.blockedAt = Date.now();
+          this.mailPresence.blockedYhwh = blocked;
+          if (blocked && this.mailPresence.mailUse) delete this.mailPresence.mailUse.pending;
+          this.run(() => this.save());
+        }));
+    };
+    const bundled = (returnTo?: string) => {
+      clear(true);
+      goBack = () => list();
+      modal.setTitle('Bundled correspondence');
+      button(el, '← YHWH emails', 'Back to YHWH emails', goBack);
       const subjects = el.createEl('ul');
       for (const message of messages) {
         const control = button(subjects.createEl('li'), message.title, message.title, () => this.run(() => read(message)));
@@ -832,7 +963,7 @@ export default class YHWH extends Plugin {
       }
     };
     const catalog = (focusLevel: boolean, returnTo?: string) => {
-      clear();
+      clear(true);
       modal.setTitle('All emails');
       goBack = () => {
         list();
@@ -855,15 +986,22 @@ export default class YHWH extends Plugin {
       }
       if (focusLevel) picker.focus();
     };
-    const read = async (message: InboxLetter, preview?: Preview) => {
-      clear();
-      modal.setTitle(preview ? addressLetter(message, preview, message.title) : message.title);
-      goBack = preview ? () => catalog(false, message.id) : () => list(message.id);
+    const read = async (message: InboxLetter, preview?: Preview, receipt?: MailReceipt) => {
+      clear(!receipt);
+      if (receipt) {
+        this.updateMail({ readId: receipt.id }, this.mailIsForeground());
+        receipt.read = true;
+        this.run(() => this.save());
+      }
+      const envelope = receipt || preview;
+      modal.setTitle(envelope ? addressLetter(message, envelope, message.title) : message.title);
+      goBack = preview ? () => catalog(false, message.id) : receipt ? () => list(receipt.id) : () => bundled(message.id);
       if (preview) button(el, '← All emails', 'Back to all emails', goBack).focus();
-      else button(el, '← YHWH emails', 'Back to YHWH emails', goBack).focus();
-      const senders = (preview?.senders || [email.sender]).map(sender => `<${sender}>`).join(' or ');
+      else if (receipt) button(el, '← YHWH emails', 'Back to YHWH emails', goBack).focus();
+      else button(el, '← Bundled correspondence', 'Back to bundled correspondence', goBack).focus();
+      const senders = (preview?.senders || [receipt?.sender || email.sender]).map(sender => `<${sender}>`).join(' or ');
       el.createEl('p', { text: `From: YHWH ${senders}` });
-      const to = preview?.to || message.to;
+      const to = envelope?.to || message.to;
       if (to) el.createEl('p', { text: `To: ${to}` });
       if (message.cc) el.createEl('p', { text: `CC: ${message.cc.join(', ')}` });
       if (message.bcc) el.createEl('p', { text: `BCC: ${message.bcc.join(', ')}` });
@@ -871,7 +1009,7 @@ export default class YHWH extends Plugin {
       const component = reading;
       component.load();
       const original = letterCopy[message.textKey as keyof typeof letterCopy];
-      const body = preview ? addressLetter(message, preview, original) : original;
+      const body = envelope ? addressLetter(message, envelope, original) : original;
       await MarkdownRenderer.render(this.app, body.replace(/^(https?:\/\/\S+)$/gm, '<$1>'), el.createDiv('markdown-rendered'), '', component);
       if (component !== reading) return;
       for (const { name, alt } of attachmentsFor(message)) {
@@ -892,29 +1030,33 @@ export default class YHWH extends Plugin {
           });
         };
       }
-      if (message.note) el.createEl('p', { text: message.note });
-      const verse = preview?.verse || message.verse;
+      const verse = citationFor(message, envelope?.verse);
       if (verse) {
+        const sources = el.createEl('details', { cls: 'yhwh-mail-sources' });
+        sources.createEl('summary', { text: verseCopy['mail-sources'] });
         for (const quote of citedVerseDisplay(verse)) {
-          const block = el.createDiv({ cls: quote.samuel ? 'verse-block verse-samuel' : 'verse-block' });
+          const block = sources.createDiv({ cls: quote.samuel ? 'verse-block verse-samuel' : 'verse-block' });
+          block.createEl('header', { cls: 'verse-heading', text: quote.reference });
           const english = block.createDiv({ attr: { lang: 'en' } });
           const hebrew = block.createDiv({ cls: 'verse-original', attr: { lang: 'he', dir: 'rtl' } });
           await MarkdownRenderer.render(this.app, quote.english, english, '', component);
           if (component !== reading) return;
           await MarkdownRenderer.render(this.app, quote.original, hebrew, '', component);
           if (component !== reading) return;
+          if (quote.commentary) block.createEl('p', { cls: 'verse-commentary-text', text: quote.commentary });
         }
-        const credit = el.createEl('footer', { cls: 'yhwh-mail-attribution', text: verseCopy['mail-attribution-prefix'].replace('{{0}}', verse) });
+        const credit = sources.createEl('footer', { cls: 'yhwh-mail-attribution', text: verseCopy['mail-attribution-prefix'].replace('{{0}}', verse) });
         credit.createEl('a', { text: verseCopy['mail-attribution-title'], href: verseCopy['mail-attribution-url'], attr: { target: '_blank', rel: 'noopener noreferrer' } });
         credit.append('.');
       }
     };
     this.hotkeys?.registerMail(modal, () => goBack());
-    modal.onClose = clear;
+    modal.onClose = () => clear();
     list();
     modal.open();
   }
   offerings() {
+    this.useMail('offerings');
     const modal = new Modal(this.app); modal.titleEl.setText(ui("offerings"));
     const el = modal.contentEl; this.decorate(el); this.copyBlock(el, 'offerings');
     el.createEl('h3', { text: ui("burnt-offering") }); this.copyBlock(el, 'burnt');
@@ -929,13 +1071,15 @@ export default class YHWH extends Plugin {
     this.external(el, ui("the-dynamic-linker-"), 'https://thedynamiclinker.com');
     modal.open();
   }
-  onunload() { this.closed = true; this.navigation++; this.listeners.clear(); this.clearCircus(); this.restoreConsole(); }
+  onunload() { this.mailActivity?.stop(); this.closed = true; this.navigation++; this.listeners.clear(); this.clearCircus(); this.restoreConsole(); }
 }
 
 class YHWHSettings extends PluginSettingTab {
   constructor(private plugin: YHWH) { super(plugin.app, plugin); }
   display() {
     const { containerEl: el, plugin: p } = this; el.empty();
+    el.addClass('yhwh-plugin-settings');
+    p.useMail('settings');
     el.createEl('h2', { text: ui("yhwh") });
     new Setting(el).setName('Hotkeys').setDesc('Find and edit YHWH shortcuts.')
       .addButton(button => button.setButtonText('Open Hotkeys').onClick(() => p.run(() => p.openHotkeys())));

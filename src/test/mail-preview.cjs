@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { previewMail } = require('../lib/inbox.cjs');
 
-module.exports = async function checkMailPreview(page) {
+module.exports = async function checkMailPreview(page, openedLinks) {
   const checkbox = page.getByRole('checkbox', { name: 'Developer mode' });
   const label = page.locator('label.developer-mode');
   const catalog = page.getByRole('button', { name: 'All emails', exact: true });
@@ -35,15 +35,22 @@ module.exports = async function checkMailPreview(page) {
   await page.keyboard.press('Alt+BracketLeft');
   assert.equal(await picker.inputValue(), 'yue');
   await page.locator('[data-preview-letter="name-yue"]').click();
-  assert.match(await page.locator('.mail-address').innerText(), /yhwh@thedynamiclinker\.com.*jewvacation@gmail\.com/);
+  assert.equal(await page.locator('.mail-address').innerText(), '<yhwh@thedynamiclinker.com>');
   await page.locator('[data-mail-back]').click();
 
   const marks = /[\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7]/;
   const open = async (level, id) => {
     await picker.selectOption(level);
     await page.locator(`[data-preview-letter="${id}"]`).click();
+    const footer = page.locator('details.mail-source');
+    const summary = footer.locator('summary');
+    assert.equal(await summary.textContent(), "YHWH's sources");
+    assert.equal(await footer.evaluate(node => node.open), false);
+    assert.equal(await footer.locator('.mail-attribution').isVisible(), false);
+    assert.equal(await footer.evaluate(node => node === node.parentElement.lastElementChild), true);
+    await summary.click();
     await page.locator('.mail-source .verse-original').first().waitFor();
-    assert.doesNotMatch(await page.locator('.mail-message').innerText(), /Original fictional correspondence from YHWH\./);
+    assert.equal(await footer.locator('details, [data-edit-commentary]').count(), 0);
   };
   const checkFace = async (selector, face, color) => {
     const run = page.locator(`.mail-source .verse-original ${selector}`).first();
@@ -69,11 +76,26 @@ module.exports = async function checkMailPreview(page) {
   await open('exodus', 'exodus-on-the-mountain');
   assert.match(await page.locator('.mail-source .verse-original .source-p').first().textContent(), marks);
   assert.doesNotMatch(await page.locator('.mail-source .verse-original .source-e').first().textContent(), marks);
+  assert.equal(await page.locator('.mail-source .verse-commentary-text').count(), 0);
   await page.locator('[data-mail-back]').click();
   await open('genesis', 'dwvd');
   await checkFace('bdo.source-proto', 'WTN Paleo Tel Zayit', 'rgb(181, 188, 176)');
   assert.match(await page.locator('.mail-source .verse-heading').first().innerText(), /Genesis 49:8/);
-  assert.equal(await page.locator('.mail-attribution').textContent(), 'From Genesis 49:8–10 -We the Nameless.');
+  assert.match(await page.locator('.mail-attribution').textContent(), /^From Genesis 49:8.* -We the Nameless\.$/);
+  await page.locator('.mail-source .verse-commentary-text').first().waitFor();
+  await page.locator('.mail-source summary').click();
+  assert.equal(await page.locator('.mail-source .verse-commentary-text').first().isVisible(), false);
+  await page.locator('[data-mail-back]').click();
+  await page.locator('[data-preview-letter="qohelet"]').click();
+  const link = page.locator('.mail-body a');
+  const url = 'https://youtu.be/tH2w6Oxx0kQ';
+  const beforeLinks = await openedLinks();
+  await link.click({ button: 'right' });
+  assert.deepEqual(await openedLinks(), beforeLinks);
+  await link.click();
+  await link.click({ button: 'middle' });
+  assert.deepEqual(await openedLinks(), [...beforeLinks, url, url]);
+  assert.equal(await page.locator('.mail-message h1').textContent(), 'Q--- ohelet');
   await page.locator('[data-mail-back]').click();
   await page.locator('[data-preview-letter="profile-picture-carlin"]').click();
   assert.match(await page.locator('.mail-envelope').innerText(), /to Abe/);

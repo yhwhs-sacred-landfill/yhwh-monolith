@@ -1,8 +1,7 @@
 {
   "songOfTheSea": "https://youtu.be/NieC8KA0EvI?si=dxbLHkNKNprUUR3Q&t=142",
   "misdelivery": {
-    "levels": ["genesis", "exodus", "yue"],
-    "intervalMinutes": 30
+    "levels": ["genesis", "exodus", "yue"]
   },
   "delivery": {
     "genesis": {

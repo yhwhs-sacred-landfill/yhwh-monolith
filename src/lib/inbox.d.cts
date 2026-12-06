@@ -9,13 +9,55 @@ export type InboxLetter = {
   bcc?: string[];
   note?: string;
   verse?: string;
+  sender?: string;
+  feature?: string;
+  format?: string;
   songId?: string;
   source?: { label: string; url: string };
   attachment?: string;
   attachmentAlt?: string;
   attachments?: MailAttachment[];
 };
+export type MailReceipt = {
+  id: string;
+  at: number;
+  read: boolean;
+  sender?: string;
+  to?: string;
+  verse?: string;
+};
+export type MailPresence = {
+  letters: MailReceipt[];
+  lastLetter?: number;
+  blockedYhwh?: boolean;
+  blockedAt?: number;
+  mailUse?: {
+    activeMs: number;
+    features: string[];
+    modeActions: Record<string, number>;
+    readIds: string[];
+    delivered: number;
+    pending?: { level: string; feature?: string };
+  };
+};
+type MailContext = {
+  now?: number;
+  level: string;
+  theme?: string;
+  inbox?: boolean;
+  features?: string[];
+  merch?: boolean;
+  active?: boolean;
+  interval?: number;
+};
+export const primarySender: string;
+export const inboxLetters: InboxLetter[];
 export const recurringLetters: InboxLetter[];
+export function inboxLetter(id: string): InboxLetter | undefined;
+export function recordMailUse(state: MailPresence, event: { feature?: string; activeMs?: number; readId?: string; level: string }, options?: Pick<MailContext, 'inbox' | 'theme'>): boolean;
+export function nextUseLetter(state: MailPresence, options: MailContext): InboxLetter | undefined;
+export function recordUseDelivery(state: MailPresence, letter: InboxLetter, options: { now: number; level: string }): MailReceipt;
 export function attachmentsFor(letter: Pick<InboxLetter, 'attachment' | 'attachmentAlt' | 'attachments'>): MailAttachment[];
 export function previewMail(level: string): { letter: InboxLetter; to: string; verse?: string; senders: string[] }[];
+export function citationFor(letter: InboxLetter, fallback?: string): string | undefined;
 export function addressLetter(letter: InboxLetter, receipt: { to?: string }, text: string): string;

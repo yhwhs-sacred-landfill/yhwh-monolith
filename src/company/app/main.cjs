@@ -14,7 +14,8 @@ const { spawn } = require("node:child_process");
 const { Workspace } = require("../../lib/company/workspace.cjs");
 const { hunks } = require("../../lib/company/repository.cjs");
 const { Review } = require("../../lib/company/review.cjs");
-const { primarySender, emailLetters, modeLetters, recurringLetters, attachmentsFor } = require("../../lib/inbox.cjs");
+const { primarySender, inboxLetters, attachmentsFor, citationFor } = require("../../lib/inbox.cjs");
+const { mailSourceText, mailSourcesLabel } = require("../../lib/mail-source-text.cjs");
 const { songs } = require("../../lib/levels.cjs");
 const { root, etc, share } = require("../../lib/paths.cjs");
 const thwh = process.argv.includes("--thwh");
@@ -54,7 +55,7 @@ function handle(channel, callback, serial = true) {
   });
 }
 
-async function readEmail(letter) {
+async function readEmail(letter, sourcesOpen = false) {
   try {
     const words = JSON.parse(await fs.readFile(etc("default", "words.json"), "utf8"));
     const body = words[letter.textKey];
@@ -62,15 +63,18 @@ async function readEmail(letter) {
     const attachments = attachmentsFor(letter);
     const track = songs.find(track => track.id === letter.songId && track.asset);
     const watch = track && `Watch ${track.label}`;
-    const buttons = ["Close", ...(link ? ["Open link"] : []), ...(watch ? [watch] : []), ...(attachments.length ? ["Attachments…"] : [])];
+    const citation = citationFor(letter);
+    const sources = sourcesOpen ? `\n\n${mailSourcesLabel}\n\n${await mailSourceText(citation)}` : "";
+    const buttons = ["Close", ...(link ? ["Open link"] : []), ...(watch ? [watch] : []), ...(attachments.length ? ["Attachments…"] : []), ...(citation ? [mailSourcesLabel] : [])];
     const { response } = await dialog.showMessageBox(window, {
       title: "YHWH emails",
       message: letter.title,
-      detail: 'From: YHWH <' + primarySender + '>\n' + (letter.to ? 'To: ' + letter.to + '\n' : '') + '\n' + body,
+      detail: 'From: YHWH <' + (letter.sender || primarySender) + '>\n' + (letter.to ? 'To: ' + letter.to + '\n' : '') + '\n' + body + sources,
       buttons,
       defaultId: 0,
       cancelId: 0,
     });
+    if (buttons[response] === mailSourcesLabel) return readEmail(letter, !sourcesOpen);
     if (buttons[response] === "Open link") await shell.openExternal(link);
     if (watch && buttons[response] === watch) {
       const filename = share("assets", "songs", track.asset);
@@ -228,7 +232,7 @@ app
           label: "Help",
           role: "help",
           submenu: [
-            { label: "YHWH emails", submenu: [...emailLetters, ...modeLetters, ...recurringLetters].map(letter => ({
+            { label: "YHWH emails", submenu: inboxLetters.map(letter => ({
               label: letter.title,
               click: () => readEmail(letter),
             })) },

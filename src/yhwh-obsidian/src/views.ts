@@ -186,6 +186,7 @@ export class Navigator extends ItemView {
       button(actions, '↻', ui("next-cartoon-"), () => p.nextCircus()).disabled = p.circusBusy;
     }
     const tools = el.createDiv('yhwh-tools');
+    button(tools, 'Inbox', 'Read YHWH emails', () => p.emails());
     fileButton(tools, '', ui("new-file"), 'file-plus', () => p.run(() => p.newFile()));
     fileButton(tools, '', ui("new-folder"), 'folder-plus', () => p.run(() => p.newFolder()));
     fileButton(tools, '', ui("toggle-file-manager-in-the-workspace-ctrl-d"), 'maximize', () => p.run(() => p.toggleFilesFocus()));
@@ -517,7 +518,7 @@ export class TextView extends TextFileView {
     const el = this.contentEl; el.empty(); this.plugin.decorate(el); el.addClass('yhwh-text');
     const tools = el.createDiv('yhwh-tools');
     button(tools, ui("rename"), ui("rename-this-file"), () => this.plugin.run(() => this.file ? this.plugin.rename(this.file) : undefined));
-    button(tools, ui("save"), ui("save-file"), () => this.plugin.run(() => this.save()));
+    button(tools, ui("save"), ui("save-file"), () => { this.plugin.useMail('save'); this.plugin.run(() => this.save()); });
     button(tools, ui("format-json"), ui("format-json"), () => this.plugin.run(async () => {
       const text = JSON.stringify(JSON.parse(this.editor.value), null, 2) + '\n';
       this.editor.value = text; this.data = text; await this.save(); if (this.showingPreview) await this.renderPreview();
@@ -535,7 +536,7 @@ export class TextView extends TextFileView {
     this.editor.value = this.data ?? '';
     this.editor.addEventListener('input', () => { this.data = this.editor.value; this.requestSave(); });
     this.registerDomEvent(this.editor, 'keydown', event => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); this.plugin.run(() => this.save()); }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); this.plugin.useMail('save'); this.plugin.run(() => this.save()); }
     });
   }
   getViewData() { return this.editor?.value ?? this.data; }
