@@ -1,5 +1,5 @@
 import { parseBindings, updateBinding } from '../../lib/bshrc-format.cjs';
-import { canonical } from '../../lib/key-names.cjs';
+import { canonical, inheritScoped } from '../../lib/key-names.cjs';
 import { fileType } from '../../lib/file-type.cjs';
 import { ruleFile, feedbackFile, languageRuleLine, languageFeedbackLine } from '../../lib/editor-language.mjs';
 import { addressCopy, levelAt } from '../../lib/levels.cjs';
@@ -7,6 +7,7 @@ import { randomUUID } from '../../lib/random-uuid.mjs';
 import { draft, message, pieceOfferingDraft } from '../../lib/mail-message.cjs';
 import { planName } from '../../lib/names.mjs';
 import { parseBooks } from '../../lib/world-books.cjs';
+import { createLocalModeSongs } from './mode-songs.mjs';
 
 export const HOME = '/';
 const homeRc = '/.bshrc';
@@ -47,13 +48,14 @@ function version(stat, bytes) {
 // here: the renderer, CodeMirror, Markdown, commands and verse model are shared.
 export function createMobileBridge({
   storage, defaults, words, verses, builtinPlugins = [], external, clipboard, share, choose, platform, circus, prepareMedia,
-  fanMail, bookLists,
+  fanMail, bookLists, songMediaURL,
 }) {
   const home = () => storage.home || HOME;
   const samuel = () => storage.samuel ?? platform === 'android';
   const focuses = new Map(), events = new Map();
   let settings = {}, customWords = {}, writing = Promise.resolve();
   const emit = (name, value) => { for (const fn of events.get(name) || []) fn(value); };
+  const modeSongs = createLocalModeSongs(storage, songMediaURL, state => emit('song:state', state));
   const focus = id => { const value = focuses.get(id); if (!value) throw new Error('That tab has closed.'); return value; };
   const changed = () => { for (const id of focuses.keys()) emit('directory-changed', { id }); };
   async function loadSettings() {
@@ -73,7 +75,8 @@ export function createMobileBridge({
   function keyBindings(source = '') {
     const bundled = typeof YHWH_BUILTIN_KEYS === 'undefined' ? [] : YHWH_BUILTIN_KEYS;
     const effective = new Map(bundled.map(binding => [binding.combo, binding]));
-    for (const binding of parseBindings(source, homeRc)) effective.set(binding.combo, binding);
+    for (const binding of parseBindings(source, homeRc))
+      effective.set(binding.combo, inheritScoped(binding, effective.get(binding.combo)));
     return [...effective.values()].sort((a, b) => a.combo.localeCompare(b.combo));
   }
   async function config(path) {
@@ -328,6 +331,7 @@ export function createMobileBridge({
       return next;
     },
     'exodus:first-root': () => false,
+    'song:control': modeSongs,
     async 'file:move'(source, destination) {
       source = normalize(source); destination = normalize(destination);
       if (source === HOME || inside(destination, source)) throw new Error('Cannot move a directory into itself.');

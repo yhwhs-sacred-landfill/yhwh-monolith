@@ -102,6 +102,7 @@ class Shell:
         self.environment = environment if environment is not None else os.environ
         self.argv = list(argv) if argv else [command, "-i"]
         self.program = program
+        self.at_prompt_start = True
         self.startup = None
         name = os.path.basename(command)
         self.hooked = not program and bool(startup and name in ("bash", "zsh", "sh", "dash", "ash", "ksh"))
@@ -330,6 +331,8 @@ class Shell:
 
     def write(self, data):
         if self.fd is not None:
+            if self.program:
+                self.at_prompt_start = data in ("\r", b"\r")
             self.pending.extend(data.encode() if isinstance(data, str) else data)
             self.flush()
 

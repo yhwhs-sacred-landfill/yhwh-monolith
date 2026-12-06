@@ -3,10 +3,10 @@
 - Start with readable files and an editor, no vault or required narrative. Interface/editor/terminal default to 16/18/15px and remain configurable.
 - The quiet grey “Need Some Help?” button opens the God and Man views of the desktop’s mounted sources. The mobile equivalent opens Files and backups.
 - Settings use categories, switches, sliders, and bounded numbers; rc remains the advanced escape hatch. Preserve directory scope and handwritten rc.
-- A single click opens a file or unfolds and selects a folder in place. A second consecutive click or Enter enters the folder. The chevron toggles expansion, and modified clicks select rows. Ctrl+1 and Ctrl+2 switch between icon and list view inside Files. Keep filters, scroll positions, and views per tab.
-- Ctrl+L clears the visible terminal from any pane. With the terminal hidden, it focuses the file location field. Explicit terminal actions focus the terminal when they reveal it.
+- A single click opens a file or unfolds and selects a folder in place. A second consecutive click or Enter enters the folder. The chevron toggles expansion, and modified clicks select rows. Use the Files toolbar to switch between list and icon view. Keep filters, scroll positions, and views per tab.
+- Alt+O focuses the file location field. A focused shell receives Ctrl+L directly. Explicit terminal actions focus the terminal when they reveal it.
 - A shell launch inherits the caller’s directory. Launchers use **Settings → Files & editor → Default directory**. Desktop defaults to the user’s home. Mobile defaults to its storage root.
-- Ctrl+Up/Down steps the terminal between hidden, split and vertically maximized. Ctrl+Right/Left does the same for the file manager. Add Shift to move the divider in smaller steps. Hold the shortcut to repeat it. For unchanged defaults, adding Alt still works. **Settings → Keys** edits each shortcut and the resize step, with pixels on desktop and rows or columns in Shaddai.
+- Ctrl+H/J/K/L move within app panes and Alt+H/J/K/L move between panes. Add Shift to Alt+H/J/K/L to move an open divider in that direction. Hold the shortcut to repeat it. **Settings → Hotkeys** edits shortcuts. **Pane sizing** sets the step in pixels on desktop and character cells in Shaddai.
 - Use clear tool labels and restrained Unix-style marks, not decorative platform symbols. Keep the first screen quiet.
 - The document pane uses Everforest and Noto typography. Markdown Live Preview, Source, and Reading share the six colors from `.obsidian/snippets/ld.css` in dark mode. Light mode uses deeper shades of the same hues for contrast. Markdown notes honor `font-serif`, `font-mono` (or `monospace`), and `large-text` in the frontmatter `cssclasses` field. Reading hides properties, preserves paragraph indentation, and centers images. The image classes `w50`, `w75`, and `w100` set their width.
 
@@ -15,7 +15,7 @@
 - Open a book’s `etc/dict` folder as `/` to browse its extensionless vocabulary. Word files open in Reading. Ctrl/Alt+R returns to editing. Wiki links support `[[name|label]]` and `[[note#Heading|label]]`. The editor checks beside the current file and then within the selected folder root. A link with a leading slash starts at that root. A new link tab keeps the same folder root.
 - Reading shows one definition per line and labels scoped meanings. Each note has one headword. Kernel notes can give several unmarked meanings. A field adds a line ending in `@ [scope]` while keeping the kernel lines. **Help → Dictionary scopes** explains the shared book scopes and third-party scopes. The same guide is available at `yhwh help dict` and in Shaddai with `:dict`.
 - Background saves serialize per buffer, preserve the original newline, and flush when leaving the app or before replacing/closing documents without prompting on normal autosave. Pause on concurrent edits or errors. Never force an autosave over a changed or removed file.
-- Each app tab has a shell PTY and can start a separate Eternal PTY. Ctrl+Shift+backtick and Ctrl+backtick toggle the terminal. Ctrl+Tab and Ctrl+PageUp/Down switch app tabs. Shell CLI opens route to the owning tab. The terminal header switches among Terminal, Initial, and Eternal at the same pane height. Both PTYs can keep running in the background.
+- Each app tab has a shell PTY and can start a separate Eternal PTY. Ctrl+Shift+backtick and Ctrl+backtick toggle the terminal. Ctrl or Alt with 1–9 selects a tab by position. Ctrl+Tab and Ctrl+PageUp/Down cycle app tabs. Shell CLI opens route to the owning tab. The terminal header switches among Terminal, Initial, and Eternal at the same pane height. Both PTYs can keep running in the background.
 - The workspace opens images, videos, and PDFs in read-only viewers. PDF rows use Settings → Files & editor → Open PDFs, with Preview here as the default. Ctrl+click or double-click opens PDFs externally on desktop. The viewer toolbar can open any previewed file in the system app. Audio, spreadsheets, and CSV/TSV use the system opener directly. External opens preserve the current buffer and report launch failures.
 - Trash actions await context-menu closure before opening confirmation, retain recoverability, and never fall back to permanent deletion. Provide full and relative path-copy actions.
 
@@ -63,6 +63,11 @@ language, **Etc** for named text, or enter a custom type to use a directory
 of that name. **All** opens a Bash function under `lib/bash` and adds a
 same-named command in `bin` and source entry in `etc`.
 
+In Eternal, `/name` opens the same form with **Skill** selected. Codex
+skills live at `.agents/skills/NAME/SKILL.md` and Claude Code skills live
+at `.claude/skills/NAME/SKILL.md` under the selected directory. `/place`
+opens the place form.
+
 Use **Places** to enable a civilized place for discovery. On Unix, the list
 is in `${PREFIX_FILE:-$HOME/.config/root/prefixes}`, one absolute path per
 line. On desktop and mobile, **Find names** searches the enabled places
@@ -100,7 +105,7 @@ with shared files from `mnt/we`. The separately built system from
 ## Editing keys
 
 Use Ctrl on Linux and Windows or Cmd on macOS for editor formatting and search.
-**Ctrl+B** and **Ctrl+I** toggle bold or italic in Markdown. **Ctrl+K** inserts a
+**Ctrl+B** and **Ctrl+I** toggle bold or italic in Markdown. **Ctrl+Shift+K** inserts a
 Markdown link, **Ctrl+Shift+C** inserts a fenced code block, and
 **Ctrl+Shift+Q** toggles a blockquote. **Alt+Up/Down** moves the selected lines
 and **Alt+Shift+Up/Down** duplicates them. **Tab** and **Shift+Tab** indent and
@@ -145,7 +150,7 @@ Android and iOS store the same files in the app's private Library.
 ## Editing keys
 
 Use Ctrl on Linux and Windows or Cmd on macOS for editor formatting and search.
-**Ctrl+B** and **Ctrl+I** toggle bold or italic in Markdown. **Ctrl+K** inserts a
+**Ctrl+B** and **Ctrl+I** toggle bold or italic in Markdown. **Ctrl+Shift+K** inserts a
 Markdown link, **Ctrl+Shift+C** inserts a fenced code block, and
 **Ctrl+Shift+Q** toggles a blockquote. **Alt+Up/Down** moves the selected lines
 and **Alt+Shift+Up/Down** duplicates them. **Tab** and **Shift+Tab** indent and

@@ -1,3 +1,2 @@
-// command: toggle-hidden
-// when: files
-export default api => api.run('toggle-hidden');
+// command: move-left
+export default api => api.run('move-left');

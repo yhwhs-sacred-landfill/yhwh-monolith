@@ -4,6 +4,7 @@ const placeTypes = [
   ['custom', 'Custom architecture'],
 ];
 const thingTypes = [
+  ['skill', 'Skill · SKILL.md'],
   ['bin', 'bin · Executable'],
   ['lib', 'lib · Importable'],
   ['etc', 'etc · Text'],
@@ -22,14 +23,16 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
     await open(result, tab);
     return result.path;
   }
-  function add({ directory, kind = 'thing' } = {}) {
+  function add({ directory, kind = 'thing', type: initialType, agent = 'codex' } = {}) {
     const tab = active(), here = directory || tab.cwd;
-    const dialog = modal('Add name', `<form class="names-form">
+    const dialog = modal(initialType && kind === 'place' ? 'Add place' : 'Add name', `<form class="names-form">
       <label class="field"><span>Add a</span><select name="kind"><option value="thing">Thing</option><option value="place">Place</option></select></label>
       <label class="field"><span data-type-label>Type</span><select name="type"></select></label>
       <label class="field" data-custom hidden><span>Custom type</span><input name="custom" autocomplete="off"></label>
       <label class="field" data-language hidden><span>Library language</span><input name="language" value="bash" autocomplete="off"></label>
       <label class="field"><span>Name</span><input name="name" required autofocus autocomplete="off"></label>
+      <label class="field" data-skill hidden><span>When to use this skill</span><input name="description" maxlength="1024" autocomplete="off"></label>
+      <label class="field" data-agent hidden><span>Agent</span><select name="agent"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
       <label class="field"><span data-directory-label>In directory</span><input name="directory" list="name-places" value="${escape(here)}" required autocomplete="off"></label>
       <datalist id="name-places"></datalist>
       <p class="muted" data-description></p>
@@ -42,11 +45,14 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
     function describe() {
       const place = fields.kind.value === 'place', type = fields.type.value;
       const custom = type === 'custom', library = !place && type === 'lib';
-      const named = !place && type !== 'plain';
+      const skill = !place && type === 'skill', named = !place && type !== 'plain' && !skill;
       form.querySelector('[data-custom]').hidden = !custom;
       form.querySelector('[data-language]').hidden = !library;
+      form.querySelector('[data-skill]').hidden = form.querySelector('[data-agent]').hidden = !skill;
       fields.custom.required = custom;
       fields.language.required = library;
+      fields.description.required = skill;
+      fields.name.placeholder = skill ? 'review-changes' : '';
       form.querySelector('[data-directory-label]').textContent = named ? 'In place' : 'In directory';
       const best = named && !directory
         ? prefixes.filter(prefix => within(here, prefix)).sort((a, b) => b.length - a.length)[0] || here : here;
@@ -56,6 +62,7 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
         none: 'An ordinary directory.',
         civ: 'A directory with bin, lib and etc. Enable it from Places.',
         plain: 'A file in this directory.',
+        skill: `Reusable instructions in ${fields.agent.value === 'claude' ? '.claude' : '.agents'}/skills/NAME/SKILL.md.`,
         bin: 'An executable file in bin/.',
         lib: 'An importable file in lib/ for the selected language.',
         etc: 'A text file in etc/.',
@@ -63,17 +70,20 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
         custom: place ? 'An architecture name for this place.' : 'A text file under the directory named for this type.',
       })[type];
     }
-    function chooseKind() {
+    function chooseKind(type) {
       const place = fields.kind.value === 'place';
       form.querySelector('[data-type-label]').textContent = place ? 'Architecture' : 'Type';
       fields.type.innerHTML = place ? options(placeTypes)
         : `<option value="plain">Plain file</option><optgroup label="Name">${options(thingTypes)}</optgroup>`;
+      if (type) fields.type.value = type;
       describe();
     }
     fields.kind.value = kind;
-    fields.kind.onchange = chooseKind;
+    fields.agent.value = agent === 'claude' ? 'claude' : 'codex';
+    fields.agent.onchange = describe;
+    fields.kind.onchange = () => chooseKind();
     fields.type.onchange = describe;
-    chooseKind();
+    chooseKind(initialType);
     fields.name.focus();
     call('prefix:list', tab.id).then(directories => {
       if (!form.isConnected || !dialog.open) return;
@@ -93,6 +103,7 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
           directory: path, kind: fields.kind.value, name: fields.name.value,
           type: fields.type.value === 'custom' ? fields.custom.value.trim() : fields.type.value,
           language: fields.type.value === 'lib' ? fields.language.value.trim() : 'bash',
+          agent: fields.agent.value, description: fields.description.value,
         };
         const result = await call('name:create', tab.id, request);
         if (form.isConnected && dialog.open) dialog.close();

@@ -47,7 +47,6 @@ async function execute(executable, args, env = process.env) {
   process.exitCode = await sharedCLI.execute(executable,args,{env});
 }
 async function start(args) {
-  if (!require('node:fs').existsSync(require('../../lib/paths.cjs').output('default', 'ui/renderer.js'))) throw new Error(`Build the app first: make -C ${root} build`);
   const env = { ...process.env, YHWH_NODE: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
   const flags = [...args];
   if (process.env.YHWH_TAB && !flags.includes('--tab')) flags.push('--tab', process.env.YHWH_TAB);
@@ -58,6 +57,11 @@ async function start(args) {
     if (['--open', '--cwd', '--tab', '--theme'].includes(flags[i])) attached.push(`${flags[i]}=${flags[++i]}`);
     else attached.push(flags[i]);
   }
+  // Electron's Chromium host will not start its sandbox as root on Linux.
+  // Sinammon provides the same workspace and launch account through WebKitGTK.
+  if (process.platform === 'linux' && process.geteuid?.() === 0 && env.YHWH_INTERFACE !== 'three')
+    return require('../gtk/cli.cjs').main(attached);
+  if (!require('node:fs').existsSync(paths.output('default', 'ui/renderer.js'))) throw new Error(`Build the app first: make -C ${root} build`);
   process.exitCode = await launchGUI(require('../../lib/electron.cjs')(), [env.YHWH_INTERFACE === 'three' ? path.join(root, '../yhwh-three') : root, ...attached], { env });
 }
 async function main(argv = process.argv.slice(2), bin = process.env.YHWH_BIN || path.join(root, 'bin')) {

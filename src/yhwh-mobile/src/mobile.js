@@ -63,8 +63,6 @@ export function pickPath(storage, kind, cwd = HOME, name = '') {
 
 export function installMobile(app, storage) {
   const body = document.body;
-  const poke = document.querySelector('.document-toolbar [data-command="poke-yhwh"]');
-  poke.before(document.querySelector('#mode-song'));
   for (const id of ['be-root', 'be-yhwh']) app.commands.delete(id);
   const closeDrawer = () => { if (app.active()?.showFiles) app.run('toggle-files'); };
   const closeSheets = () => { for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close(); };
@@ -207,7 +205,7 @@ export function installMobile(app, storage) {
     const locations = android ? [[sharedLabel(), 'mobile-shared-storage'], ['App files', 'mobile-app-files']]
       : ios ? [['Open folder…', 'mobile-open-folder']] : [];
     const leave = app.active().worldRoot ? [['Leave folder root', 'leave-world']] : [];
-    menu('YHWH', [...locations, ['Places', 'places'], ['Find a file', 'open-file'], ['Eternal', 'eternal'], ['Shell directories (~ . @ /)', 'shell-directory-help'], ...leave, ['Commands', 'palette'], ['Settings', 'settings'], ['Help and shortcuts', 'help'], ['Keyboard bindings', 'hotkeys'], ['In the margins', 'margins'], ['Inbox', 'inbox'], ['Import files…', 'mobile-import'], ['Export or share file…', 'mobile-share'], ['Files and backups', 'mobile-guide']]).append(merchShortcut);
+    menu('YHWH', [...locations, ['Places', 'places'], ['Find a file', 'open-file'], ['Eternal', 'eternal'], ['Shell directories (~ . @ /)', 'shell-directory-help'], ...leave, ['Commands', 'palette'], ['Settings', 'settings'], ['Help and shortcuts', 'help'], ['Hotkeys', 'hotkeys'], ['In the margins', 'margins'], ['Inbox', 'inbox'], ['Import files…', 'mobile-import'], ['Export or share file…', 'mobile-share'], ['Files and backups', 'mobile-guide']]).append(merchShortcut);
   });
   command('mobile-guide', 'Mobile files and backups', () => {
     const location = android
@@ -218,8 +216,8 @@ export function installMobile(app, storage) {
     dialog.querySelector('.mobile-sheet-content').innerHTML = `<p>${location} Use Import files to copy files into the current folder, or Export or share file to send a saved file elsewhere.</p><p>Save edits before leaving. YHWH keeps a recovery draft if the operating system stops the app. Trash moves files to the hidden <code>.Trash</code> folder at the top of their storage location. Enable hidden files to recover them.</p><p>Keep exported backups of app files. Uninstalling removes app-owned files and settings. Use the Initial for programmable in-app commands, aliases and Words.</p>`;
   });
   command('open-guide', 'Open the mobile guide', () => app.run('mobile-guide'));
-  for (const id of ['toggle-terminal', 'expand-terminal', 'focus-terminal', 'toggle-navigation']) {
-    command(id, `${app.commands.get(id)?.name || id} (desktop)`, () => app.run('initial'));
+  for (const id of ['cycle-terminal', 'toggle-terminal', 'expand-terminal', 'focus-terminal', 'toggle-navigation']) {
+    command(id, 'Open the Initial', () => app.run('initial'));
   }
   for (const id of ['edit-fan-mail', 'edit-sinai', 'edit-horeb', 'edit-help-copy']) {
     command(id, 'Edit application source copy (desktop)', () => app.notice('Edit the application source in the desktop checkout, then rebuild the apps.'));

@@ -105,9 +105,14 @@ test('binding editor writes ordinary files, restores inheritance and protects ch
   await fs.writeFile(before.filename, keys.commandSource('close-tab', 'files'));
   await assert.rejects(keys.save(config, before.combo, 'bind', 'new-tab', before), /changed on disk/);
   assert.match(await fs.readFile(before.filename, 'utf8'), /close-tab/);
-  await keys.save(config, 'ctrl/b', 'disable', 'toggle-terminal', await find('ctrl/b'));
+  await keys.save(config, 'ctrl/b', 'disable', 'cycle-terminal', await find('ctrl/b'));
   assert.equal((await find('ctrl/b')).kind, 'disabled');
-  await keys.save(config, 'ctrl/b', 'reset', 'toggle-terminal', await find('ctrl/b'));
+  await keys.save(config, 'ctrl/b', 'reset', 'cycle-terminal', await find('ctrl/b'));
+  assert.equal((await find('ctrl/b')).command, 'cycle-terminal');
+  const copiedDefault = path.join(user, 'etc/keys/ctrl/b.js');
+  await write(copiedDefault, keys.commandSource('toggle-terminal'));
+  assert.equal((await find('ctrl/b')).command, 'cycle-terminal');
+  await write(copiedDefault, keys.commandSource('toggle-terminal', 'files'));
   assert.equal((await find('ctrl/b')).command, 'toggle-terminal');
   await fs.writeFile(before.filename, "export default api => api.notice('custom');\n");
   await assert.rejects(keys.save(config, before.combo, 'bind', 'new-tab', await find(before.combo)), /custom file/);
@@ -124,20 +129,38 @@ test('default prefix installation preserves user files and every shipped module 
     const module = await import(`data:text/javascript;base64,${Buffer.from(binding.source).toString('base64')}`);
     const invoked = []; await module.default({ run: command => invoked.push(command) });
     assert.deepEqual(invoked, [binding.command]);
-    const filesView = { 'ctrl/1': 'files-view-icons', 'ctrl/2': 'files-view-list' }[binding.combo];
-    if (filesView) {
-      await module.default({ keyContext: 'files', run: command => invoked.push(command) });
-      assert.deepEqual(invoked, [binding.command, filesView]);
+  }
+});
+
+test('numbered tabs, Vim directions and terminal input share one default keymap', async () => {
+  const { bindingFor } = require('../../lib/workspace-keys.cjs');
+  const config = { keys: { bindings: await keys.scan(keys.defaults) }, values: {} };
+  for (const context of ['', 'files', 'editor', 'terminal', 'document']) {
+    for (const modifier of ['ctrl', 'alt']) for (let number = 1; number <= 9; number++) {
+      assert.equal(bindingFor(config, `${modifier}/${number}`, context).command, `tab-${number}`);
+    }
+    for (const modifiers of ['ctrl', 'alt', 'ctrl/shift', 'alt/shift', 'ctrl/alt/shift']) {
+      for (const direction of ['left', 'down', 'up', 'right']) {
+        assert.equal(bindingFor(config, `${modifiers}/${direction}`, context), undefined);
+      }
     }
   }
+  assert.equal(bindingFor(config, 'ctrl/j', 'files').command, 'move-down');
+  assert.equal(bindingFor(config, 'ctrl/j', 'terminal'), undefined);
+  assert.equal(bindingFor(config, 'ctrl/j', 'terminal', { terminalInput: false }).command, 'move-down');
+  assert.equal(bindingFor(config, 'alt/k', 'terminal').command, 'focus-up');
+  assert.equal(bindingFor(config, 'alt/shift/k', 'terminal').command, 'terminal-grow');
+  assert.equal(bindingFor(config, 'alt/shift/h', 'document', { terminal: false }).command, 'files-shrink');
 });
 
 test('retired defaults upgrade without changing customized, executable or symlink bindings', async t => {
   const base = await fixture(t), directory = path.join(base, 'etc/keys');
   const legacy = "// command: new-terminal\nexport default api => api.run('new-terminal');\n";
   await write(path.join(directory, 'ctrl/shift/backtick.js'), legacy);
-  await write(path.join(directory, 'ctrl/1.js'), keys.commandSource('tab-1'));
+  await write(path.join(directory, 'ctrl/1.js'), "// command: tab-1\nexport default api => api.run(api.keyContext === 'files' ? 'files-view-icons' : 'tab-1');\n");
   await write(path.join(directory, 'ctrl/2.js'), keys.commandSource('new-tab'));
+  await write(path.join(directory, 'alt/1.js'), keys.commandSource('focus-files'));
+  await write(path.join(directory, 'alt/up.js'), keys.commandSource('parent'));
   await write(path.join(directory, 'ctrl/tab.js'), "export default api => api.notice('custom');\n");
   const executable = "// command: reopen-tab\nexport default api => api.run(api.keyContext === 'terminal' ? 'new-terminal' : 'reopen-tab');\n";
   await write(path.join(directory, 'ctrl/shift/t.js'), executable, 0o755);
@@ -145,12 +168,15 @@ test('retired defaults upgrade without changing customized, executable or symlin
   await fs.symlink(source, path.join(directory, 'ctrl/shift/w.js'));
   await keys.seed(base);
   assert.match(await fs.readFile(path.join(directory, 'ctrl/shift/backtick.js'), 'utf8'), /run\('toggle-terminal'\)/);
-  assert.match(await fs.readFile(path.join(directory, 'ctrl/1.js'), 'utf8'), /files-view-icons/);
+  assert.equal(await fs.readFile(path.join(directory, 'ctrl/1.js'), 'utf8'), keys.commandSource('tab-1'));
   assert.equal(await fs.readFile(path.join(directory, 'ctrl/2.js'), 'utf8'), keys.commandSource('new-tab'));
   assert.match(await fs.readFile(path.join(directory, 'ctrl/tab.js'), 'utf8'), /notice\('custom'\)/);
   assert.equal(await fs.readFile(path.join(directory, 'ctrl/shift/t.js'), 'utf8'), executable);
   assert.equal((await fs.lstat(path.join(directory, 'ctrl/shift/w.js'))).isSymbolicLink(), true);
   assert.equal(await fs.readFile(source, 'utf8'), legacy);
+  const loaded = await keys.load({ userDirectory: base, prefixes: [base], values: {} });
+  assert.equal(loaded.bindings.find(binding => binding.combo === 'alt/1').command, 'tab-1');
+  assert.equal(loaded.bindings.find(binding => binding.combo === 'alt/up'), undefined);
 });
 
 test('Bash tabs read the host bashrc before bshrc and discover its live commands', async t => {

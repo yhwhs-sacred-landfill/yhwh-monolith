@@ -47,3 +47,17 @@ test('prefix profile preserves order, supports an empty selection, and requires 
   await setPrefix(second.path, false, env);
   assert.deepEqual(await listPrefixes({ HOME: directory }), []);
 });
+
+test('agent skill names create a discoverable starter without overwriting an existing skill', async t => {
+  const directory = await workspace(t);
+  const skill = { kind: 'thing', type: 'skill', name: 'check-output', description: 'Check paths: "src/".' };
+  const codex = await createName(directory, skill);
+  assert.equal(codex.path, path.join(directory, '.agents/skills/check-output/SKILL.md'));
+  const original = await fs.readFile(codex.path, 'utf8');
+  assert.match(original, /^---\nname: "check-output"\ndescription: /);
+  await assert.rejects(createName(directory, { ...skill, description: 'A different description.' }), { code: 'EEXIST' });
+  assert.equal(await fs.readFile(codex.path, 'utf8'), original);
+  const claude = await createName(directory, { ...skill, agent: 'claude' });
+  assert.equal(claude.path, path.join(directory, '.claude/skills/check-output/SKILL.md'));
+  await assert.rejects(createName(directory, { ...skill, name: '../etc' }), /single file or folder name/);
+});

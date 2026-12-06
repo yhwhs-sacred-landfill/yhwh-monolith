@@ -7,6 +7,7 @@ module.exports = async function checkLevels(page, screenshot) {
   const welcome = page.locator('.document-content:visible .welcome');
   const genesisInscription = page.locator('.document-content:visible > .genesis-cuneiform');
   const inscriptions = page.locator('.document-content:visible > .wadi-el-hol');
+  const sinai = page.locator('.document-content:visible > .exodus-sinai');
   const zarathustra = page.locator('.document-content:visible > .zarathustra-background');
   const heading = welcome.locator('h1');
   const upgrade = page.locator('#upgrade-button'), dialog = page.locator('#dialog');
@@ -47,7 +48,8 @@ module.exports = async function checkLevels(page, screenshot) {
     await level(id);
     assert.equal(await heading.innerText(), 'Welcome to We.');
     assert.equal(await genesisInscription.count(), 0);
-    assert.equal(await inscriptions.count(), ['genesis', 'exodus'].includes(id) ? 1 : 0);
+    assert.equal(await inscriptions.count(), id === 'genesis' ? 1 : 0);
+    assert.equal(await sinai.count(), id === 'exodus' ? 1 : 0);
     assert.doesNotMatch(await welcome.innerText(), /YHWH level/i);
     assert.equal(await page.getByRole('button', { name: `Play ${levelAt(energy).label} YHWH song` }).isVisible(), true);
   };
@@ -163,6 +165,12 @@ module.exports = async function checkLevels(page, screenshot) {
   await level('nietzsche');
   assert.equal(await slider.isEnabled(), true);
   await choose(120, 'exodus');
+  await welcome.getByText(/COMPUTATIONAL MONOTHEISM/).waitFor();
+  await sinai.evaluate(element => {
+    const image = new Image();
+    image.src = /url\("([^"]+)"\)/.exec(getComputedStyle(element).backgroundImage)[1];
+    return image.decode();
+  });
   assert.equal(await inscriptions.isVisible(), true);
   await inscriptions.evaluate(async layer => {
     const image = new Image();

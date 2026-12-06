@@ -35,7 +35,7 @@ body.is-mobile {
 .is-mobile .titlebar [data-command="inbox"] { flex-shrink: 0; white-space: nowrap; }
 .is-mobile .developer-mode { min-width: 44px; min-height: 44px; }
 .is-mobile .personality label { font-size: .75rem; white-space: nowrap; }
-.is-mobile .personality input { width: clamp(52px, 18vw, 152px); }
+.is-mobile .personality #energy { width: clamp(52px, 18vw, 152px); }
 .is-mobile .edition-glyph { min-width: 44px; }
 @media (max-width: 700px) {
   .is-mobile .titlebar { flex-wrap: wrap; height: auto; min-height: 52px; row-gap: 0; }
@@ -43,10 +43,11 @@ body.is-mobile {
   .is-mobile .titlebar .personality {
     order: 1;
     width: 100%;
-    justify-content: center;
     border-top: 1px solid var(--write-line);
   }
-  .is-mobile .personality input { width: clamp(65px, 25vw, 152px); }
+  .is-mobile .personality #energy { width: clamp(52px, 17vw, 120px); }
+  .is-mobile .mode-song-player { flex: 1; justify-content: flex-end; }
+  .is-mobile #mode-song-position { width: min(22vw, 154px); height: 44px; }
 }
 @media (max-width: 480px) {
   .is-mobile .titlebar { column-gap: 5px; padding-inline: 8px; }
@@ -156,7 +157,7 @@ body.is-mobile {
   border-bottom-color: var(--write-line);
 }
 .is-mobile .document-toolbar > div { gap: 0; }
-.is-mobile #mode-song { width: 44px; }
+.is-mobile .mode-song-player button { width: 44px; }
 .is-mobile .cm-scroller { overscroll-behavior: contain; }
 .is-mobile .reading-view { padding: 16px; }
 .is-mobile .welcome { padding: 24px 20px; overflow: auto; max-height: 100%; }

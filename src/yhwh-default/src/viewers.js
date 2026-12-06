@@ -1,4 +1,5 @@
 import { mountPDF } from './pdf-viewer.js';
+import { mountVideo } from './video-player.js';
 import { registerWheelZoom } from './wheel-zoom.js';
 
 function button(label, action, text = label) {
@@ -26,7 +27,9 @@ export function mountViewer(host, file, { source, external, adjacent, mobile }) 
   root.append(tools, heading);
   host.append(root);
 
-  let handleKey, video, objectURL;
+  let handleKey, player, objectURL;
+  const isFullscreen = () => root.contains(document.fullscreenElement)
+    || root.classList.contains('viewer-fullscreen') || player?.video.webkitDisplayingFullscreen;
   const error = message => {
     if (signal.aborted) return;
     heading.hidden = false;
@@ -35,85 +38,61 @@ export function mountViewer(host, file, { source, external, adjacent, mobile }) 
   function leaveFullscreen() {
     root.classList.remove('viewer-fullscreen');
     if (root.contains(document.fullscreenElement)) document.exitFullscreen().catch(() => {});
-    if (video?.webkitDisplayingFullscreen) video.webkitExitFullscreen?.();
+    if (player?.video.webkitDisplayingFullscreen) player.video.webkitExitFullscreen?.();
   }
+  const exitFullscreen = () => isFullscreen() ? leaveFullscreen() : false;
   const toggleFullscreen = async () => {
-    if (root.contains(document.fullscreenElement) || root.classList.contains('viewer-fullscreen')) { leaveFullscreen(); return; }
+    if (exitFullscreen() !== false) return;
     try {
       if (root.requestFullscreen) { await root.requestFullscreen(); if (signal.aborted) leaveFullscreen(); return; }
-      if (video?.webkitEnterFullscreen) { video.webkitEnterFullscreen(); return; }
     } catch {}
-    if (!signal.aborted) root.classList.add('viewer-fullscreen');
+    if (signal.aborted) return;
+    try {
+      if (player?.video.webkitEnterFullscreen) { player.video.webkitEnterFullscreen(); return; }
+    } catch {}
+    root.classList.add('viewer-fullscreen');
   };
-  const actions = document.createElement('div');
-  actions.className = 'viewer-actions';
-  actions.append(button('Fullscreen', toggleFullscreen),
-    button(mobile ? 'Open or share' : 'Open in system app', external));
-  tools.append(actions);
+
+  function viewerActions() {
+    const actions = document.createElement('div');
+    actions.className = 'viewer-actions';
+    actions.append(button('Fullscreen', toggleFullscreen),
+      button(mobile ? 'Open or share' : 'Open in system app', external));
+    tools.append(actions);
+  }
 
   if (file.viewer === 'pdf') {
+    viewerActions();
     mountPDF(root, file, { signal, heading, tools, setKeyHandler: fn => { handleKey = fn; }, button })
       .catch(failure => error(`PDF preview unavailable. ${failure.message}`));
   } else {
     if (file.bytes) objectURL = URL.createObjectURL(new Blob([file.bytes], { type: file.mime }));
     const url = source || objectURL;
-    if (!url) error('This file is too large for the browser preview. Use Open or share.');
-    else if (file.viewer === 'image') handleKey = mountImage(root, tools, url, file, heading, error, adjacent, signal);
-    else {
-      video = document.createElement('video');
-      video.controls = true;
-      video.playsInline = true;
-      video.preload = 'metadata';
-      video.setAttribute('aria-label', file.name);
-      video.onloadedmetadata = () => { heading.hidden = true; };
-      video.onplaying = () => { heading.hidden = true; };
-      video.onerror = () => error('This video could not be played here. Try opening it in another app.');
-      root.append(video);
-      video.src = url;
-      const togglePlayback = () => {
-        if (video.paused) video.play().catch(() => error('Playback could not start.'));
-        else video.pause();
-      };
-      const speed = document.createElement('select');
-      speed.setAttribute('aria-label', 'Playback speed');
-      for (const value of [.5, .75, 1, 1.25, 1.5, 2]) speed.add(new Option(`${value}×`, value));
-      speed.value = '1';
-      speed.onchange = () => { video.playbackRate = Number(speed.value); };
-      tools.prepend(speed);
-      video.ondblclick = toggleFullscreen;
-      handleKey = event => {
-        if (event.ctrlKey || event.metaKey || event.altKey || video.error) return false;
-        switch (event.key.toLowerCase()) {
-          case ' ':
-          case 'k': if (!event.repeat) togglePlayback(); break;
-          case 'arrowleft':
-          case 'arrowright':
-            if (!Number.isFinite(video.duration)) return false;
-            video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + (event.key === 'ArrowLeft' ? -5 : 5)));
-            break;
-          case 'arrowup':
-          case 'arrowdown': video.volume = Math.max(0, Math.min(1, video.volume + (event.key === 'ArrowUp' ? .05 : -.05))); break;
-          case 'm': if (!event.repeat) video.muted = !video.muted; break;
-          default: return false;
-        }
-        return true;
-      };
+    if (url && file.viewer === 'video') {
+      player = mountVideo(root, tools, heading, url, file, { button, error, external, mobile, signal, toggleFullscreen, exitFullscreen });
+    } else {
+      viewerActions();
+      if (!url) error('This file is too large for the browser preview. Use Open or share.');
+      else handleKey = mountImage(root, tools, url, file, heading, error, adjacent, signal);
     }
   }
 
   return {
     root,
+    runKeyAction(id) { return player?.runKeyAction(id) || false; },
     handleKey(event) {
-      if (event.key === 'Escape' && root.classList.contains('viewer-fullscreen')) { leaveFullscreen(); return true; }
+      if (player) return player.handleKey(event);
+      if (event.key === 'Escape' && isFullscreen()) { leaveFullscreen(); return true; }
       if (event.key.toLowerCase() === 'f' && !event.ctrlKey && !event.metaKey && !event.altKey && file.viewer !== 'pdf') {
         if (!event.repeat) toggleFullscreen();
         return true;
       }
       return handleKey?.(event);
     },
-    hide() { video?.pause(); leaveFullscreen(); },
+    hide() { player?.video.pause(); leaveFullscreen(); },
     dispose() {
       controller.abort();
+      const video = player?.video;
       if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
       leaveFullscreen();
       if (objectURL) URL.revokeObjectURL(objectURL);

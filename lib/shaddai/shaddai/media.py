@@ -13,6 +13,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from .config import DEFAULTS
+from .terminal import Shell
 
 
 IMAGE_SUFFIXES = {
@@ -24,6 +25,34 @@ VIDEO_SUFFIXES = {
     ".mxf", ".ogv", ".vob", ".webm", ".wmv",
 }
 MEDIA_SUFFIXES = IMAGE_SUFFIXES | VIDEO_SUFFIXES
+
+
+def video_keys():
+    keys = {
+        "space": ("video-toggle-playback", ["cycle", "pause"]),
+        "m": ("video-toggle-mute", ["cycle", "mute"]),
+        "f": ("video-toggle-fullscreen", None),
+        "q": ("video-close", None),
+        "escape": ("video-close", None),
+        "bracketleft": ("video-speed-down", ["multiply", "speed", 1 / 1.25]),
+        "bracketright": ("video-speed-up", ["multiply", "speed", 1.25]),
+        "backspace": ("video-speed-reset", ["set", "speed", 1]),
+        "n": ("video-next", ["playlist-next", "weak"]),
+        "p": ("video-previous", ["playlist-prev", "weak"]),
+    }
+    for modifiers, seconds in (("", 10), ("shift/", 3), ("alt/", 10), ("ctrl/", 60), ("ctrl/alt/", 300)):
+        keys[modifiers + "left"] = (f"video-seek-backward-{seconds}", ["seek", -seconds, "relative+exact"])
+        keys[modifiers + "right"] = (f"video-seek-forward-{seconds}", ["seek", seconds, "relative+exact"])
+    for modifiers in ("", "ctrl/"):
+        keys[modifiers + "up"] = ("video-volume-up", ["add", "volume", 5])
+        keys[modifiers + "down"] = ("video-volume-down", ["add", "volume", -5])
+    for fallback, combo in zip(("h", "l", "j", "k", "shift/h", "shift/l"),
+                                ("shift/left", "shift/right", "alt/left", "alt/right", "ctrl/left", "ctrl/right")):
+        keys[fallback] = keys[combo]
+    return keys
+
+
+VIDEO_BINDINGS = video_keys()
 
 
 def media_kind(path, *, inspect_contents=False):
@@ -119,7 +148,7 @@ async def install_player(environment, profile):
     raise FileNotFoundError("mpv installation finished, but Shaddai could not find the player.")
 
 
-def player_command(program, paths, environment, bindings, *, console=False, address=None):
+def player_command(program, paths, environment, bindings, *, console=False, address=None, embedded=False):
     terminal = environment.get("TERM", "")
     kitty = terminal in ("xterm-kitty", "xterm-ghostty")
     true_color = kitty or environment.get("COLORTERM", "").lower() in ("truecolor", "24bit")
@@ -132,11 +161,81 @@ def player_command(program, paths, environment, bindings, *, console=False, addr
         "--script-opts=select-populate_menu_data=no",
         f"--vo={outputs}",
         f"--vo-tct-256={'yes' if terminal == 'linux' or not true_color else 'no'}",
-        "--input-terminal=yes", f"--input-conf={bindings}", "--msg-level=all=error",
+        "--msg-level=all=error", "--osc=no", "--term-osd=no", "--osd-level=0",
+        *(["--input-terminal=no", "--input-default-bindings=no", "--keep-open=yes"] if embedded
+          else ["--input-terminal=yes", f"--input-conf={bindings}"]),
         "--image-display-duration=inf",
         *([f"--input-ipc-server={address}"] if address else []),
         "--", *map(str, paths),
     ]
+
+
+class EmbeddedVideo:
+    properties = ("pause", "time-pos", "duration", "volume", "mute", "speed")
+
+    def __init__(self, program, paths, environment, directory, ended):
+        self.socket = TemporaryDirectory(prefix="shaddai-video-")
+        self.address = str(Path(self.socket.name) / "mpv.sock")
+        environment = {**environment, "TERM": "xterm-256color", "COLORTERM": os.environ.get("COLORTERM", "")}
+        environment.pop("DISPLAY", None)
+        environment.pop("WAYLAND_DISPLAY", None)
+        argv = player_command(program, paths, environment, None, address=self.address, embedded=True)
+        self.shell = Shell(0, program, directory, 0, environment=environment, argv=argv,
+                           program="Video", on_exit=ended)
+        self.state = {}
+        self.pending = []
+        self.writer = self.task = None
+        self.visible = True
+
+    def fit(self, columns, rows, app):
+        self.shell.fit(columns, rows, app.invalidate)
+        if self.shell.fd is not None and self.task is None:
+            self.task = app.create_background_task(self.observe(app))
+
+    def send(self, command):
+        if self.writer:
+            self.writer.write(json.dumps({"command": command}).encode() + b"\n")
+        elif not self.shell.exited:
+            self.pending.append(command)
+
+    def set_visible(self, visible):
+        if self.visible and not visible:
+            self.send(["set", "pause", True])
+        self.visible = visible
+
+    async def observe(self, app):
+        try:
+            while not self.shell.exited:
+                try:
+                    reader, self.writer = await asyncio.open_unix_connection(self.address)
+                    break
+                except (FileNotFoundError, ConnectionRefusedError):
+                    await asyncio.sleep(0.05)
+            else:
+                return
+            for index, name in enumerate(self.properties):
+                self.send(["observe_property", index, name])
+            for command in self.pending:
+                self.send(command)
+            self.pending.clear()
+            await self.writer.drain()
+            while line := await reader.readline():
+                event = json.loads(line)
+                if event.get("event") == "property-change":
+                    self.state[event["name"]] = event.get("data")
+                    app.invalidate()
+        except (OSError, ValueError):
+            pass
+        finally:
+            if self.writer:
+                self.writer.close()
+                self.writer = None
+
+    def close(self):
+        if self.task:
+            self.task.cancel()
+        self.shell.close()
+        self.socket.cleanup()
 
 
 class Playback:

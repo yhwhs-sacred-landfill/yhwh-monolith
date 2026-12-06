@@ -1,2 +1,2 @@
-// command: location
-export default api => api.run('location');
+// command: move-right
+export default api => api.run('move-right');

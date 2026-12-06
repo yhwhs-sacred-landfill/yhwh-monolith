@@ -41,6 +41,8 @@ or simply copy the three plugin files to your vault's plugin directory.
   normal workspace tab, preserving existing editor tabs. **Ctrl+B** toggles
   the command line in a horizontal split below the active workspace pane.
   Obsidian allows dragging, resizing and docking these views normally.
+- **F6** and **Shift+F6** cycle between the visible navigator, vault console,
+  and document. **Ctrl+Tab** uses Obsidian's normal tab switching.
 - **Alt+↑**, **←** and the first file row (`..`) go up a folder, stopping at the vault
   root. **↑/↓** selects entries; **Enter/→** opens them; **F2** renames.
   Right-click an entry to rename/move it or open it in a new tab.
@@ -49,6 +51,10 @@ or simply copy the three plugin files to your vault's plugin directory.
   in a small autosaving text editor with a language selector, syntax preview
   and JSON formatting. Files without extensions and shebang scripts work too.
   Unknown binary formats remain for their usual applications.
+- Videos use Obsidian's embedded player. Opening a video hides an open console
+  in its own split. Shift, Alt, or Ctrl with Left/Right seeks 3, 10, or 60
+  seconds. Space plays or pauses, Up/Down changes volume, M mutes, and F
+  toggles fullscreen.
 - The active file's folder, navigator, console and directory stay in sync by
   default. Turn off **Follow active file** to keep browsing independently.
 - **3D** opens a WebGL constellation of the current folder. Drag to orbit,
@@ -69,8 +75,10 @@ verified. The plugin uses public Obsidian APIs and browser APIs only.
 Linux and macOS, run **YHWH: Manage ~/.bshrc** from the command palette to
 install, refresh, edit, or connect the host shell setup with `yhwh` on PATH.
 
-Press **F12**, **Alt+?**, or **?** in the Navigator to capture a shortcut
-for a YHWH action. **YHWH: Keyboard bindings** is also in the command palette.
+Press **?** outside a text field to open YHWH Hotkeys. **Help rebinding
+recently triggered key combos** shows up to 16 recent shortcuts from this
+session, including default and user bindings. **F12**, **Alt+?**, and the
+**YHWH: Hotkeys** palette command also open the binding editor.
 Changes use `# yhwh-key` lines in `~/.bshrc` when `yhwh` is on PATH on Linux
 or macOS, and `.bshrc` at the vault root on other hosts. Use Obsidian's
 Hotkeys settings for other Obsidian commands.

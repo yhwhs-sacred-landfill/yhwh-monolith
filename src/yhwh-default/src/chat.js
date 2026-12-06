@@ -57,6 +57,7 @@ export function mountChat(element, { active, address, level, energy, mobile, arc
   element.innerHTML = `<div class="chat-header">
     <button type="button" data-history-toggle aria-expanded="false" aria-controls="yhwh-chat-history">History</button>
     <button type="button" data-new-chat>＋ New conversation</button>
+    ${mobile ? '<button type="button" data-command="slash-commands"><kbd>/</kbd> Commands</button><button type="button" data-command="shortcut-guide"><kbd>?</kbd> Shortcuts</button>' : ''}
     <button type="button" data-command="chat-close" aria-label="Close conversation" title="Close conversation">×</button>
   </div>
   <div class="chat-layout">

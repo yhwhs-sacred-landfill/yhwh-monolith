@@ -12,13 +12,16 @@ async function config(directory, globalOnly) {
   config.keys = await keys.load(config);
   const contexts = {
     files: ['files'], editor: ['editor'], markdown: ['editor', { markdown: true }],
-    terminal: ['terminal'], document: ['document'],
+    terminal: ['terminal'], document: ['document'], video: ['video'],
   };
+  function portable({ source, spec, inherited, ...binding }) {
+    return inherited ? { ...binding, inherited: portable(inherited) } : binding;
+  }
   const dispatch = Object.fromEntries(Object.entries(contexts).map(([name, args]) => [name,
-    effectiveKeys(config, ...args).map(({ source, spec, ...binding }) => binding),
+    effectiveKeys(config, ...args).map(portable),
   ]));
   return {
-    ...config, keys: config.keys.bindings.map(({ source, ...binding }) => binding), dispatch,
+    ...config, keys: config.keys.bindings.map(portable), dispatch,
     locations: await configLocations(directory, options), environment: config.environment,
     warnings: [...config.warnings, ...config.keys.warnings],
   };

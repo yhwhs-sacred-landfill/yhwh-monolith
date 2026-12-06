@@ -8,6 +8,46 @@ const { promisify } = require('node:util');
 const exec = promisify(execFile);
 const variant = process.env.YHWH_TEST_INTERFACE === 'three' ? 'three' : 'default';
 const root = path.resolve(__dirname, variant === 'three' ? '../../yhwh-three' : '..');
+
+async function installSongPlayerFixture(bin) {
+  await fs.writeFile(path.join(bin, 'mpv'), `#!/usr/bin/env node
+const assert = require('node:assert/strict');
+const { Socket } = require('node:net');
+const { createInterface } = require('node:readline');
+const args = process.argv.slice(2);
+assert.ok(args.includes('--vid=no') && args.includes('--input-ipc-client=fd://3'));
+const songs = args.filter(arg => arg.startsWith('https:'));
+assert.deepEqual(songs.map(song => new URL(song).searchParams.get('v')), [
+  'PVjiKRfKpPI', 'NieC8KA0EvI', 'tH2w6Oxx0kQ', 'GXFSK0ogeg4', 'vEOZLQ3d1FI',
+]);
+assert.equal(args[args.indexOf(songs[1]) - 1], '--start=140');
+const socket = new Socket({ fd: 3 });
+const properties = { 'playlist-pos': 0, pause: false, duration: 240, 'time-pos': 5,
+  'loop-playlist': args.includes('--loop-playlist=inf') ? 'inf' : 'no', 'loop-file': 'no' };
+function respond(name) {
+  socket.write(JSON.stringify({ event: 'property-change', name, data: properties[name] }) + '\\n');
+}
+createInterface({ input: socket }).on('line', line => {
+  const [action, value, data] = JSON.parse(line).command;
+  if (action === 'observe_property') return respond(data);
+  if (action === 'cycle') { properties[value] = !properties[value]; return respond(value); }
+  if (action === 'set_property') { properties[value] = data; return; }
+  if (action !== 'seek') return;
+  properties['time-pos'] = value;
+  if (value === properties.duration) {
+    if (properties['loop-file'] !== 'inf') {
+      properties['playlist-pos']++;
+      if (properties['playlist-pos'] === songs.length && properties['loop-playlist'] === 'no') return socket.destroy();
+      properties['playlist-pos'] %= songs.length;
+    }
+    properties['time-pos'] = properties['playlist-pos'] === 1 ? 140 : 0;
+    respond('playlist-pos'); respond('duration');
+  }
+  respond('time-pos');
+});
+`, { mode: 0o755 });
+}
+
 (async () => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'yhwh-desktop-test-'));
   const directory = path.join(temp, 'files'), nested = path.join(directory, 'nested');
@@ -53,6 +93,7 @@ palette = 1=#f2777a
 CONFIG
 `, { mode: 0o755 });
   env.PATH = bin + path.delimiter + env.PATH;
+  if (process.platform !== 'win32') await installSongPlayerFixture(bin);
   const chatFixture = path.join(temp, 'codex fixture');
   await fs.writeFile(chatFixture, `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -123,22 +164,51 @@ process.stdin.on('data', chunk => {
     assert.match(await page.locator('.welcome').innerText(), /Welcome to We\./);
     assert.ok((await page.locator('.welcome').textContent()).includes(JSON.parse(sourceWords).welcomeBody));
     assert.equal(await page.locator('.personality').isVisible(), true);
-    const youtube = 'https://www.youtube.com/embed/**';
-    await page.route(youtube, route => route.fulfill({ contentType: 'text/html', body: '<p>YouTube player fixture</p>' }));
-    const playSong = page.getByRole('button', { name: 'Play Genesis YHWH song' });
-    const video = page.locator('iframe[title="Genesis YHWH song"]');
-    const player = page.frameLocator('iframe[title="Genesis YHWH song"]');
-    const originalTab = await page.evaluate(() => window.YHWH.active().id);
-    await playSong.click();
-    await player.getByText('YouTube player fixture').waitFor();
-    assert.equal(await video.getAttribute('src'), 'https://www.youtube.com/embed/PVjiKRfKpPI?autoplay=1');
-    assert.equal(await page.getByRole('button', { name: 'Open on YouTube' }).getAttribute('data-url'), 'https://www.youtube.com/watch?v=PVjiKRfKpPI');
-    await playSong.click();
-    assert.equal(await page.evaluate(() => window.YHWH.tabs.length), 2);
-    await run('close-tab');
-    assert.equal(await video.count(), 0);
-    assert.equal(await page.evaluate(() => window.YHWH.active().id), originalTab);
-    await page.unroute(youtube);
+    if (process.platform !== 'win32') {
+      const play = page.locator('#mode-song');
+      const progress = page.getByRole('slider', { name: 'Song position' });
+      const repeat = page.locator('#mode-song-repeat');
+      const playbackButton = (action, mode) => page.getByRole('button', { name: `${action} ${mode} YHWH song` });
+      const originalTab = await page.evaluate(() => window.YHWH.active().id);
+      const originalBox = await play.boundingBox();
+      await playbackButton('Play', 'Genesis').click();
+      await playbackButton('Pause', 'Genesis').waitFor();
+      await page.waitForFunction(() => document.querySelector('#mode-song-position').value === '5');
+      assert.deepEqual(await play.boundingBox(), originalBox);
+      assert.ok((await repeat.boundingBox()).x < (await progress.boundingBox()).x);
+      assert.ok((await progress.boundingBox()).x < originalBox.x);
+      assert.ok(originalBox.x < (await page.locator('label[for="energy"]').boundingBox()).x);
+      assert.equal(await page.evaluate(() => window.YHWH.tabs.length), 1);
+      assert.equal(await page.locator('iframe').count(), 0);
+      await run('new-tab');
+      await playbackButton('Pause', 'Genesis').click();
+      await playbackButton('Resume', 'Genesis').click();
+      await playbackButton('Pause', 'Genesis').waitFor();
+      await run('close-tab');
+      assert.equal(await page.evaluate(() => window.YHWH.active().id), originalTab);
+      await progress.press('ArrowRight');
+      await page.waitForFunction(() => document.querySelector('#mode-song-position').getAttribute('aria-valuetext') === '0:06 of 4:00');
+      const advanceThrough = async modes => {
+        for (const mode of modes) {
+          await progress.press('End');
+          await playbackButton('Pause', mode).waitFor();
+          await page.waitForFunction(() => !document.querySelector('#mode-song-position').disabled);
+        }
+      };
+      assert.equal(await repeat.getAttribute('aria-label'), 'Repeat all');
+      await advanceThrough(['Exodus', 'Dawkins', 'Nietzsche', 'Samuel', 'Genesis']);
+      await repeat.click();
+      assert.equal(await repeat.getAttribute('aria-label'), 'Repeat one');
+      await progress.press('End');
+      await page.waitForFunction(() => document.querySelector('#mode-song-position').value === '0');
+      await playbackButton('Pause', 'Genesis').waitFor();
+      await repeat.click();
+      assert.equal(await repeat.textContent(), '1×');
+      await advanceThrough(['Exodus', 'Dawkins', 'Nietzsche', 'Samuel']);
+      await progress.press('End');
+      await playbackButton('Play', 'Genesis').waitFor();
+      assert.equal(await progress.isVisible(), false);
+    }
     assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen()), false);
     const windowManager = require('node:child_process').spawnSync('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'], { encoding: 'utf8' });
     if (process.platform !== 'linux' || windowManager.stdout?.includes('window id #') || (!process.env.DISPLAY && process.env.WAYLAND_DISPLAY)) {
@@ -401,7 +471,7 @@ process.stdin.on('data', chunk => {
     assert.equal(await nestedRow.getAttribute('aria-selected'), 'true');
     await nestedRow.locator('[data-expand-folder][aria-expanded="true"]').waitFor();
     assert.equal(await page.evaluate(() => window.YHWH.active().cwd), directory);
-    await page.keyboard.press('Control+1');
+    await page.getByRole('button', { name: 'Icon view', exact: true }).click();
     await page.locator('#file-list[data-view="icons"]').waitFor();
     assert.equal(await nestedRow.getAttribute('aria-expanded'), 'true');
     assert.equal(await nestedRow.getAttribute('aria-selected'), 'true');
@@ -409,7 +479,7 @@ process.stdin.on('data', chunk => {
     assert.equal(await nestedRow.getAttribute('aria-expanded'), 'false');
     assert.equal(await nestedRow.getAttribute('aria-selected'), 'true');
     assert.equal(await page.evaluate(() => window.YHWH.active().cwd), directory);
-    await page.keyboard.press('Control+2');
+    await page.getByRole('button', { name: 'List view', exact: true }).click();
     await page.locator('#file-list[data-view="list"]').waitFor();
     await nestedRow.locator('.file-name').click();
     await nestedRow.locator('[data-expand-folder][aria-expanded="true"]').waitFor();
@@ -452,7 +522,7 @@ process.stdin.on('data', chunk => {
     await page.keyboard.press('Control+l');
     assert.equal(await page.locator('#location').evaluate(el => el === document.activeElement), false);
     await run('toggle-terminal');
-    await page.keyboard.press('Control+l');
+    await page.keyboard.press('Alt+o');
     assert.equal(await page.locator('#location').evaluate(el => el === document.activeElement), true);
     await run('toggle-navigation'); // Hide the remaining file panel, then open both.
     await page.keyboard.press('Control+Shift+d');
@@ -547,7 +617,8 @@ process.stdin.on('data', chunk => {
     await page.waitForFunction(() => document.activeElement === window.YHWH.active().terminal.textarea);
     await page.keyboard.type(`cd '${nested}'`); await page.keyboard.press('Enter');
     await page.waitForFunction(directory => window.YHWH.active().cwd === directory, nested);
-    await page.keyboard.press('Alt+ArrowUp');
+    await run('focus-files');
+    await page.keyboard.press('Alt+Backspace');
     await page.waitForFunction(directory => window.YHWH.active().cwd === directory, directory);
     await page.evaluate(() => window.YHWH.active().terminal.focus());
     await page.keyboard.type("printf 'SYNC:%s\\n' \"$PWD\""); await page.keyboard.press('Enter');
@@ -765,12 +836,53 @@ process.stdin.on('data', chunk => {
     assert.equal(await terminalHeight(), originalHeight);
     await page.waitForFunction(() => document.activeElement.matches('#terminal-eternal .xterm-helper-textarea'));
     const eternalId = await page.evaluate(() => window.YHWH.active().eternalSession.id);
+    const eternalTab = await page.evaluate(() => window.YHWH.tabs.indexOf(window.YHWH.active()) + 1);
+    await run('new-tab');
+    const otherTab = await page.evaluate(() => window.YHWH.tabs.indexOf(window.YHWH.active()) + 1);
+    await page.keyboard.press(`Control+${eternalTab}`);
+    await page.waitForFunction(() => document.activeElement.matches('#terminal-eternal .xterm-helper-textarea'));
+    await page.keyboard.press(`Alt+${otherTab}`);
+    await page.waitForFunction(position => window.YHWH.active() === window.YHWH.tabs[position - 1], otherTab);
+    await page.keyboard.press(`Alt+${eternalTab}`);
+    await page.waitForFunction(id => window.YHWH.active().eternalSession?.id === id
+      && document.activeElement.matches('#terminal-eternal .xterm-helper-textarea'), eternalId);
+    assert.equal(await page.locator('#eternal-agent').textContent(), 'Codex');
+    assert.match(await page.locator('#eternal-mode').textContent(), /^(Genesis|Samuel)$/);
+    const shellDialog = page.locator('#dialog');
+    await page.keyboard.press('?');
+    await shellDialog.getByRole('heading', { name: 'Keyboard shortcuts' }).waitFor();
+    await shellDialog.getByRole('button', { name: /Configure (hot)?keys/i }).click();
+    await shellDialog.getByRole('heading', { name: 'Hotkeys', exact: true }).waitFor();
+    await shellDialog.getByRole('button', { name: 'Close dialog' }).click();
+    await eternalInput.focus();
+    await page.keyboard.press('/');
+    const filter = shellDialog.getByRole('searchbox', { name: 'Filter slash commands' });
+    await filter.pressSequentially('name');
+    await filter.press('Enter');
+    await shellDialog.getByLabel('Name', { exact: true }).fill('review-changes');
+    await shellDialog.getByLabel('When to use this skill').fill('Review patches.');
+    await shellDialog.getByRole('button', { name: 'Create' }).click();
+    await shellDialog.waitFor({ state: 'hidden' });
+    assert.match(await fs.readFile(path.join(beforeEternal.cwd, '.agents/skills/review-changes/SKILL.md'), 'utf8'), /description: "Review patches\."/);
+    await eternalInput.focus();
+    await page.keyboard.press('/');
+    await shellDialog.getByRole('button', { name: /\/place/ }).click();
+    await shellDialog.getByRole('heading', { name: 'Add place' }).waitFor();
+    await shellDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await eternalInput.focus();
+    await page.keyboard.press('/');
+    await filter.pressSequentially('status');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const buffer = window.YHWH.active().eternalSession?.terminal.buffer.active;
+      return buffer && Array.from({ length: buffer.length }, (_, i) => buffer.getLine(i).translateToString(true)).join('\n').includes('CODEX FIXTURE ANSWER: /status');
+    });
     await page.keyboard.press('Control+l');
     await page.waitForFunction(() => {
       const buffer = window.YHWH.active().eternalSession?.terminal.buffer.active;
       return buffer && Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index).translateToString(true)).join('\n').includes('CODEX FIXTURE CTRL-L');
     });
-    await page.keyboard.press('Control+Shift+ArrowUp');
+    await page.keyboard.press('Alt+Shift+k');
     const resizedHeight = await terminalHeight();
     assert.ok(resizedHeight > originalHeight);
     await selector.selectOption('initial');
@@ -811,11 +923,11 @@ process.stdin.on('data', chunk => {
     await page.locator('[data-category=appearance]').click();
     await page.locator('#settings-form input[name=ui_font_size]').fill('18');
     await page.locator('#settings-form input[name=font_size]').fill('18'); await page.locator('#settings-form .primary').click(); await page.locator('#dialog').waitFor({ state: 'hidden' });
-    const savedRc = path.join(config, 'etc/settings.d', variant === 'three' ? 'rc.three' : 'rc');
+    const savedRc = path.join(config, 'etc/settings.d', 'rc');
     assert.match(await fs.readFile(savedRc, 'utf8'), /font_size='18'/);
     assert.equal((await exec(env.YHWH_SHELL, ['--noprofile', '--norc', '-c', '. "$1"; printf "%s" "$font_size"', 'bash', savedRc])).stdout, '18');
     assert.equal(await page.locator('html').evaluate(el => getComputedStyle(el).fontSize), '18px');
-    console.log('✓ folder tree, terminal-first Ctrl+L, quiet help, categorized settings, inbox, walk, saved conversations and interactive Codex');
+    console.log('✓ folder tree, native terminal Ctrl+L, quiet help, categorized settings, inbox, walk, saved conversations and interactive Codex');
     const win = await app.browserWindow(page); await win.evaluate(win => win.setSize(900, 650));
     await page.screenshot({ path: path.join(artifacts, '07-compact.png') });
     const documentHeight = await page.locator('#documents').evaluate(element => ({ height: element.getBoundingClientRect().height, minimum: getComputedStyle(element).minHeight }));
@@ -835,6 +947,11 @@ process.stdin.on('data', chunk => {
       return [backend_agent, backend_permissions, backend_reasoning];
     });
     assert.deepEqual(savedBackend, [chatFixture, 'workspace-write', 'high']);
+    await page.waitForFunction(() => document.body.dataset.level === 'samuel');
+    await page.evaluate(async () => {
+      await window.yhwh.call('settings:save', { backend_permissions: 'yolo' }, '/');
+      await window.YHWH.refresh();
+    });
     await page.evaluate(() => window.YHWH.showVerse('Genesis 18:1'));
     await page.locator('.verse-selection summary').click();
     assert.equal(await page.locator('.verse-selection .verse-commentary-text').textContent(), commentary);

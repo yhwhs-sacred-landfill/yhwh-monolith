@@ -1,3 +1,6 @@
+.workspace-tabs.yhwh-console-hidden-for-video { display: none; }
+.workspace-leaf-content[data-type="video"] .view-header-title-container { visibility: hidden; }
+
 .yhwh {
   --yhwh-accent: #b7a1ef;
   box-sizing: border-box;

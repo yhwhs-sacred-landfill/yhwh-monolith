@@ -322,9 +322,9 @@ class Browser:
 
     def keys(self):
         keys = KeyBindings()
-        for strokes, _, action in self.shortcuts():
+        for strokes, title, action in self.shortcuts():
             for key in strokes.split():
-                keys.add(key)(lambda event, action=action: self.workspace.attempt(action))
+                keys.add(key)(lambda event, action=action, title=title: self.workspace.trigger_key(event, action, title))
         return keys
 
     def shortcuts(self):

@@ -32,6 +32,9 @@ F6 = b"\x1b[17~"
 F10 = b"\x1b[21~"
 F1_LINUX = b"\x1b[[A"
 TERMINAL = b"\x02"
+FOCUS_FILES = b"\x1b[50;7u"
+FOCUS_EDITOR = b"\x1b[49;7u"
+FOCUS_TERMINAL = b"\x1b[51;7u"
 
 
 class WorkspaceTTY:
@@ -139,10 +142,10 @@ class WorkspaceTests(unittest.TestCase):
         tty.shows("Alt+L Focus right")
         tty.send(b"j" + F1_LINUX)
         tty.shows("Help & keys")
-        tty.shows("Alt+F, Alt+1, Ctrl+Alt+2  Focus Files")
-        tty.shows("Alt+T, Alt+3, Ctrl+Alt+3  Focus Terminal")
+        tty.shows("Alt+F, Ctrl+Alt+2  Focus Files")
+        tty.shows("Alt+T, Ctrl+Alt+3  Focus Terminal")
         tty.send(b"\x1b[4~")
-        tty.shows("Settings → Keys adjusts panel keys and resize steps.")
+        tty.shows("Settings → Hotkeys edits bindings. Pane sizing sets the resize step.")
         tty.send(b"q")
         tty.shows(": Command line")
         tty.send(b":help\r")
@@ -183,7 +186,9 @@ class WorkspaceTests(unittest.TestCase):
         bshrc = Path(home.name) / ".bshrc"
         bshrc.write_text("# My settings\n")
         _, tty = self.start(env={"HOME": home.name})
-        tty.send(b"\x1b2\x1b[24~")
+        tty.send(FOCUS_EDITOR + b"\x1b[24~")
+        tty.shows("Hotkeys · search a command or key")
+        tty.send(b"Capture a key combination\r")
         tty.shows("Press a keyboard combination")
         tty.send(b"\x1b[19~")  # F8
         tty.shows("f8 · Larger Linux console font")
@@ -191,12 +196,17 @@ class WorkspaceTests(unittest.TestCase):
         tty.shows("Saved f8 in ~/.bshrc.")
         self.assertEqual(bshrc.read_text(), "# My settings\n# yhwh-key f8 focus-files\n")
         tty.send(b"\x1b[19~?")
+        tty.shows("Help & keys")
+        tty.send(b"\x1b")
+        tty.shows(": Command line")
+        tty.send(b"\x1b[24~")
+        tty.send(b"Capture a key combination\r")
         tty.shows("Press a keyboard combination")
         tty.send(b"\x1b[19~Disable combination\r")
         tty.shows("Saved f8 in ~/.bshrc.")
         self.assertEqual(bshrc.read_text(), "# My settings\n# yhwh-key f8 off\n")
 
-    def test_alt_left_steps_back_through_mail_catalog(self):
+    def test_alt_bracket_steps_back_through_mail_catalog(self):
         _, tty = self.start()
         tty.send(b"\x1bpToggle developer mode\r\x1bm")
         tty.shows("All emails")
@@ -204,7 +214,7 @@ class WorkspaceTests(unittest.TestCase):
         tty.shows("All emails · YHWH-ness")
         tty.send(b"Genesis\r")
         tty.shows("All emails · Genesis")
-        key = b"\x1b[1;3D"
+        key = b"\x1b[91;3u"
         tty.send(key)
         tty.shows("All emails · YHWH-ness")
         tty.send(key)
@@ -243,7 +253,7 @@ class WorkspaceTests(unittest.TestCase):
         yhwh("set", "at", "1", "1", "Notes")
         self.assertEqual(yhwh("get", "at", "1", "1").strip(), str(root / "Notes"))
         self.assertEqual(yhwh("get", "at", "1", "2").strip(), str(root))
-        tty.send(b"\x1b[5;5~\x1b1")  # Ctrl+Page Up, Alt+1
+        tty.send(b"\x1b[5;5~" + FOCUS_FILES)
         tty.shows("Notes")
         tty.send(b"@")
         tty.shows("alpha.md")
@@ -263,7 +273,7 @@ class WorkspaceTests(unittest.TestCase):
         tty.shows("A   B")
         tty.send(b"\x1b\t")
         tty.shows(": Command line")
-        tty.send(b"\x1b3")
+        tty.send(b"\x1bj")
         tty.shows("Alt+K Focus up")
         tty.send(b"printf '%s\\n' readm\t\r")
         tty.exact_line("readme.txt")
@@ -285,23 +295,23 @@ class WorkspaceTests(unittest.TestCase):
     def test_pane_programs_keep_the_files_editor_and_shell_behind_them(self):
         _, tty = self.start()
         tty.shows("Shell 1")
-        tty.send(b"\x1b3value=preserved; echo shell-ready\r")
+        tty.send(FOCUS_TERMINAL + b"value=preserved; echo shell-ready\r")
         tty.exact_line("shell-ready")
-        tty.send(b"\x1b1:run echo files-program\r")
+        tty.send(FOCUS_FILES + b":run echo files-program\r")
         tty.shows("Enter Back")
         tty.wait_for(lambda lines: any(line.partition("│")[0].strip() == "files-program" for line in lines))
-        tty.send(b"\r\x1b2\x1bx")
+        tty.send(b"\r" + FOCUS_EDITOR + b"\x1bx")
         tty.shows("Run in Editor")
         tty.send(b"echo editor-program\r")
         tty.exact_line("editor-program")
         tty.shows("Enter Back")
-        tty.send(b"q\x1b3\x1bx")
+        tty.send(b"q" + FOCUS_TERMINAL + b"\x1bx")
         tty.shows("Run in Terminal")
         tty.send(b'echo terminal-program; read word; echo "got $word"\r')
         tty.exact_line("terminal-program")
-        tty.send(b"\x1b1")
+        tty.send(FOCUS_FILES)
         tty.shows("readme.txt")
-        tty.send(b"\x1b3answer\r")
+        tty.send(FOCUS_TERMINAL + b"answer\r")
         tty.exact_line("got answer")
         tty.send(b"\x1bw")
         tty.shows("Shell 1")
@@ -322,14 +332,14 @@ class WorkspaceTests(unittest.TestCase):
         (root / "Europe").mkdir()
         (root / "Europe/eu-marker.txt").write_text("a file in the other directory")
         tty.shows("Shell 1")
-        tty.send(b"\x1b3c eu\r")
+        tty.send(FOCUS_TERMINAL + b"c eu\r")
         tty.exact_line("now Europe")
         tty.shows("eu-marker.txt")
-        tty.send(b"\x1b1h")
+        tty.send(FOCUS_FILES + b"h")
         tty.exact_line(f"now {root.name}")
-        tty.send(b'\x1b3echo "$EDITOR"\r')
+        tty.send(FOCUS_TERMINAL + b'echo "$EDITOR"\r')
         tty.exact_line("vim")
-        tty.send(b"\x1b1:open readme.txt\r")
+        tty.send(FOCUS_FILES + b":open readme.txt\r")
         tty.shows("Vim insert")
         tty.quit()
 
@@ -512,9 +522,12 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         self.assertEqual((root / "readme.txt").read_text(), "Plain text documen!t\n")
 
     def test_hidden_shell_keeps_state_and_maximizing_resizes_the_pty(self):
-        _, tty = self.start()
+        _, tty = self.start(env={"yhwh_key_terminal_grow": "ctrl/shift/up"})
         tty.shows("Shell 1")
 
+        tty.send(TERMINAL)
+        tty.send(b"printf 'MAXIMIZED: '; stty size\r")
+        tty.exact_line("MAXIMIZED: 27 80")
         tty.send(TERMINAL)
         tty.wait_for(lambda lines: not any("Shell 1" in line for line in lines))
         tty.send(b"\x1b[96;5u")
@@ -522,10 +535,13 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.send(b"export SHADDAI_TEST=kept; stty size\r")
         tty.exact_line("9 80")
 
-        tty.send(TERMINAL)
+        tty.send(b"\x1b[1;6A")  # Ctrl+Shift+Up changes the split height.
+        tty.send(TERMINAL + TERMINAL)
         tty.wait_for(lambda lines: not any("Shell 1" in line for line in lines))
         tty.send(TERMINAL)
         tty.shows("New shell")
+        tty.send(b"printf 'RESTORED: '; stty size\r")
+        tty.exact_line("RESTORED: 10 80")
         tty.send(b'printf "state-%s\\n" "$SHADDAI_TEST"\r')
         tty.exact_line("state-kept")
 
@@ -575,7 +591,11 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.shows("An Obsidian-style note")
         self.assertTrue(any("readme.txt" in line and "alpha.md" in line for line in tty.screen.display))
 
-        tty.send(b"\x1b[")
+        tty.send(b"\x1b1")
+        tty.shows("Edited: Plain text document")
+        tty.send(FOCUS_FILES + b"\x1b[50;5u")  # Ctrl+2 from Files.
+        tty.shows("An Obsidian-style note")
+        tty.send(b"\x1b[49;5u")  # Ctrl+1 from the document.
         tty.shows("Edited: Plain text document")
         tty.send(b"\x13")
         tty.shows("Saved readme.txt")
@@ -583,7 +603,7 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
 
         tty.resize(12, 45)
         tty.shows("Edited: Plain text document")
-        tty.send(b"\x1b3")
+        tty.send(FOCUS_TERMINAL)
         tty.shows("Shell 1")
         tty.send(b"stty size\r")
         tty.exact_line("9 45")
@@ -664,9 +684,9 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
     def test_shared_files_shortcuts_and_terminal_mouse(self):
         _, tty = self.start(env={"yhwh_terminal": "false"})
         tty.shows("readme.txt")
-        tty.send(b"\x1b[49;5u")
+        tty.send(b"\x1bpFiles: Icon view\r")
         tty.shows("Icon view")
-        tty.send(b"\x1b[50;5u")
+        tty.send(b"\x1bpFiles: List view\r")
         tty.shows("List view")
 
         def click(name):
@@ -693,7 +713,7 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.shows("Markdown Source")
         tty.send(b"\x12")
         tty.shows("alpha.md · Reading")
-        tty.send(b"\x1b1:initial\r")
+        tty.send(FOCUS_FILES + b":initial\r")
         tty.shows("Initial ›")
         tty.send(b"echo Hello | grep Hello\r")
         tty.shows("Initial · Output")

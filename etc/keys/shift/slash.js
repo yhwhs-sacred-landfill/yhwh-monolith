@@ -1,2 +1,2 @@
-// command: hotkeys
-export default api => api.run('hotkeys');
+// command: shortcut-guide
+export default api => api.run('shortcut-guide');

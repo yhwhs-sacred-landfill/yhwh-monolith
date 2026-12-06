@@ -27,7 +27,7 @@ module.exports = async function checkMailPreview(page) {
   await page.locator('.mail-attachment img').waitFor();
   assert.equal(await page.locator('.mail-message time').count(), 0);
   assert.equal(await page.locator('.mail-message [data-edit-word], .mail-message [data-edit-commentary]').count(), 0);
-  await page.keyboard.press('Alt+ArrowLeft');
+  await page.keyboard.press('Alt+BracketLeft');
   assert.equal(await picker.inputValue(), 'yue');
   await page.locator('[data-preview-letter="name-yue"]').click();
   assert.match(await page.locator('.mail-address').innerText(), /yhwh@thedynamiclinker\.com.*jewvacation@gmail\.com/);

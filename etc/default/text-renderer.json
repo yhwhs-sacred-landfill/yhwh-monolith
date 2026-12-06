@@ -123,6 +123,7 @@
   "ctrl-e": "Ctrl+E",
   "expand-file-manager": "Expand file manager",
   "ctrl-d": "Ctrl+D",
+  "cycle-terminal": "Cycle terminal size",
   "toggle-terminal": "Toggle terminal",
   "ctrl-b-ctrl-alt-shift-t": "Ctrl+B / Ctrl+` / Alt+Shift+T",
   "expand-terminal": "Expand terminal",

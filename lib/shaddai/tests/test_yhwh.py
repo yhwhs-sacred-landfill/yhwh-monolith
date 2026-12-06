@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from time import time
 import unittest
 
-from test_workspace import LAUNCHER, REPO, WorkspaceTTY, F10
+from test_workspace import LAUNCHER, REPO, WorkspaceTTY, F10, FOCUS_FILES
 from shaddai.services import process_confined
 from shaddai.yhwh import settings_file
 
@@ -201,33 +201,34 @@ class YhwhTTYTests(unittest.TestCase):
     def test_panel_shortcuts_cycle_and_resize_from_inside_the_shell(self):
         put(self.user / "rc", "/\n    terminal=false\n")
         tty = self.launch()
-        ctrl_up, ctrl_down = b"\x1b[1;5A", b"\x1b[1;5B"
-        tty.send(ctrl_up)
+        tty.send(b"\x1bj")
         tty.shows("Shell 1")
         shell_row = lambda lines: next((i for i, line in enumerate(lines) if "Shell 1" in line), -1)
         split = shell_row(tty.screen.display)
-        tty.send(b"\x1b[1;6A")
+        tty.send(b"\x1bK")
         tty.wait_for(lambda lines: shell_row(lines) == split - 1)
-        tty.send(b"\x1b[1;6B")
+        tty.send(b"\x1bJ")
         tty.wait_for(lambda lines: shell_row(lines) == split)
-        tty.send(b"\x1b[1;8A")
+        tty.send(b"\x1b[107;4u")
         tty.wait_for(lambda lines: shell_row(lines) == split - 1)
-        tty.send(ctrl_up)
+        for sequence in (b"\x1b[1;5D", b"\x1b[1;3C"):
+            tty.send(b"IFS= read -rsn6 key; printf 'arrow=%q\\n' \"$key\"\r" + sequence)
+            tty.exact_line("arrow=$'\\E" + sequence[1:].decode() + "'")
+        self.assertEqual(shell_row(tty.screen.display), split - 1)
+        tty.send(b"\x02")
         tty.wait_for(lambda lines: shell_row(lines) == 1)
-        tty.send(ctrl_down)
+        tty.send(b"\x02")
+        tty.wait_for(lambda lines: shell_row(lines) == -1)
+        tty.send(b"\x02")
         tty.wait_for(lambda lines: shell_row(lines) == split - 1)
-        tty.send(ctrl_down)
+        tty.send(b"\x1b[96;5u")
         tty.wait_for(lambda lines: shell_row(lines) == -1)
         files_width = lambda lines: next(line.strip().index("│") for line in lines if "Untitled" in line)
         width = files_width(tty.screen.display)
-        tty.send(b"\x1b[1;6C")
+        tty.send(b"\x1bL")
         tty.wait_for(lambda lines: files_width(lines) == width + 3)
-        tty.send(b"\x1b[1;6D")
+        tty.send(b"\x1bH")
         tty.wait_for(lambda lines: files_width(lines) == width)
-        tty.send(b"\x1b[1;5C")
-        tty.shows("Places")
-        tty.send(b"\x1b[1;5D")
-        tty.wait_for(lambda lines: not any("Places" in line for line in lines))
 
     def test_launcher_uses_the_global_default_directory(self):
         destination = self.work / "Start here"
@@ -408,9 +409,11 @@ printf 'Codex received input\\n'
         tty.shows("Command (help for keys)")
         tty.send(b"cd sub folder\r")
         tty.shows("↗  sub folder")
+        tty.send(b"\x14\x1b1")
         self.command(tty, "Eternal")
         tty.shows(f"Codex in {work}")
-        instructions = (REPO / "etc/chat/AGENTS.md").read_text(encoding="utf-8")
+        chat = REPO / "etc/chat"
+        instructions = (chat / "AGENTS.md").read_text(encoding="utf-8").rstrip() + "\n\n" + (chat / "samuel.md").read_text(encoding="utf-8")
         launched_argv = argv.read_bytes()
         self.assertEqual(launched_argv.decode().split("\0")[:-1], [
             "-c", "developer_instructions=" + json.dumps(instructions, ensure_ascii=False),
@@ -421,9 +424,13 @@ printf 'Codex received input\\n'
             return next(i for i, line in enumerate(tty.screen.display) if " Initial " in line and " Eternal " in line)
 
         original_row = terminal_row()
-        tty.send(b"\x1b[1;6A")
+        tty.send(b"\x1bK")
         tty.wait_for(lambda lines: terminal_row() == original_row - 1)
-        tty.send(b"\x1b3")
+        tty.send(b"\x1b2")
+        tty.wait_for(lambda lines: not any(f"Codex in {work}" in line for line in lines))
+        tty.send(b"\x1b[49;5u")
+        tty.shows(f"Codex in {work}")
+        self.command(tty, "Terminal · shell")
         tty.shows("Shell 1")
         self.assertEqual(terminal_row(), original_row - 1)
         self.command(tty, "Eternal")
@@ -435,7 +442,7 @@ printf 'Codex received input\\n'
         self.assertEqual(input_file.read_bytes(), b"\x10Hello Codex")
         tty.shows("Enter Back")
         tty.send(b"\r")
-        tty.send(b"\x1b1")
+        tty.send(FOCUS_FILES)
         tty.send(b":")
         tty.shows("Command (help for keys)")
         tty.send(b"eternal\r")

@@ -1,89 +1,223 @@
-import { fromEvent, filter } from '../../lib/key-names.cjs';
+import { filter, fromEvent, keyLabel, match } from '../../lib/key-names.cjs';
+import { effectiveKeys } from '../../lib/workspace-keys.cjs';
 
-export function showHotkeys({ modal, active, call, refresh, commands, escape, notice, openFile, newTab, mobile, panelBindings }) {
-  let combo = '', advanced = false, directory = '', bindings = active().config.keys?.bindings || [];
-  const allBindings = () => [...bindings, ...panelBindings().filter(panel => !bindings.some(binding => binding.combo === panel.combo))];
-  const sourceAvailable = binding => binding.filename && (!mobile || binding.bshrc);
+export function mountHotkeys(root, { active, call, refresh, commands, escape, notice, openFile, newTab, mobile, videoKeys }) {
   const actions = [...commands.values()]
-    .filter(command => !mobile || !['expand-terminal', 'toggle-terminal', 'close-terminal'].includes(command.id) && !command.id.startsWith('terminal-'))
+    .filter(command => !mobile || !/^(terminal-|clear-terminal$|close-terminal$)/.test(command.id))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const dialog = modal('Keyboard bindings', `
-    <div class="hotkeys">
-      <div class="key-modes" role="group" aria-label="Search mode"><button data-normal aria-pressed="true">Normal</button><button data-advanced aria-pressed="false">Advanced</button><button data-reload>Reload keys</button></div>
-      <label class="field key-normal"><span>Press a keyboard combination</span><input data-capture readonly placeholder="Click here, then press the keys" aria-label="Press a keyboard combination"><small>Escape stops recording. The combination is shown without running it.</small></label>
-      <form class="key-advanced" hidden><label class="field"><span>Text, wildcard, /regex/${mobile ? '' : ', or shell command'}</span><input data-query spellcheck="false" placeholder="ctrl · ctrl/*/k · /ctrl.*shift/" aria-label="Advanced key search"></label><div class="key-modes"><button type="button" data-filter>Filter</button>${mobile ? '' : '<button data-shell>Run shell</button><code data-namespace>/</code>'}</div></form>
-      ${mobile ? '<p>Bindings are saved in /.bshrc in this workspace. Shell pipelines and executable bindings require a desktop host.</p>' : ''}
-      <p class="key-status" role="status"></p>
-      <fieldset class="key-edit" hidden><legend>Change binding</legend><label class="field"><span>Interface command</span><select data-action>${actions.map(command => `<option value="${escape(command.id)}">${escape(command.name)}</option>`).join('')}</select></label><label class="field"><span>When focused</span><select data-when><option value="">Any pane</option><option value="files">File list</option>${mobile ? '' : '<option value="terminal">Terminal</option>'}<option value="editor">Editor</option></select></label><div class="key-modes"><button data-bind>Save binding</button><button data-disable>Disable binding</button><button data-reset>Remove override</button></div><small>Disabling masks an inherited binding. Removing your override restores the inherited binding.</small></fieldset>
-      <div class="key-results"></div>
+  const names = new Map(actions.map(({ id, name }) => [id, name]));
+  const scopes = { '': 'Any pane', files: 'Files', editor: 'Editor', terminal: 'Terminal pane', video: 'Video player' };
+  const title = binding => names.get(binding.command) || binding.command
+    || ({ disabled: 'Disabled', exec: 'Executable', js: 'Custom module' })[binding.kind] || binding.kind;
+  root.innerHTML = `
+    <h3>Hotkeys</h3>
+    ${mobile ? '<p class="muted">Hotkeys use a hardware keyboard. Changes are saved in <code>/.bshrc</code>.</p>' : ''}
+    <div class="key-toolbar">
+      <input type="search" data-hotkey-search aria-label="Search commands or shortcuts" placeholder="Search commands or shortcuts…" spellcheck="false">
+      <button type="button" data-assigned aria-pressed="false">Assigned only</button>
+      <button type="button" data-record>Capture key</button>
+    </div>
+    <p class="key-status" role="status"></p>
+    <fieldset class="key-edit" hidden>
+      <legend>Set hotkey</legend>
+      <label class="field"><span>Keyboard combination</span><input data-capture readonly placeholder="Press a combination" aria-label="Press a keyboard combination"></label>
+      <label class="field"><span>Command</span><select data-action><option value="">Choose a command</option>${actions.map(({ id, name }) => `<option value="${escape(id)}">${escape(name)}</option>`).join('')}</select></label>
+      <label class="field"><span>When focused</span><select data-when>${Object.entries(scopes).filter(([id]) => !mobile || id !== 'terminal')
+        .map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+      <p class="key-conflict" role="status"></p>
+      <div class="key-toolbar">
+        <button type="button" class="primary" data-bind>Save binding</button>
+        <button type="button" data-disable>Disable</button>
+        <button type="button" data-reset>Restore inherited</button>
+        <button type="button" data-cancel-edit>Cancel</button>
+      </div>
+    </fieldset>
+    <div class="key-results"></div>
+    <details class="key-advanced">
+      <summary data-advanced>Advanced</summary>
+      <div class="key-toolbar">
+        <input data-query spellcheck="false" placeholder="ctrl · ctrl/*/k · /ctrl.*shift/" aria-label="Advanced key search">
+        ${mobile ? '' : '<button type="button" data-shell>Run shell</button><code data-namespace>/</code>'}
+        <button type="button" data-reload>Reload keys</button>
+      </div>
+      <p class="key-error" role="status"></p>
       <pre class="key-output" data-output hidden></pre>
-      <details><summary>Configuration prefixes</summary><pre>${escape((active().config.keys?.directories || []).join('\n'))}</pre><pre>${escape((active().config.keys?.warnings || []).join('\n'))}</pre></details>
-    </div>`);
-  const capture = dialog.querySelector('[data-capture]'), query = dialog.querySelector('[data-query]'), status = dialog.querySelector('.key-status');
-  const output = dialog.querySelector('[data-output]');
-  const nsBindings = () => allBindings().filter(binding => directory.split('/').filter(Boolean).every(part => binding.combo.split('/').includes(part)));
-  function render(rows) {
-    status.textContent = `${rows.length} binding${rows.length === 1 ? '' : 's'}${combo && !advanced ? ` for ${combo}` : ''}`;
-    dialog.querySelector('.key-results').innerHTML = rows.map(binding => `<article class="key-row"><kbd>${escape(binding.combo.replaceAll('/', '+'))}</kbd><span><strong>${escape(commands.get(binding.command)?.name || binding.command || (binding.kind === 'disabled' ? 'Disabled' : binding.kind === 'exec' ? 'Executable' : 'Custom module'))}</strong><small>${escape(binding.kind)} · ${escape(binding.when || 'any focus')}</small><code>${escape(binding.filename || 'bundled')}</code></span>${(advanced || !combo) ? `<button data-edit-binding="${escape(binding.combo)}" aria-label="Change ${escape(binding.combo.replaceAll('/', '+'))}">Change</button>` : ''}${sourceAvailable(binding) ? `<button data-source="${escape(binding.filename)}">Open source</button>` : ''}</article>`).join('') || '<p>No binding. This combination passes through to the focused control.</p>';
-    for (const button of dialog.querySelectorAll('[data-edit-binding]')) button.onclick = () => {
-      selectCombo(button.dataset.editBinding);
-      mode(false);
-      dialog.querySelector('[data-action]').focus();
-    };
-    for (const button of dialog.querySelectorAll('[data-source]')) button.onclick = async () => { dialog.close(); try { await openFile(button.dataset.source, await newTab()); } catch (error) { notice(error.message); } };
-    for (const row of dialog.querySelectorAll('.key-row')) {
-      const binding = rows[[...row.parentElement.children].indexOf(row)];
-      if (binding?.kind !== 'exec' || mobile) continue;
-      const button = document.createElement('button'); button.textContent = '--help'; button.title = 'Run this executable with --help'; row.append(button);
-      button.onclick = async () => { try { const result = await call('keys:run', active().id, binding.combo, '', true); output.hidden = false; output.textContent = (result.stdout || '') + (result.stderr || '') + (result.code ? `\nExit ${result.code}` : ''); } catch (error) { status.textContent = error.message; } };
+      <div class="key-advanced-results"></div>
+      <details><summary>Configuration prefixes</summary><pre data-prefixes></pre></details>
+    </details>`;
+  const $ = selector => root.querySelector(selector);
+  const search = $('[data-hotkey-search]'), query = $('[data-query]'), advanced = $('.key-advanced');
+  const edit = $('.key-edit'), capture = $('[data-capture]'), command = $('[data-action]'), when = $('[data-when]');
+  const status = $('.key-status'), output = $('[data-output]'), error = $('.key-error');
+  let combo = '', directory = '', busy = false, assigned = false, inspecting = false, origin;
+  const raw = () => active().config.keys?.bindings || [];
+  const current = key => raw().find(binding => binding.combo === key);
+  function bindings() {
+    const result = new Map(raw().map(binding => [binding.combo, binding]));
+    for (const binding of effectiveKeys(active().config, 'files', { terminal: !mobile, commandsOnly: mobile })) {
+      if (binding.kind === 'panel') result.set(binding.combo, binding);
     }
+    return [...result.values(), ...videoKeys().flatMap(({ action, combos }) => combos
+      .filter(combo => !(result.get(combo)?.command === action && result.get(combo)?.when === 'video'))
+      .map(combo => ({ combo, command: action, when: 'video', kind: 'js' })))];
   }
-  function search() {
-    output.hidden = true;
-    dialog.querySelector('.key-edit').hidden = advanced || !combo;
-    try { render(advanced ? filter(nsBindings(), query.value) : combo ? allBindings().filter(binding => binding.combo === combo) : allBindings()); }
-    catch (error) { status.textContent = `Search: ${error.message}.`; }
+  const scopedBinding = (key, scope) => bindings().find(binding => binding.combo === key && binding.when === scope)
+    || match(raw(), key, scope) || bindings().find(binding => binding.combo === key && !binding.when);
+  const parts = key => keyLabel(key).split('+').map(part => `<kbd>${escape(part)}</kbd>`).join('');
+  const button = (type, value, label, symbol, scope = '') => `<button type="button" class="key-icon" data-${type}="${escape(value)}" data-key-scope="${escape(scope)}" title="${escape(label)}" aria-label="${escape(label)}">${symbol}</button>`;
+  const badge = binding => {
+    const key = keyLabel(binding.combo), label = title(binding);
+    return `<span class="key-badge"><button type="button" class="key-chord" data-edit-key="${escape(binding.combo)}" data-key-scope="${escape(binding.when || '')}" aria-label="Edit ${escape(key)} for ${escape(label)}">${parts(binding.combo)}</button>
+      ${button('remove-key', binding.combo, `Disable ${key} for ${label}`, '×', binding.when)}
+      ${binding.bshrc ? button('reset-key', binding.combo, `Restore inherited ${key}`, '↶') : ''}</span>`;
+  };
+  function otherRow(binding, showPath = false) {
+    const key = keyLabel(binding.combo), label = title(binding);
+    return `<div class="key-row"><span>${escape(label)}${showPath ? `<small>${escape(binding.filename || 'Bundled')} · ${scopes[binding.when || '']}</small>` : ''}</span>
+      <div class="key-row-actions">
+        <button type="button" class="key-chord" data-edit-key="${escape(binding.combo)}" data-key-scope="${escape(binding.when || '')}" aria-label="Edit ${escape(key)}">${parts(binding.combo)}</button>
+        ${binding.bshrc ? button('reset-key', binding.combo, `Restore inherited ${key}`, '↶') : ''}
+        ${binding.filename && (!mobile || binding.bshrc) && showPath ? `<button type="button" data-source="${escape(binding.filename)}">Open source</button>` : ''}
+        ${binding.kind === 'exec' && !mobile && showPath ? `<button type="button" data-exec-help="${escape(binding.combo)}">--help</button>` : ''}
+      </div></div>`;
   }
-  function mode(value) {
-    advanced = value;
-    dialog.querySelector('.key-normal').hidden = value; dialog.querySelector('.key-advanced').hidden = !value;
-    dialog.querySelector('[data-normal]').setAttribute('aria-pressed', String(!value)); dialog.querySelector('[data-advanced]').setAttribute('aria-pressed', String(value));
-    search(); (value ? query : capture).focus();
+  function render() {
+    const list = bindings(), byCommand = new Map();
+    for (const binding of list) {
+      if (binding.kind === 'disabled') continue;
+      if (!byCommand.has(binding.command)) byCommand.set(binding.command, []);
+      byCommand.get(binding.command).push(binding);
+    }
+    const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const searchable = (name, id, keys) => {
+      const value = [name, id, ...keys.flatMap(binding => [binding.combo, keyLabel(binding.combo), scopes[binding.when || '']])].join(' ').toLowerCase();
+      return words.every(word => value.includes(word));
+    };
+    const rows = actions.flatMap(({ id, name }) => {
+      const keys = byCommand.get(id) || [];
+      if ((assigned && !keys.length) || !searchable(name, id, keys)) return [];
+      return `<div class="key-row" data-key-command="${escape(id)}">
+        <span>${escape(name)}${keys.some(binding => binding.when) ? `<small>${escape([...new Set(keys.map(binding => scopes[binding.when || '']))].join(' · '))}</small>` : ''}</span>
+        <div class="key-row-actions">${keys.map(badge).join('')}${button('add-key', id, `Add hotkey for ${name}`, '+')}</div>
+      </div>`;
+    });
+    const other = list.filter(binding => (binding.kind === 'disabled' || !names.has(binding.command))
+      && (!assigned || binding.kind !== 'disabled') && searchable(title(binding), binding.command, [binding]));
+    if (other.length) rows.push('<h4>Other shortcuts</h4>', ...other.map(binding => otherRow(binding)));
+    $('.key-results').innerHTML = rows.join('') || '<p>No matching commands.</p>';
+    $('[data-prefixes]').textContent = [
+      ...(active().config.keys?.directories || []), ...(active().config.keys?.warnings || []),
+    ].join('\n');
+    if (advanced.open) renderAdvanced();
   }
-  function selectCombo(value) {
-    combo = value;
-    capture.value = combo.replaceAll('/', '+');
-    const binding = allBindings().find(item => item.combo === combo);
-    const select = dialog.querySelector('[data-action]');
-    select.value = actions.some(action => action.id === binding?.command) ? binding.command : actions[0]?.id || '';
-    dialog.querySelector('[data-when]').value = binding?.when || '';
-    search();
+  function renderAdvanced() {
+    try {
+      const scope = directory.split('/').filter(Boolean);
+      const rows = filter(bindings().filter(binding => scope.every(part => binding.combo.split('/').includes(part))), query.value);
+      $('.key-advanced-results').innerHTML = rows.map(binding => otherRow(binding, true)).join('') || '<p>No matching shortcuts.</p>';
+      error.textContent = '';
+    } catch (failure) { error.textContent = failure.message; }
   }
-  capture.addEventListener('keydown', event => {
-    event.preventDefault(); event.stopImmediatePropagation();
-    if (event.key === 'Escape') { capture.blur(); return; }
-    const value = fromEvent(event);
-    if (value) selectCombo(value);
-  });
-  dialog.querySelector('[data-normal]').onclick = () => mode(false);
-  dialog.querySelector('[data-advanced]').onclick = () => mode(true);
-  query.oninput = search;
-  dialog.querySelector('[data-filter]').onclick = search;
-  dialog.querySelector('form').onsubmit = async event => {
+  function updateEdit() {
+    const prior = scopedBinding(combo, when.value);
+    capture.value = keyLabel(combo);
+    $('[data-bind]').disabled = !combo || !command.value;
+    $('[data-disable]').disabled = !combo || prior?.kind === 'disabled';
+    $('[data-reset]').disabled = !current(combo)?.bshrc;
+    $('.key-conflict').textContent = prior?.kind === 'disabled' ? `${keyLabel(combo)} is disabled.` : prior && prior.command !== command.value
+      ? `${keyLabel(combo)} is assigned to ${title(prior)}. Saving replaces that binding.` : '';
+  }
+  function start(trigger, key = '', action = '', scope) {
+    origin = trigger;
+    combo = key;
+    inspecting = !key && !action;
+    const prior = scopedBinding(key, scope || '');
+    const chosen = action || prior?.command;
+    command.value = names.has(chosen) ? chosen : '';
+    when.value = scope ?? (commands.get(chosen)?.when || prior?.when || '');
+    edit.hidden = false;
+    status.textContent = '';
+    updateEdit();
+    capture.focus();
+  }
+  function finish() {
+    edit.hidden = true;
+    (origin?.isConnected ? origin : search).focus();
+  }
+  async function persist(action, key, scope = when.value) {
+    if (!key || busy) return;
+    busy = true;
+    edit.disabled = true;
+    try {
+      await call('keys:save', active().id, key, action, command.value, current(key) || null, scope);
+      await refresh();
+      render();
+      if (!edit.hidden) finish();
+      else search.focus();
+      status.textContent = `${keyLabel(key)} ${({ bind: 'saved', disable: 'disabled', reset: 'restored' })[action]}.`;
+    } catch (failure) {
+      status.textContent = failure.message;
+      if (!edit.hidden) $('.key-conflict').textContent = failure.message;
+    } finally { busy = false; edit.disabled = false; }
+  }
+  function showOutput(result) {
+    output.hidden = false;
+    output.textContent = (result.stdout || '') + (result.stderr || '') + (result.code ? `\nExit ${result.code}` : '');
+  }
+  search.oninput = render;
+  query.oninput = () => { output.hidden = true; renderAdvanced(); };
+  for (const input of [search, query]) input.onkeydown = event => { if (event.key === 'Enter') event.preventDefault(); };
+  advanced.ontoggle = () => { if (advanced.open) renderAdvanced(); };
+  command.onchange = updateEdit;
+  when.onchange = updateEdit;
+  capture.onkeydown = event => {
+    if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return;
     event.preventDefault();
-    if (mobile) return search();
+    event.stopImmediatePropagation();
+    if (event.key === 'Escape') return finish();
+    const key = fromEvent(event);
+    if (!key || event.isComposing) return;
+    combo = key;
+    if (inspecting) {
+      const prior = scopedBinding(key, when.value);
+      command.value = names.has(prior?.command) ? prior.command : '';
+      when.value = prior?.when || '';
+    }
+    updateEdit();
+  };
+  $('[data-record]').onclick = event => start(event.currentTarget);
+  $('[data-assigned]').onclick = event => { assigned = !assigned; event.currentTarget.setAttribute('aria-pressed', String(assigned)); render(); };
+  $('[data-cancel-edit]').onclick = finish;
+  for (const action of ['bind', 'disable', 'reset']) $("[data-" + action + "]").onclick = () => persist(action, combo);
+  $('[data-reload]').onclick = async () => {
+    try { await call('config:reload'); await refresh(); render(); updateEdit(); status.textContent = 'Hotkeys reloaded.'; }
+    catch (failure) { error.textContent = failure.message; }
+  };
+  if (!mobile) $('[data-shell]').onclick = async () => {
     try {
       const result = await call('keys:shell', active().id, query.value, directory);
-      if (result.directory !== undefined) { directory = result.directory; dialog.querySelector('[data-namespace]').textContent = '/' + directory; }
-      output.hidden = false; output.textContent = (result.stdout || '') + (result.stderr || '') + (result.code ? `\nExit ${result.code}` : '');
-      status.textContent = 'Command finished.';
-    } catch (error) { status.textContent = error.message; }
+      if (result.directory !== undefined) {
+        directory = result.directory;
+        $('[data-namespace]').textContent = '/' + directory;
+        renderAdvanced();
+      }
+      showOutput(result);
+    } catch (failure) { error.textContent = failure.message; }
   };
-  dialog.querySelector('[data-reload]').onclick = async () => { try { await call('config:reload'); await refresh(); bindings = active().config.keys?.bindings || []; search(); } catch (error) { status.textContent = error.message; } };
-  for (const action of ['bind', 'disable', 'reset']) dialog.querySelector(`[data-${action}]`).onclick = async () => {
-    if (!combo) { status.textContent = 'Capture a combination first.'; return; }
-    try { await call('keys:save', active().id, combo, action, dialog.querySelector('[data-action]').value, bindings.find(binding => binding.combo === combo) || null, dialog.querySelector('[data-when]').value); await refresh(); bindings = active().config.keys.bindings; selectCombo(combo); status.textContent = ({ bind: 'Binding saved.', disable: 'Binding disabled.', reset: 'Override removed.' })[action]; }
-    catch (error) { status.textContent = error.message; }
+  root.onclick = async event => {
+    const control = event.target.closest('button');
+    if (!control) return;
+    const { addKey, editKey, keyScope, removeKey, resetKey, source, execHelp } = control.dataset;
+    if (addKey || editKey) start(control, editKey, addKey, editKey ? keyScope : undefined);
+    else if (removeKey || resetKey) await persist(removeKey ? 'disable' : 'reset', removeKey || resetKey, keyScope || '');
+    else if (source) {
+      root.closest('dialog').close();
+      try { await openFile(source, await newTab()); } catch (failure) { notice(failure.message); }
+    } else if (execHelp) {
+      try { showOutput(await call('keys:run', active().id, execHelp, '', true)); }
+      catch (failure) { error.textContent = failure.message; }
+    }
   };
-  search(); capture.focus();
+  render();
+  return entry => entry ? start(search, entry.combo, entry.action, entry.when) : search.focus();
 }

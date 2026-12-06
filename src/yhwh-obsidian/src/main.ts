@@ -20,6 +20,11 @@ import { installHotkeys } from './hotkeys';
 import { NHS, NHSView } from './nhs';
 import { createSeed, hostOnly, seeds, universeName } from '../../lib/universe-seeds.cjs';
 import { mountGuide } from '../../lib/nsh.cjs';
+const { planName } = require('../../lib/names.mjs') as {
+  planName(request: { kind: string; type: string; name: string; agent: string; description: string }): {
+    directories: string[]; files: { path: string; content: string }[]; path: string; directory: boolean;
+  };
+};
 
 export default class YHWH extends Plugin {
   settings!: Settings;
@@ -43,6 +48,8 @@ export default class YHWH extends Plugin {
   samuelMode = false;
   private status!: HTMLElement;
   private editor?: WorkspaceLeaf;
+  private videoHidesConsole?: WorkspaceLeaf;
+  private hiddenConsoleGroups = new Set<HTMLElement>();
   private hotkeys?: ReturnType<typeof installHotkeys>;
   private folderHistory: string[] = [];
   private folderHistoryIndex = -1;
@@ -82,6 +89,7 @@ export default class YHWH extends Plugin {
       ['up', ui("go-to-parent-folder"), () => this.go(parent(this.folder))],
       ['new-file', ui("new-file-in-current-folder"), () => this.newFile()],
       ['new-folder', ui("new-folder-in-current-folder"), () => this.newFolder()],
+      ['slash-commands', 'Slash commands', () => this.slashCommands()],
       ['universe-new', 'Nu · Make new universe', () => this.universeDialog()],
       ['universe-enter', 'Cd · Enter universe', () => this.enterUniverse(this.folder)],
       ['universe-go', 'Open folder as / in YHWH', () => this.openFolderView(this.folder)],
@@ -94,7 +102,7 @@ export default class YHWH extends Plugin {
       ['hello-world', ui("hello-world"), () => new Notice(this.current.energy ? this.settings.copy.hello : ui("hello-world-"))],
       ['offerings', ui("offerings"), () => this.offerings()],
       ['upgrades', 'Upgrade YHWH', () => this.upgrades()],
-      ['hotkeys', 'Keyboard bindings', () => this.hotkeys?.open()],
+      ['hotkeys', 'Hotkeys', () => this.openHotkeys()],
       ['help', ui("help-and-about"), () => this.help()],
       ['nsh-guide', 'NSH guide', () => this.nshGuide()],
     ];
@@ -106,7 +114,13 @@ export default class YHWH extends Plugin {
     this.registerEvent(this.app.workspace.on('file-open', file => {
       const view = this.app.workspace.getActiveViewOfType(FileView);
       if (view) this.editor = view.leaf;
+      if (view?.getViewType() === 'video') this.videoHidesConsole = view.leaf;
+      this.updateConsoleVisibility();
       if (file && this.current.followActive && !this.openingInPlace.has(file)) this.run(() => this.go(file.parent?.path ?? ''));
+    }));
+    this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
+      if (leaf?.view.getViewType() === 'video') this.videoHidesConsole = leaf;
+      this.updateConsoleVisibility(leaf ?? undefined);
     }));
     const filesChanged = () => {
       if (this.folder && !(this.app.vault.getAbstractFileByPath(this.folder) instanceof TFolder)) this.run(() => this.go(''));
@@ -135,6 +149,7 @@ export default class YHWH extends Plugin {
   navigatorKey(event: KeyboardEvent, navigator: Navigator) {
     return this.hotkeys?.dispatch(event, { pane: 'files', navigator }) ?? true;
   }
+  openHotkeys() { return this.hotkeys?.open(); }
   watch(callback: () => void): () => void {
     this.listeners.add(callback);
     return () => this.listeners.delete(callback);
@@ -203,6 +218,7 @@ export default class YHWH extends Plugin {
       Number(b instanceof TFolder) - Number(a instanceof TFolder) || a.name.localeCompare(b.name, undefined, { numeric: true }));
   }
   async show(type: string, center = false) {
+    if (type === CONSOLE) this.restoreConsole();
     let leaf = center ? undefined : this.app.workspace.getLeavesOfType(type)[0];
     if (!leaf) {
       leaf = type === CONSOLE ? this.app.workspace.getLeaf('split', 'horizontal') :
@@ -213,6 +229,7 @@ export default class YHWH extends Plugin {
     return leaf;
   }
   async toggle(type: string) {
+    if (type === CONSOLE && this.hiddenConsoleGroups.size) return this.show(CONSOLE);
     const leaves = this.app.workspace.getLeavesOfType(type);
     if (leaves.length) leaves.forEach(leaf => leaf.detach());
     else await this.show(type);
@@ -230,9 +247,69 @@ export default class YHWH extends Plugin {
       await this.show(NAV);
     } else await this.show(NAV, true);
   }
+  private restoreConsole() {
+    for (const group of this.hiddenConsoleGroups) group.classList.remove('yhwh-console-hidden-for-video');
+    this.hiddenConsoleGroups.clear();
+  }
+  private updateConsoleVisibility(leaf = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit) ?? undefined) {
+    // Obsidian shares the split between document tabs. Change its visibility
+    // without detaching its live console view or hiding other host views.
+    if (leaf && ![NAV, CONSOLE, 'video'].includes(leaf.view.getViewType())) this.videoHidesConsole = undefined;
+    this.restoreConsole();
+    if (!this.videoHidesConsole || leaf?.view.getViewType() === CONSOLE) return;
+    for (const consoleLeaf of this.app.workspace.getLeavesOfType(CONSOLE)) {
+      const group = consoleLeaf.view.containerEl.closest<HTMLElement>('.workspace-tabs');
+      if (!group || group.querySelector('.workspace-leaf-content:not([data-type="yhwh-console"])')) continue;
+      group.classList.add('yhwh-console-hidden-for-video');
+      this.hiddenConsoleGroups.add(group);
+    }
+  }
+  private documentLeaf() {
+    const leaves = this.documentLeaves();
+    const recent = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit);
+    return (recent && leaves.includes(recent) ? recent : leaves.find(leaf => leaf === this.editor)) ?? leaves[0];
+  }
+  private async focusPane(leaf: WorkspaceLeaf) {
+    const { workspace } = this.app;
+    await workspace.revealLeaf(leaf);
+    workspace.setActiveLeaf(leaf, { focus: true });
+    if (leaf.view instanceof Navigator) leaf.view.focusRow();
+    else if (leaf.view instanceof ConsoleView) leaf.view.focusPrompt();
+    else leaf.view.containerEl.querySelector('video')?.focus();
+  }
   focusDocument() {
-    if (this.editor && this.app.workspace.getLeavesOfType(this.editor.view.getViewType()).includes(this.editor))
-      this.app.workspace.setActiveLeaf(this.editor, { focus: true });
+    const leaf = this.documentLeaf();
+    if (leaf) return this.focusPane(leaf);
+  }
+  focusNextPane(pane: string, direction: number) {
+    const { workspace } = this.app;
+    const panes = new Map([
+      ['files', workspace.getLeavesOfType(NAV).find(leaf => leaf.view.containerEl.getClientRects().length)],
+      ['terminal', workspace.getLeavesOfType(CONSOLE).find(leaf => leaf.view.containerEl.getClientRects().length)],
+      ['editor', this.documentLeaf()],
+    ]);
+    const enabled = [...panes].filter(([, leaf]) => leaf);
+    if (enabled.length < 2) return;
+    const from = enabled.findIndex(([name]) => pane === name);
+    const index = from < 0 ? (direction > 0 ? 0 : enabled.length - 1) : (from + direction + enabled.length) % enabled.length;
+    return this.focusPane(enabled[index][1]!);
+  }
+  private documentLeaves() {
+    const leaves: WorkspaceLeaf[] = [];
+    this.app.workspace.iterateRootLeaves(leaf => {
+      if (![NAV, CONSOLE].includes(leaf.view.getViewType())) leaves.push(leaf);
+    });
+    return leaves;
+  }
+  async focusTab(position: number) {
+    const { workspace } = this.app;
+    const leaves = this.documentLeaves();
+    const recent = workspace.getMostRecentLeaf(workspace.rootSplit);
+    const current = (recent && leaves.includes(recent) ? recent : leaves.find(leaf => leaf === this.editor)) ?? leaves[0];
+    const tab = leaves.filter(leaf => leaf.parent === current?.parent)[position - 1];
+    if (!tab) return;
+    await workspace.revealLeaf(tab);
+    workspace.setActiveLeaf(tab, { focus: true });
   }
   async open(file: TFile, newTab = false, keepFolder = false) {
     // Obsidian owns its supported formats and the editor the user already knows.
@@ -256,6 +333,11 @@ export default class YHWH extends Plugin {
       else await leaf.setViewState({ type: TEXT, state: { file: file.path }, active: true });
       this.editor = leaf;
       await workspace.revealLeaf(leaf);
+      if (leaf.view.getViewType() === 'video') {
+        this.videoHidesConsole = leaf;
+        this.updateConsoleVisibility(leaf);
+        leaf.view.containerEl.querySelector('video')?.focus();
+      }
     } finally {
       if (keepFolder) this.openingInPlace.delete(file);
     }
@@ -273,6 +355,56 @@ export default class YHWH extends Plugin {
     if (name === null) return;
     if (!name.trim()) throw new Error(ui("enter-a-folder-name-"));
     await this.app.vault.createFolder(resolvePath(this.folder, name));
+  }
+  slashCommands() {
+    const modal = new Modal(this.app);
+    modal.setTitle('Slash commands');
+    for (const [kind, name, title] of [['thing', '/name', 'Add a skill'], ['place', '/place', 'Add a place']] as const)
+      new Setting(modal.contentEl).setName(title).addButton(button => button.setButtonText(name).onClick(() => {
+        modal.close(); this.addShellName(kind);
+      }));
+    modal.open();
+  }
+  addShellName(kind: 'thing' | 'place') {
+    const directory = this.folder, place = kind === 'place';
+    const modal = new Modal(this.app).setTitle(place ? 'Add place' : 'Add name');
+    const form = modal.contentEl.createEl('form', { cls: 'yhwh-universe-form' });
+    const input = (label: string, value = '') => form.createEl('label', { text: label })
+      .createEl('input', { type: 'text', value, attr: { required: '' } });
+    const name = input('Name');
+    const architecture = place ? input('Architecture (none, civ, or custom)', 'none') : null;
+    const agent = place ? null : input('Agent (codex or claude)', 'codex');
+    const description = place ? null : input('When to use this skill');
+    const error = form.createEl('p', { attr: { role: 'alert' } });
+    const submit = form.createEl('button', { type: 'submit', text: 'Create', cls: 'mod-cta' });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = true;
+      const { vault } = this.app, created: string[] = [];
+      const target = (file: string) => resolvePath(directory, file);
+      let file: TFile | undefined;
+      try {
+        const plan = planName({ kind, name: name.value, type: architecture?.value.trim() || 'skill',
+          agent: agent?.value.trim() || 'codex', description: description?.value || '' });
+        for (const folder of plan.directories) {
+          const path = target(folder);
+          if (!place && (await vault.adapter.stat(path))?.type === 'folder') continue;
+          await vault.createFolder(path);
+          created.push(path);
+        }
+        for (const item of plan.files) file = await vault.create(target(item.path), item.content);
+        modal.close();
+        this.run(async () => {
+          if (place) await this.go(target(plan.path));
+          else if (file) await this.open(file, true);
+        });
+      } catch (cause) {
+        for (const folder of created.reverse()) await vault.adapter.rmdir(folder, false).catch(() => {});
+        error.textContent = (cause as Error).message;
+      } finally { submit.disabled = false; }
+    });
+    modal.open(); name.focus();
   }
   private get linuxAdapter() {
     const { adapter } = this.app.vault;
@@ -738,7 +870,7 @@ export default class YHWH extends Plugin {
     this.external(el, ui("the-dynamic-linker-"), 'https://thedynamiclinker.com');
     modal.open();
   }
-  onunload() { this.closed = true; this.navigation++; this.listeners.clear(); this.clearCircus(); }
+  onunload() { this.closed = true; this.navigation++; this.listeners.clear(); this.clearCircus(); this.restoreConsole(); }
 }
 
 class YHWHSettings extends PluginSettingTab {
@@ -746,6 +878,8 @@ class YHWHSettings extends PluginSettingTab {
   display() {
     const { containerEl: el, plugin: p } = this; el.empty();
     el.createEl('h2', { text: ui("yhwh") });
+    new Setting(el).setName('Hotkeys').setDesc('Find and edit YHWH shortcuts.')
+      .addButton(button => button.setButtonText('Open Hotkeys').onClick(() => p.run(() => p.openHotkeys())));
     const update = () => p.run(async () => { await p.save(); await p.go(p.folder); });
     const mode = new Setting(el).setName('YHWH-ness');
     if (p.samuelMode) mode.setDesc('Samuel mode is active in this sandboxed session.');

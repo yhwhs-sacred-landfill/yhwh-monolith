@@ -68,8 +68,8 @@ def install():
                 ANSI_SEQUENCES[seq] = decoded
 
         for codepoint, name in codepoints.items():
-            if not flags & 12 and name not in named.values():
-                continue  # Older terminals already send printable Alt and Shift keys.
+            if not flags & 14 and name not in named.values():
+                continue  # Shift-only text still comes through as a printable character.
             if name == "tab" and mods == ["shift"]:
                 continue
             codes = [codepoint]

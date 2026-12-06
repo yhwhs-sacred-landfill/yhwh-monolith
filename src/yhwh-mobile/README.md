@@ -36,9 +36,11 @@ Shared source changes, including Inbox logic, letters, and attachments, are
 automatically included in the next native build. Device installations receive
 those changes when the new build is installed.
 
-Desktop Chat opens interactive Codex in a terminal tab. Android and iOS use
-the shared chat view for offline workspace help and keep local conversation
-history. **Desktop Eternal guide** shows how to start Codex on your computer.
+Desktop Eternal opens interactive Codex or Claude Code in a terminal pane.
+Android and iOS use the shared chat view for offline workspace help and keep
+local conversation history. Tap **Commands** for `/name` and `/place`, or
+**Shortcuts** to review and configure hardware keys. **Desktop Eternal guide**
+shows how to start an agent on your computer.
 
 ## Build and run
 
@@ -192,8 +194,8 @@ for opening or sharing.
 | New Human School | Menu → Commands opens the bundled offline quiz or cards in the current workspace folder. The native app uses the shared quiz view. |
 | YHWH Emails | Local Inbox letters with shared presence controls, links that open in the native browser, and a recipient and We The Nameless citation saved from the level at delivery. **Poke YHWH** in the workspace requests one letter a minute after the first tap, or immediately in ιχ. If the OS suspends the app past the deadline, the letter arrives when the app resumes. The main-window ιχ checkbox also reveals **All emails** in Inbox, with previews for every YHWH-ness level. The [Genesis series](../../var/declarative/yhwh-emails.md) continues in [YHWH Emails Next](../../var/declarative/yhwh-emails-next.md). |
 | YHWH merch | About YHWH and Settings → Presence use the shared setup guides and store the two storefront URLs and checklists on this installation. Provider pages open in the platform browser. |
-| YHWH-ness and upgrade preview | Android with shared access, iOS, and the browser preview default to Genesis and offer Dawkins, Nietzsche, Genesis, and Exodus. Android uses Samuel while shared storage is unavailable. Genesis and Exodus use the Wadi el-Hol inscriptions on Welcome by default. Settings → Appearance → Genesis background offers Cuneiform, and Settings → Presence → Genesis inscription reveals the English. 曰 (Yue) is the reversible YHWH Pro preview and calls the reader Josh. OS privilege detection and the first-root scene use the desktop host. |
-| YHWH songs | The shared play button sits in the document toolbar and opens the active mode’s song in the platform browser. Embedded playback uses the desktop player’s app identity. |
+| YHWH-ness and upgrade preview | Android with shared access, iOS, and the browser preview default to Genesis and offer Dawkins, Nietzsche, Genesis, and Exodus. Android uses Samuel while shared storage is unavailable. Genesis shows the Wadi el-Hol inscriptions. Exodus preview shows the Sinai ridge with its pillars. Settings → Appearance → Genesis background offers Cuneiform, and Settings → Presence → Genesis inscription reveals the English. 曰 (Yue) is the reversible YHWH Pro preview and calls the reader Josh. Root privileges and the first-root scene use the desktop host. |
+| YHWH songs | The player sits left of the YHWH-ness meter with play, pause, seek, repeat all, repeat one, and play once. To use it, add MP3s to the `YHWH Songs` folder at the app’s file root as `dawkins.mp3`, `nietzsche.mp3`, `samuel.mp3`, `genesis.mp3`, or `exodus.mp3`. The selected mode starts the playlist, and the player advances through the other available files. Streaming the configured YouTube links uses the desktop host’s mpv and yt-dlp. |
 | Getting Root and LD / LM | Shared illustrated local Inbox letters. Genesis and Exodus can open the pitch in About YHWH and copy the example. Running its commands requires a Unix host with Lord installed. |
 | 曰 night letters | Shared ordered inbox sequence, local 22:00–06:00 delivery during use, five-minute spacing and a Wiktionary link opened by the native browser |
 | `seedis` midnight letter | Shared local 00:00 delivery, To/CC/BCC, editable Markdown, footnote and bundled offline attachment; requires the visible app, with no late catch-up or OS background service |
@@ -204,7 +206,7 @@ for opening or sharing.
 | Import / export / share | System file picker imports copies; native share sheet exports saved files; browser preview downloads |
 | Fullscreen | Native app content fills the window and respects safe areas; OS status/navigation controls remain under platform control |
 | Images, video, PDFs, and attachments | Shared viewers fit, zoom, pan, rotate, and browse images, play and seek video, and scroll, search, and navigate PDFs. Native video and image formats depend on the device’s WebView. External opening uses a system viewer on Android with the share sheet as a fallback. iOS uses the share sheet. Other attachments and PDFs above 64 MiB go directly to the system opener. **Export or share** always uses the share sheet on a device. Browser previews download externally and load images and videos up to 64 MiB. |
-| Keyboard focus | Hardware keyboards use the shared per-tab keyboard PATH. Viewer controls work by touch. |
+| Keyboard focus | On a hardware keyboard, F6 and Shift+F6 cycle between visible workspace panes. The focused player handles its playback shortcuts. In Help and shortcuts, **Help rebinding recently triggered key combos** uses this session's shortcut history. Viewer controls also work by touch. The operating system may reserve some hardware-key chords. |
 | Copy paths | Full YHWH path and path relative to the current directory. Shared Android paths use the `/sdcard` name. |
 | Local Markdown images | Native WebView URLs for local files, including files in accessible shared folders. The Content Security Policy blocks remote images. |
 | Background / resume | Refreshes directory listings on resume. unsaved buffers remain; recovery drafts survive WebView eviction where local storage is available |
@@ -217,8 +219,8 @@ for opening or sharing.
 | Places and names | **Add name** creates a place or opens a thing in the editor. A civilized place has `bin`, `lib`, and `etc`. **Places** enables its `bin` for Initial script lookup on the device. The registry is `/.yhwh/etc/prefixes`. Bash imports and executable permissions require a Unix host. |
 | Unix processes / PTYs | Mobile shell shortcuts open the Initial. Native PATH discovery, Bash startup, and interactive Codex require a Unix host process. |
 | cvnt · Covenant | The command palette explains that the system root shell requires a Unix terminal with sudo. Android and iOS use the Initial interpreter. |
-| Panel keys | On hardware keyboards, Ctrl+Left/Right hides, shows or maximizes the file drawer. Add Shift to narrow or widen it by one step. Configure the combinations and pixel step in Settings → Keys. The Initial opens as a sheet on mobile. |
-| Eternal | Shared composer and local left-side History for offline workspace help. Desktop Eternal guide shows how to start Codex on your computer. Direct mail delivery requires the desktop host. Electronic Mail can open a draft in the device’s mail app. |
+| Panel keys | On hardware keyboards, Ctrl+Left/Right hides, shows or maximizes the file drawer. Add Shift to narrow or widen it by one step. Configure the combinations and pixel step in Settings → Keys. Ctrl+B opens the Initial as a sheet because mobile has no docked terminal pane. |
+| Eternal | Shared shortcuts, `/name`, `/place`, offline workspace help, and local History. The forms create the same files and directories as desktop. Live agent sessions require a desktop or Shaddai host. Direct mail delivery requires the desktop host. Electronic Mail opens a draft in the device’s mail app. |
 | Folder roots | Optional per-tab navigation into an existing folder using **Open folder as /**. |
 | Sinai books, Horeb books and Fan mail | The command palette opens the shared lists and quotes offline. Links open in the platform browser. Editing these lists requires the source checkout. The mounted Man/God worlds and their filesystem overlays require a desktop host. |
 | Offerings | Piece Offering prepares an email draft in the device’s mail app for a file in the workspace. Attach the file yourself. Burnt Offering shows the shared setup guide. Set a public Stripe Payment Link in Settings → Advanced to open checkout from Burnt Offering or Seed funding. |

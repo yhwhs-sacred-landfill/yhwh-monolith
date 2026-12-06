@@ -11,8 +11,8 @@
     "shell_first": { "label": "Focus shell at startup", "description": "Start typing in the shell when it opens with a new tab.", "type": "boolean" }
   },
   "eternal": {
-    "backend_agent": { "label": "Backend agent", "description": "Executable name on PATH or an absolute path.", "type": "text" },
-    "backend_permissions": { "label": "Permissions", "description": "YOLO mode uses your OS account’s access without agent approval prompts.", "choices": { "read-only": "Read only", "workspace-write": "Workspace write", "yolo": "YOLO mode" } },
+    "backend_agent": { "label": "Backend agent", "description": "codex, claude, or a launcher on PATH or at an absolute path. Root YOLO uses Codex.", "type": "text" },
+    "backend_permissions": { "label": "Permissions", "description": "YOLO runs with the launching account’s access. Samuel uses Codex in a sandbox.", "choices": { "read-only": "Samuel · read only", "workspace-write": "Samuel · workspace write", "yolo": "YOLO mode" } },
     "backend_reasoning": { "label": "Reasoning", "description": "Reasoning effort for new Eternal sessions.", "choices": { "low": "Low", "medium": "Medium", "high": "High", "maximum": "Maximum" } }
   },
   "presence": {

@@ -52,7 +52,7 @@ from .files import BinaryFile, Document, fuzzy
 from .fonts import ConsoleFonts
 from .key_input import COMPAT_ALIASES, EXTENDED, capture, stroke
 from .markdown import HEADING, LivePreview
-from .media import Playback, media_kind, media_list
+from .media import EmbeddedVideo, Playback, VIDEO_BINDINGS, find_player, install_player, media_kind, media_list
 from .navigation import serve_paths
 from .terminal import Shell, TerminalControl
 from .services import SENDER, WALK, Services, address_letter, web_links
@@ -61,11 +61,16 @@ from .yhwh import FolderRoot, KeyFile, Prefixes, World, home_key_bindings, save_
 
 
 PANES = ("files", "editor", "terminal")
+FOCUS_ORDER = ("files", "terminal", "editor")
+DIRECTIONS = ("left", "down", "up", "right")
+TAB_ACTIONS = {f"tab-{index}" for index in range(1, 10)} | {"next-tab", "previous-tab"}
+MOVE_ACTIONS = {"move-" + direction for direction in DIRECTIONS}
 VIDEO_KEYS = [
     "Space  Play/pause    n / p  Next/previous file    q / Esc  Close player",
-    "Left / Right  Seek 5 seconds. Add Shift for 3s, Alt for 10s, Ctrl for 60s, Ctrl+Alt for 5m.",
+    "Left / Right  Seek 10 seconds. Add Shift for 3s, Alt for 10s, Ctrl for 60s, Ctrl+Alt for 5m.",
     "If your terminal limits modifier keys, use h/l for 3s, j/k for 10s, H/L for 60s.",
     "Ctrl+Up/Down  Volume",
+    "M  Mute    [ / ]  Speed    Backspace  Normal speed    F  Fullscreen in workspace",
 ]
 PANEL_KEYS = {
     name: (panel["label"], panel["key"],
@@ -144,7 +149,7 @@ def combo_label(combo):
 
 LEGACY_ACTIONS = {
     "quick_open": "open-file", "new": "new-file", "close": "close-tab", "preview": "view-mode", "rename": "files-rename",
-    "trash": "files-trash", "toggle_tree": "toggle-files", "maximize_files": "expand-files", "clear_terminal": "location",
+    "trash": "files-trash", "toggle_tree": "toggle-files", "maximize_files": "expand-files",
     "reload": "refresh", "app_next": "next-tab", "app_previous": "previous-tab",
 }
 
@@ -193,6 +198,7 @@ class Tab:
     markdown_mode: str = "live"
     pane_path: list[str] = field(default_factory=list)
     splits: tuple | None = None
+    video: EmbeddedVideo | None = None
 
     @property
     def dirty(self):
@@ -213,6 +219,7 @@ class Workspace:
         self.startup_media = None
         self.startup_pdf = None
         self.playback = None
+        self.key_history = []
         document = Document()
         if file:
             kind = media_kind(file)
@@ -276,6 +283,9 @@ class Workspace:
         mouse_enabled = lambda: self.answer_action is None
         self.terminal = TerminalControl(lambda: self.shell, lambda: self.focus("terminal"),
                                         lambda: self.layout.current_control is self.terminal, mouse_enabled)
+        self.video_control = TerminalControl(lambda: self.tab.video.shell if self.tab.video else None,
+                                             partial(self.focus, "editor"),
+                                             lambda: False, mouse_enabled)
         self.program_controls = {
             pane: TerminalControl(lambda pane=pane: self.pane_program(pane), partial(self.focus, pane),
                                   lambda pane=pane: self.layout.current_control is self.program_controls[pane], mouse_enabled)
@@ -313,6 +323,8 @@ class Workspace:
         return self.tab.programs.get(self.program_slot(pane, self.tab))
 
     def control(self, pane):
+        if pane == "editor" and self.tab.video:
+            return self.video_control
         if self.pane_program(pane):
             return self.program_controls[pane]
         if pane == "editor" and self.reading:
@@ -371,7 +383,10 @@ class Workspace:
         ])
         reader = HSplit([bar(self.reader_bar), self.reader, self.search])
         editor = DynamicContainer(lambda: reader if self.reading else document)
-        editor = with_program("editor", editor)
+        editor_contents = with_program("editor", editor)
+        video = HSplit([Window(self.video_control, style="class:terminal", wrap_lines=False),
+                        bar(self.video_bar)])
+        editor = DynamicContainer(lambda: video if self.tab.video else editor_contents)
         terminal = HSplit([
             bar(self.shell_bar, lambda: self.tab_position(self.shell_bar())),
             Window(self.terminal, style="class:terminal", wrap_lines=False),
@@ -450,6 +465,8 @@ class Workspace:
             if self.window_session:
                 self.window_session.close()
             for tab in self.tabs:
+                if tab.video:
+                    tab.video.close()
                 for shell in (*tab.shells, *tab.programs.values()):
                     shell.close()
                 if tab.shell_state:
@@ -469,6 +486,7 @@ class Workspace:
     def before_render(self, app):
         self.rows, self.columns = app.output.get_size()
         self.terminal.size = None
+        self.video_control.size = None
         for control in self.program_controls.values():
             control.size = None
         if self.console_mouse:
@@ -481,6 +499,12 @@ class Workspace:
     def after_render(self, app):
         if self.window_session:
             self.attempt(self.publish_tab_session)
+        for tab in self.tabs:
+            if tab.video:
+                visible = tab is self.tab and self.video_control.size is not None
+                tab.video.set_visible(visible)
+                if visible:
+                    tab.video.fit(*self.video_control.size, app)
         if self.terminal.size:
             if self.shell is None:
                 self.add_shell(self.browser.cwd)
@@ -531,6 +555,7 @@ class Workspace:
                               ("", " Demos ", clickable(self.pixel_demos))])
             if self.help_title == "Help & keys":
                 parts.append(("", " NSH guide ", clickable(self.nsh_guide)))
+                parts.append(("", " Rebind recent keys… ", clickable(self.recent_keys)))
             if self.help_title == "NSH · YHWH":
                 parts.append(("", " Word… ", clickable(self.nsh_word)))
             return parts
@@ -544,10 +569,12 @@ class Workspace:
             ("", " Video ", clickable(self.video_help)),
             ("", " Quit ", clickable(self.quit)),
         ])
-        panes = PANES if self.columns >= 56 else (self.pane, *(pane for pane in PANES if pane != self.pane))
+        panes = FOCUS_ORDER if self.columns >= 56 else (self.pane, *(pane for pane in FOCUS_ORDER if pane != self.pane))
         for pane in panes:
             style = "class:active" if self.pane == pane else "" if self.visible(pane) else "class:muted"
-            name = pane.capitalize() if self.columns >= 56 or self.pane == pane else str(PANES.index(pane) + 1)
+            name = ("Main" if pane == "editor" else pane.capitalize())
+            if self.columns < 56 and self.pane != pane:
+                name = str(FOCUS_ORDER.index(pane) + 1)
             parts.append((style, f" {name} ", clickable(partial(self.focus, pane))))
         if world := self.browser.tree.world:
             parts.append(("class:heading", f" [{world.name}] ", clickable(self.leave_world)))
@@ -690,6 +717,37 @@ class Workspace:
                       clickable(partial(self.attempt, self.eternal_terminal))))
         return parts
 
+    def video_bar(self):
+        video = self.tab.video
+        state = video.state
+
+        def clock(seconds):
+            seconds = int(max(0, seconds or 0))
+            hours, minutes = divmod(seconds // 60, 60)
+            short = f"{minutes}:{seconds % 60:02}"
+            return f"{hours}:{short.zfill(5)}" if hours else short
+
+        def control(text, action):
+            return ("class:heading", f" {text} ", clickable(partial(self.video_action, action)))
+
+        now = state.get("time-pos") or 0
+        duration = state.get("duration") or 0
+        time_label = f" {clock(now)} / {clock(duration)} "
+        parts = [control("▶" if state.get("pause") else "Ⅱ", "video-toggle-playback"),
+                 ("", time_label),
+                 control("Mute" if state.get("mute") else f"{state.get('volume') or 0:.0f}%", "video-toggle-mute"),
+                 control(f"{state.get('speed') or 1:.2g}×", "video-speed-up"),
+                 control("↙" if self.zoom == "editor" else "↗", "video-toggle-fullscreen"),
+                 control("×", "video-close")]
+        width = self.columns - (self.file_width() + 1 if self.visible("files") else 0)
+        room = min(64, width - sum(get_cwidth(part[1]) for part in parts))
+        if duration and room >= 3:
+            for index in range(room):
+                fraction = (index + 1) / room
+                seek = partial(video.send, ["seek", fraction * 100, "absolute-percent+exact"])
+                parts.insert(1 + index, ("class:media", "━" if fraction <= now / duration else "─", clickable(seek)))
+        return parts
+
     def shell_bar(self):
         parts = self.terminal_modes()
         if self.config.yhwh.bridge:
@@ -736,14 +794,17 @@ class Workspace:
             return " " + label(self.message)
         if self.quoted:
             return " Next key goes directly to the pane"
-        if program := self.pane_program(self.pane):
+        program = self.pane_program(self.pane)
+        if self.pane == "editor" and self.tab.video:
+            return " Space Play/Pause   ←/→ Seek   F Fullscreen   ? Keys   Esc Close"
+        if program:
             if program.exited:
                 result = f"Exit {program.returncode}   " if program.returncode is not None else ""
                 details = f"{result}Enter Back   q Back"
             elif self.pane == "terminal" and self.tab.terminal_mode == "eternal":
-                return " Alt+W Close Eternal   F6 Maximize or restore   F10 Quit Shaddai"
+                return " Eternal   F1 Help   " + f"{self.hint('focus_up')} Focus up   {self.hint('tab-1')} Tab 1"
             else:
-                details = f"{self.hint('close_shell') or '×'} Close program   Alt+1/2/3 Switch pane"
+                details = f"{self.hint('close_shell') or '×'} Close program   {self.hint('focus_left')} Focus left"
         elif self.reading and self.pane == "editor":
             details = "Reading   Esc Back   Alt+G Links"
         elif self.pane == "files":
@@ -820,6 +881,12 @@ class Workspace:
         else:
             self.focus("terminal")
 
+    def cycle_terminal(self):
+        if self.zoom == "terminal" or not self.visible("terminal"):
+            self.toggle_terminal()
+        else:
+            self.maximize("terminal")
+
     def show_terminal(self):
         self.tab.terminal_mode = "terminal"
         self.focus("terminal")
@@ -869,8 +936,8 @@ class Workspace:
         else:
             self.maximize(PANES[PANES.index(self.zoom) + 1])
 
-    def cycle_focus(self, step=1):
-        panes = [pane for pane in PANES if pane == "editor"
+    def cycle_focus(self, step=1, reveal=True):
+        panes = [pane for pane in FOCUS_ORDER if reveal or pane == "editor"
                  or pane == "files" and self.tree_visible or pane == "terminal" and self.terminal_visible]
         index = panes.index(self.pane) if self.pane in panes else panes.index("editor")
         self.focus(panes[(index + step) % len(panes)])
@@ -885,6 +952,27 @@ class Workspace:
                 self.focus("terminal")
             case "up", "terminal":
                 self.focus(self.upper_pane)
+
+    def move_within_pane(self, direction):
+        if self.help_return is None and self.pane == "files":
+            if direction == "left":
+                self.browser.left_arrow()
+            elif direction == "right":
+                if self.browser.tree.view == "icons":
+                    self.browser.right()
+                else:
+                    self.browser.open()
+            else:
+                step = -1 if direction == "up" else 1
+                self.browser.select(self.browser.tree.selected + step * self.browser.columns)
+            return
+        if self.help_return is not None:
+            buffer = self.help_page.buffer
+        elif self.pane == "editor":
+            buffer = self.reader.buffer if self.reading else self.tab.editor.buffer
+        else:
+            return
+        getattr(buffer, "cursor_" + direction)()
 
     def resize(self, direction):
         values = self.config.yhwh.values
@@ -915,8 +1003,9 @@ class Workspace:
         pane, attribute = ("files", "tree_visible") if files else ("terminal", "terminal_visible")
         step = 1 if direction in ("up", "right") else -1
         current = 2 if self.zoom == pane else int(getattr(self, attribute))
-        if incremental and current == 1 and self.visible(pane):
-            self.resize(direction)
+        if incremental:
+            if current == 1 and self.visible(pane):
+                self.resize(direction)
             return
         next_size = min(2, max(0, current + step))
         if current == next_size:
@@ -986,6 +1075,7 @@ class Workspace:
 
     def replace_document(self, document):
         tab = self.tab
+        self.close_embedded_video(tab)
         tab.document = document
         tab.document_type = self.document_type(document)
         tab.language = tab.document_type["language"]
@@ -1080,14 +1170,19 @@ class Workspace:
         get_app().invalidate()
 
     def switch_tab(self, index):
+        index %= len(self.tabs)
+        if index == self.tab_index:
+            return
+        if self.answer_action is not None:
+            self.finish_answer()
         self.flush_edits()
         self.tab.view = self.browser.snapshot()
         self.tab.tree_visible, self.tab.terminal_visible = self.tree_visible, self.terminal_visible
         self.tab.splits = self.tree_width, self.terminal_height, self.zoom, self.upper_pane
-        self.activate_tab(index % len(self.tabs))
+        self.activate_tab(index)
 
     def focus_tab(self, number):
-        index = len(self.tabs) - 1 if number == 9 else number - 1
+        index = number - 1
         if 0 <= index < len(self.tabs):
             self.switch_tab(index)
 
@@ -1122,6 +1217,8 @@ class Workspace:
         def close():
             if tab.pending_save:
                 tab.pending_save.cancel()
+            if tab.video:
+                tab.video.close()
             for shell in (*tab.shells, *tab.programs.values()):
                 shell.close()
             if tab.shell_state:
@@ -1511,12 +1608,16 @@ class Workspace:
         lines.append("Get around")
         for pane in PANES:
             shortcut(f"focus_{pane}", f"Focus {pane.capitalize()}")
-        for direction in ("left", "down", "up", "right"):
-            shortcut(f"focus_{direction}", f"Focus {direction}")
+        for direction in DIRECTIONS:
+            shortcut(f"move-{direction}", f"Move {direction} within pane")
+            shortcut(f"focus-{direction}", f"Focus pane {direction}")
+        shortcut("tab-1", "Tab 1 (each number selects its tab)")
+        shortcut("tab-2", "Tab 2")
         shortcut("focus_next", "Next pane (Tab from Files)")
         shortcut("focus_previous", "Previous pane")
         shortcut("shell_palette", "Search workspace commands from any pane")
-        shortcut("hotkeys", "Listen for a key combination")
+        shortcut("slash-commands", "Show /name and /place")
+        shortcut("hotkeys", "Find and edit hotkeys")
         shortcut("run_program", "Run a program in the focused pane")
         shortcut("close_shell", "Close the program or shell tab")
         shortcut("settings", "Open Settings")
@@ -1532,7 +1633,7 @@ class Workspace:
                   ":cd PATH   Change folder", ":open PATH   Open a file",
                   ":add-name   Create a place or thing", ":places   Browse or enable prefixes",
                   ":run COMMAND   Run a program in Files", ":!COMMAND   Run in the live shell",
-                  ":eternal   Open Eternal here",
+                  ":eternal   Open Eternal here", "Eternal · at an empty prompt, ? shows keys and / opens slash commands",
                   ":terminal   Return to the shell",
                   ":play FILE [FILE ...]   Play a list of videos", ":demo   Open the pixel demos",
                   "", "Panes and tabs"]
@@ -1540,12 +1641,8 @@ class Workspace:
             if action in {"toggle_tree", "toggle_terminal", "maximize", "maximize_files", "cycle_maximize",
                           "previous_tab", "next_tab", "app_next", "app_previous", "new_shell"}:
                 shortcut(action, description)
-        for name, (title, default, _, _) in PANEL_KEYS.items():
-            combo = self.config.yhwh.values.get("key_" + name) or default
-            if combo != "off":
-                lines.append(f"{'+'.join(part.capitalize() for part in combo.split('/'))}  {title}")
-        for direction in ("left", "down", "up", "right"):
-            shortcut(f"resize_{direction}", f"Resize pane {direction}")
+        for name, (title, _, _, _) in PANEL_KEYS.items():
+            shortcut(name, title)
         lines += ["", "Editor and shell"]
         for action, description, _, _ in self.commands:
             if action in {"quick_open", "new", "save", "save_as", "close", "find", "undo", "redo", "preview",
@@ -1558,7 +1655,7 @@ class Workspace:
         shortcut("font_larger", "Larger Linux console font")
         lines.append("On a Linux console with FbTerm, shaddai --smooth --font-size 18 uses antialiased fonts.")
         lines += ["", "Video (open the Video button for examples)", *VIDEO_KEYS]
-        lines += ["", "Settings → Keys adjusts panel keys and resize steps.",
+        lines += ["", "Settings → Hotkeys edits bindings. Pane sizing sets the resize step.",
                   "Settings → Configuration paths shows where to edit other bindings.",
                   "Commands → YHWH keyboard files lists prefix overrides."]
 
@@ -1766,7 +1863,70 @@ class Workspace:
         run_in_terminal(run)
 
     def open_media(self, path, kind):
-        return self.open_playlist([path], video=kind == "video")
+        return self.open_embedded_video([path]) if kind == "video" else self.open_playlist([path], video=False)
+
+    def open_embedded_video(self, paths):
+        tab = self.tab
+        environment = self.config.yhwh.environment
+        profile = self.config.prefix / "var/mpv-profile"
+        directory = self.browser.physical(self.browser.cwd)
+
+        def ended(shell):
+            if tab.video and tab.video.shell is shell:
+                self.close_embedded_video(tab)
+                if shell.returncode and tab is self.tab:
+                    self.message = f"Could not play video (mpv exited {shell.returncode})."
+
+        def start(program):
+            if tab not in self.tabs:
+                return
+            self.close_embedded_video(tab)
+            tab.video = EmbeddedVideo(program, paths, environment, directory, ended)
+            tab.terminal_visible = False
+            if tab is self.tab:
+                self.terminal_visible = False
+                self.focus("editor")
+
+        if program := find_player(environment, profile):
+            start(program)
+        else:
+            async def install():
+                try:
+                    async with in_terminal():
+                        if self.console_mouse:
+                            self.console_mouse.sync(False)
+                        program = await install_player(environment, profile)
+                    start(program)
+                except OSError as error:
+                    self.message = str(error)
+
+            get_app().create_background_task(install())
+        return True
+
+    def close_embedded_video(self, tab=None):
+        tab = tab or self.tab
+        if not tab.video:
+            return
+        video, tab.video = tab.video, None
+        video.close()
+        if tab is self.tab:
+            control = self.control("editor")
+            if self.return_focus is self.video_control:
+                self.return_focus = control
+            if self.help_return is self.video_control:
+                self.help_return = control
+            if self.layout.current_control is self.video_control:
+                self.layout.focus(control)
+
+    def video_action(self, action):
+        if not (video := self.tab.video):
+            return
+        if action == "video-close":
+            self.close_embedded_video()
+        elif action == "video-toggle-fullscreen":
+            self.maximize("editor")
+        elif command := next((data for name, data in VIDEO_BINDINGS.values() if name == action), None):
+            video.send(command)
 
     def open_pdf(self, path):
         other = partial(self.external, path)
@@ -1804,6 +1964,8 @@ class Workspace:
 
         async def play():
             try:
+                if self.tab.video:
+                    self.tab.video.set_visible(False)
                 async with in_terminal():
                     if self.console_mouse:
                         self.console_mouse.sync(False)
@@ -1824,6 +1986,9 @@ class Workspace:
         video = media_list(paths)
         if self.playback and not self.playback.finished:
             await self.playback.append(paths, video=video)
+        elif player := self.tab.video:
+            for path in paths:
+                player.send(["loadfile", str(path), "append-play"])
         elif self.answer_action is not None:
             raise ValueError("Finish the open workspace prompt and retry.")
         else:
@@ -1832,7 +1997,10 @@ class Workspace:
     def play_command(self, source):
         paths = [self.browser.physical(self.shell_path(value)) for value in shlex.split(source)]
         if paths:
-            self.open_playlist(paths, video=media_list(paths))
+            if media_list(paths):
+                self.open_embedded_video(paths)
+            else:
+                self.open_playlist(paths, video=False)
         else:
             self.video_help()
 
@@ -1852,13 +2020,15 @@ class Workspace:
             raise ValueError(f"Install yhwh on PATH to run yhwh {args[0]}.")
         return [executable, *args]
 
-    def add_name(self):
-        directory = self.browser.cwd
+    def add_name(self, initial_kind=None, directory=None):
+        directory = directory or self.browser.cwd
 
-        def create(kind, type, name, language=None):
+        def create(kind, type, name, language=None, description=None):
             args = [self.browser.physical(directory), kind, type, name]
-            if language:
+            if language is not None:
                 args.append(language)
+            if description is not None:
+                args.append(description)
             result = call(self.yhwh_command("name", "create", "--json"), *args)
             self.browser.refresh()
             path = Path(result["path"])
@@ -1871,9 +2041,20 @@ class Workspace:
             self.ask(f"Name in {self.path_label(directory)}",
                      lambda name: create(kind, type, name, language))
 
+        def skill():
+            agent = self.config.yhwh.values.get("backend_agent")
+            default = "claude" if agent == "claude" and not self.services.samuel else "codex"
+
+            def describe(name):
+                self.ask("When to use this skill", lambda description: create("thing", "skill", name, default, description))
+
+            self.ask(f"Name for the skill in {self.path_label(directory)}", describe)
+
         def named_type(type):
             type = type.strip() or "etc"
-            if type == "lib":
+            if type == "skill":
+                skill()
+            elif type == "lib":
                 self.ask("Import language", lambda language: name_for("thing", type, language.strip() or "bash"), "bash")
             else:
                 name_for("thing", type)
@@ -1884,14 +2065,36 @@ class Workspace:
                      "none", choices=list(options), hints=options, back=self.add_name)
 
         def named_thing():
-            options = {"bin": "Executable", "lib": "Importable", "etc": "Text", "all": "Shell"}
+            options = {"bin": "Executable", "lib": "Importable", "etc": "Text", "all": "Shell", "skill": "Agent instructions"}
             self.ask("Name type", named_type, "etc", choices=list(options), hints=options, back=thing)
 
         def thing():
             self.pick("Thing", {"Name": named_thing, "Plain": partial(name_for, "thing", "plain")},
                       back=self.add_name)
 
-        self.pick("Add name", {"Place": place, "Thing": thing})
+        if initial_kind == "skill":
+            skill()
+        elif initial_kind == "place":
+            place()
+        else:
+            self.pick("Add name", {"Place": place, "Thing": thing})
+
+    def slash_commands(self, *, from_prompt=False):
+        shell = self.tab.programs.get("eternal") if self.tab.terminal_mode == "eternal" else None
+        directory = Path(shell.cwd) if shell else self.browser.cwd
+        actions = {"/name": partial(self.add_name, "skill", directory),
+                   "/place": partial(self.add_name, "place", directory)}
+
+        def run(query):
+            if action := actions.get(query.strip().lower()):
+                action()
+            elif shell and not shell.exited and query.startswith("/"):
+                shell.write(query + ("\r" if query != "/" else ""))
+            else:
+                self.message = "Choose /name or /place."
+
+        self.ask("Slash commands", run, "/" if from_prompt else "", choices=list(actions),
+                 hints={"/name": "Add a skill", "/place": "Make a directory or a Unix prefix"})
 
     def selected_directory(self):
         selected = self.browser.selected
@@ -2209,9 +2412,9 @@ class Workspace:
             **self.common_settings("keys"),
         }
         for name, (title, default, _, _) in PANEL_KEYS.items():
-            options[title] = partial(self.shared_setting, "key_" + name, f"{title} (e.g. Ctrl+Up or off)", default,
+            options[title] = partial(self.shared_setting, "key_" + name, f"{title} (e.g. Alt+Shift+L or off)", default,
                                      validate=partial(self.validate_panel_key, name))
-        self.pick("Keys", options)
+        self.pick("Pane sizing", options)
 
     def common_settings(self, group):
         def action(key, spec):
@@ -2271,7 +2474,8 @@ class Workspace:
                 **self.common_settings("files"),
                 "Editor keys": self.editor_modes,
             }),
-            "Keys": self.panel_key_settings,
+            "Hotkeys": self.hotkeys,
+            "Pane sizing": self.panel_key_settings,
             "Terminal": lambda: self.pick("Shell", {
                 "Shell & installation": self.manage_bshrc,
                 **self.common_settings("terminal"),
@@ -2566,27 +2770,35 @@ class Workspace:
         values = self.config.yhwh.values
         options = {key: values.get(f"backend_{key}", VALUES[f"backend_{key}"])
                    for key in ("agent", "permissions", "reasoning")}
-        options["readOnly"] = self.services.samuel
+        options["confined"] = self.services.confined
         launch_env = {"PATH": env.get("PATH", os.defpath),
-                      "YHWH_CODEX": os.path.expanduser(env.get("YHWH_CODEX") or self.config["agent"]["codex"])}
+                      "YHWH_CODEX": os.path.expanduser(env.get("YHWH_CODEX") or self.config["agent"]["codex"]),
+                      "YHWH_CLAUDE": os.path.expanduser(env.get("YHWH_CLAUDE") or "claude")}
         if bridge := self.config.yhwh.bridge:
             request = json.dumps({"cwd": str(cwd), "env": launch_env, "options": options}).encode()
             command = call(bridge, "eternal", data=request)
         else:
             command = self.standalone_eternal_command(cwd, launch_env, options)
         env.update(command.get("env", {}))
-        if options["readOnly"]:
+        session = command["session"]
+        if session["mode"] == "samuel":
             for key in ("YHWH_APP_CONTROL", "YHWH_APP_MAILBOX", "YHWH_MAILBOX", "YHWH_TTY_SOCKET", "YHWH_WINDOW",
                         "YHWH_TAB", "YHWH_TAB_ANCHOR", "YHWH_CWAT", "YHWH_NAVIGATION_FILE"):
                 env.pop(key, None)
-        self.open_program([command["file"], *command["args"]], env, "Eternal", pane="terminal", eternal=True)
+        backend = {"codex": "Codex", "claude": "Claude Code"}.get(session["agent"], Path(session["agent"]).name)
+        title = f"{session['mode'].title()} · {backend} · {session['permissions'].upper() if session['permissions'] == 'yolo' else session['permissions']} · EUID {session['uid']}"
+        self.open_program([command["file"], *command["args"]], env, title, pane="terminal", eternal=True)
 
     @staticmethod
     def standalone_eternal_command(cwd, env, options):
         """Keep the Eternal launcher available in the Python-only package."""
         agent, permissions, reasoning = (options[key] for key in ("agent", "permissions", "reasoning"))
-        if options["readOnly"]:
-            agent, permissions = "codex", "read-only"
+        uid = os.geteuid()
+        if options["confined"]:
+            permissions = "read-only"
+        mode = "samuel" if permissions != "yolo" else "exodus" if uid == 0 else "genesis"
+        if mode == "samuel":
+            agent = "codex"
         access = {
             "read-only": ["--sandbox", "read-only", "--ask-for-approval", "never"],
             "workspace-write": ["--sandbox", "workspace-write", "--ask-for-approval", "on-request"],
@@ -2596,27 +2808,34 @@ class Workspace:
             raise ValueError("Invalid backend permissions.")
         if reasoning not in ("low", "medium", "high", "maximum"):
             raise ValueError("Invalid backend reasoning.")
-        name = env["YHWH_CODEX"] if agent == "codex" else agent
+        if not agent.strip():
+            raise ValueError("Enter a backend agent executable.")
+        if agent == "claude" and mode == "exodus":
+            raise ValueError("Claude Code requires a non-root account for YOLO. Choose Codex for Exodus.")
+        name = {"codex": env["YHWH_CODEX"], "claude": env["YHWH_CLAUDE"]}.get(agent, agent)
         search = os.pathsep.join(str(cwd / entry) for entry in env["PATH"].split(os.pathsep))
         executable = shutil.which(str(cwd / name) if os.path.dirname(name) else name, path=search)
         if not executable:
             raise ValueError(f"Install the Eternal backend {name} on PATH or set Backend agent to its executable path.")
         instruction_file = runtime_root() / "etc/chat/AGENTS.md"
-        if agent != "codex":
-            return {"file": executable, "args": [], "env": {
+        mode_file = instruction_file.with_name(mode + ".md")
+        session = {"mode": mode, "uid": uid, "agent": agent, "permissions": permissions, "reasoning": reasoning}
+        if agent not in ("codex", "claude"):
+            return {"file": executable, "args": [], "session": session, "env": {
+                "YHWH_MODE": mode,
                 "YHWH_BACKEND_PERMISSIONS": permissions, "YHWH_BACKEND_REASONING": reasoning,
                 "YHWH_AGENT_INSTRUCTIONS": str(instruction_file),
+                "YHWH_MODE_INSTRUCTIONS": str(mode_file),
             }}
-        args = []
-        try:
-            instructions = instruction_file.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            instructions = ""
-        if instructions.strip():
-            args.extend(["-c", "developer_instructions=" + json.dumps(instructions, ensure_ascii=False)])
+        instructions = instruction_file.read_text(encoding="utf-8").rstrip() + "\n\n" + mode_file.read_text(encoding="utf-8")
         effort = "max" if reasoning == "maximum" else reasoning
-        args.extend(["-c", "model_reasoning_effort=" + json.dumps(effort), *access[permissions]])
-        return {"file": executable, "args": args}
+        if agent == "claude":
+            args = ["--append-system-prompt", instructions, "--effort", effort, "--permission-mode", "bypassPermissions",
+                    "--settings", json.dumps({"sandbox": {"enabled": False}})]
+        else:
+            args = ["-c", "developer_instructions=" + json.dumps(instructions, ensure_ascii=False),
+                    "-c", "model_reasoning_effort=" + json.dumps(effort), *access[permissions]]
+        return {"file": executable, "args": args, "session": session}
 
     def saved_conversations(self):
         directory = self.browser.physical(self.browser.cwd)
@@ -2722,6 +2941,8 @@ class Workspace:
                 self.settings()
             elif command in ("eternal", "chat") and not argument:
                 self.eternal_terminal()
+            elif command in ("/name", "/place") and not argument:
+                self.add_name("skill" if command == "/name" else "place")
             elif command == "terminal" and not argument:
                 self.show_terminal()
             elif command == "initial":
@@ -2771,6 +2992,7 @@ class Workspace:
     def key_actions(self):
         aliases = {
             "help": self.show_help,
+            "shortcut-guide": self.keyboard_help, "slash-commands": self.slash_commands,
             "nsh-guide": self.nsh_guide,
             "dictionary-help": self.dictionary_help,
             "palette": self.palette, "settings": self.settings, "refresh": self.refresh,
@@ -2779,16 +3001,19 @@ class Workspace:
             "chat": self.eternal_terminal,
             "save": self.save, "save-as": partial(self.save, as_new=True), "view-mode": self.view_mode,
             "markdown-source": self.markdown_source, "follow-editor-link": self.follow_cursor_link,
+            "markdown-link": lambda: self.edit_with_shared_editor("ctrl/k") if self.tab.language == "markdown" and not self.reading else None,
             "new-tab": self.new_tab, "close-tab": self.close_document, "reopen-tab": self.reopen_tab,
             "open-file": self.quick_open,
             "new-file": self.add_name, "open-directory": self.browser.location,
             "home": self.go_home,
             "focus-editor": partial(self.focus, "editor"), "focus-files": partial(self.focus, "files"),
             "focus-terminal": partial(self.focus, "terminal"), "toggle-terminal": self.toggle_terminal,
+            "cycle-terminal": self.cycle_terminal,
             "expand-files": partial(self.maximize, "files"), "expand-terminal": partial(self.maximize, "terminal"),
             "toggle-navigation": self.toggle_navigation,
             "toggle-files": self.toggle_files, "toggle-hidden": self.browser.toggle_hidden,
-            "location": self.clear_terminal, "parent": lambda: self.browser.navigate(self.browser.cwd.parent),
+            "location": self.browser.location, "clear-terminal": self.clear_terminal,
+            "parent": lambda: self.browser.navigate(self.browser.cwd.parent),
             "back": self.back, "forward": partial(self.browser.step_history, 1),
             "previous-tab": lambda: self.switch_tab(self.tab_index - 1),
             "next-tab": lambda: self.switch_tab(self.tab_index + 1),
@@ -2798,16 +3023,19 @@ class Workspace:
             "files-view-list": partial(self.browser.set_view, "list"),
             "files-rename": self.browser.rename, "files-trash": self.browser.trash,
             "files-copy": partial(self.browser.copy, cut=False), "files-cut": partial(self.browser.copy, cut=True),
-            "files-paste": self.browser.paste, "hotkeys": self.capture_binding,
+            "files-paste": self.browser.paste, "hotkeys": self.hotkeys,
             "terminal-copy": partial(self.terminal_clipboard, False), "terminal-paste": partial(self.terminal_clipboard, True),
         }
         for index in range(1, 10):
             aliases[f"tab-{index}"] = partial(self.focus_tab, index)
-        for direction in ("left", "down", "up", "right"):
+        for direction in DIRECTIONS:
             aliases[f"focus-{direction}"] = partial(self.direction, direction)
+            aliases[f"move-{direction}"] = partial(self.move_within_pane, direction)
             aliases[f"resize-{direction}"] = partial(self.resize, direction)
         for name, (_, _, direction, incremental) in PANEL_KEYS.items():
             aliases[name.replace("_", "-")] = partial(self.move_split, direction, incremental)
+        for action, _ in VIDEO_BINDINGS.values():
+            aliases[action] = partial(self.video_action, action)
         return {**{name.replace("_", "-"): run for name, _, run, _ in self.commands if name}, **aliases}
 
     def go_home(self):
@@ -2821,11 +3049,55 @@ class Workspace:
 
     captured_combo = staticmethod(capture)
 
-    def capture_binding(self):
-        self.ask("Press a keyboard combination (Esc cancels)", lambda _: None)
-        self.capturing_key = True
+    def trigger_key(self, event, handler, title, *, command="", origin="default", combo=None):
+        if combo is None:
+            keys = tuple(getattr(press.key, "value", press.key) for press in event.key_sequence)
+            combo = COMPAT_ALIASES.get(keys[0]) if len(keys) == 1 else None
+            combo = combo or capture(keys)
+        if combo:
+            context = "video" if self.layout.current_control is self.video_control else self.pane
+            self.key_history.append((combo, title, command, context, origin, time()))
+        return self.attempt(handler)
 
-    def edit_captured_binding(self, combo):
+    def keyboard_help(self):
+        self.pick("Keyboard help", {
+            "Shortcut guide": self.show_help,
+            "Configure keys": self.hotkeys,
+            "Help rebinding recently triggered key combos": self.recent_keys,
+        })
+
+    def recent_keys(self):
+        choices = {}
+        seen = set()
+        for combo, title, command, context, origin, _ in reversed(self.key_history):
+            if command in {"help", "shortcut-guide", "recent-keys"} or (context, combo) in seen:
+                continue
+            seen.add((context, combo))
+            where = "Main" if context == "editor" else context.capitalize()
+            name = f"{combo_label(combo)} · {title} ({where}, {origin})"
+            choices[name] = partial(self.edit_captured_binding, combo, command or None, context)
+            if len(choices) == 12:
+                break
+        if choices:
+            self.pick("Rebind recently triggered keys", choices, back=self.keyboard_help)
+        else:
+            self.message = "No shortcuts have run yet."
+
+    def hotkeys(self):
+        names = {LEGACY_ACTIONS.get(name, name.replace("_", "-")): title for name, title, _, _ in self.commands if name}
+        choices = {"Capture a key combination": self.capture_binding}
+        for action in sorted(self.key_actions(), key=lambda key: names.get(key, key).casefold()):
+            title = names.get(action, action.replace("-", " ").capitalize())
+            keys = self.key_labels(action)
+            label = f"{title} · {', '.join(keys)}" if keys else title
+            choices[label] = partial(self.capture_binding, action)
+        self.pick("Hotkeys · search a command or key", choices)
+
+    def capture_binding(self, action=None, context=""):
+        self.ask("Press a keyboard combination (Esc cancels)", lambda _: None)
+        self.capturing_key = (action, context)
+
+    def edit_captured_binding(self, combo, preferred=None, context=""):
         filename = Path.home() / ".bshrc"
         source = filename.read_text() if filename.is_file() else ""
         expected = home_key_bindings(source, filename).get(combo)
@@ -2833,18 +3105,25 @@ class Workspace:
         default = self.default_key_title(combo)
         description = (prior.command or prior.kind) if prior else (default or "Choose an action")
 
-        def save(action):
-            save_home_key(filename, combo, action, expected, DEFAULTS / "bshrc")
+        def save(action, when=context):
+            save_home_key(filename, combo, action, expected, DEFAULTS / "bshrc", when=when)
             self.refresh()
             self.message = f"Saved {combo.replace('/', '+')} in ~/.bshrc."
 
-        actions = {"Disable combination": partial(save, "off"),
-                   "Use inherited binding": partial(save, None),
-                   "Capture another combination": self.capture_binding}
-        actions.update({f"Bind {action}": partial(save, action) for action in sorted(self.key_actions())})
-        self.pick(f"{combo.replace('/', '+')} · {description}", actions)
+        actions = {}
+        if preferred and preferred in self.key_actions():
+            actions[f"Move {preferred} to another combination"] = partial(self.capture_binding, preferred, context)
+            actions[f"Bind {preferred}"] = partial(save, preferred)
+        actions.update({"Disable combination": partial(save, "off"),
+                        "Use inherited binding": partial(save, None),
+                        "Capture another combination": self.capture_binding})
+        actions.update({f"Bind {action}": partial(save, action, "video" if action.startswith("video-") else context)
+                        for action in sorted(self.key_actions())})
+        self.pick(f"{combo_label(combo)} · {description}", actions)
 
     def default_key_title(self, combo):
+        if self.tab.video and combo in VIDEO_BINDINGS:
+            return VIDEO_BINDINGS[combo][0]
         stroke = self.prefix_key(combo)
         for name, (title, default, _, _) in PANEL_KEYS.items():
             if (self.config.yhwh.values.get("key_" + name) or default) == combo:
@@ -2852,7 +3131,7 @@ class Workspace:
         for action, title, _, _ in [*self.commands,
                                     ("font_smaller", "Smaller Linux console font", None, True),
                                     ("font_larger", "Larger Linux console font", None, True)]:
-            if action and any(tuple(keys.split()) == stroke for keys in self.config["keys"][action]):
+            if action and any(tuple(keys.split()) == stroke for keys in self.config["keys"].get(action, ())):
                 return title
         return None
 
@@ -2913,6 +3192,8 @@ class Workspace:
             ("new", "New document", self.new_document, False),
             (None, "New app tab", self.new_tab, True),
             (None, "Reopen closed tab", self.reopen_tab, True),
+            (None, "Files: Icon view", partial(self.browser.set_view, "icons"), False),
+            (None, "Files: List view", partial(self.browser.set_view, "list"), False),
             ("save", "Save document", self.save, False),
             ("save_as", "Save document as", lambda: self.save(as_new=True), False),
             ("close", "Close document tab", self.close_document, False),
@@ -2970,6 +3251,7 @@ class Workspace:
             (None, "Piece offering · compose email", self.piece_offering, True),
             (None, "Seed funding", self.seed_funding, True),
             (None, "Eternal", self.eternal_terminal, True),
+            (None, "Slash commands", self.slash_commands, True),
             (None, "Saved conversations", self.saved_conversations, True),
             (None, "Browse We The Nameless", self.verses, True),
             (None, "About YHWH", self.about, True),
@@ -2979,7 +3261,8 @@ class Workspace:
             (None, "Open current file externally", lambda: self.external(self.tab.document.path or
                      self.browser.physical(self.browser.selected or self.browser.cwd)), True),
             (None, "Edit YHWH rc", self.edit_rc, True),
-            ("hotkeys", "Keyboard bindings", self.capture_binding, True),
+            ("hotkeys", "Hotkeys", self.hotkeys, True),
+            ("recent_keys", "Help rebinding recently triggered key combos", self.recent_keys, True),
             (None, "YHWH keyboard files", self.list_key_files, True),
             (None, "Reload document from disk", self.reload_document, False),
             ("quit", "Quit Shaddai", self.quit, True),
@@ -2993,20 +3276,36 @@ class Workspace:
 
     def effective_keys(self, context, bindings):
         prefix = self.config.yhwh
-        if prefix.dispatch is not None:
-            return prefix.dispatch[context]
         pane = "editor" if context == "markdown" else context
-        effective = {combo: binding for combo, binding in bindings.items() if not binding.when or binding.when == pane}
-        if context == "markdown" and (binding := effective.get("ctrl/b")) and not binding.when and binding.command == "toggle-terminal":
+        effective = {combo: resolved for combo, binding in bindings.items()
+                     if (resolved := binding.for_context(pane))}
+        if context == "video":
+            candidates = (prefix.dispatch or {}).get("video", effective.values())
+            return [binding for binding in candidates
+                    if binding.name not in VIDEO_BINDINGS or binding.when == "video"
+                    or binding.path.name == ".bshrc" or (binding.kind != "panel"
+                    and not binding.path.is_relative_to(runtime_root() / "etc/keys")
+                    and not binding.path.is_relative_to(DEFAULTS / "keys"))]
+        if prefix.dispatch is not None and context in prefix.dispatch:
+            return prefix.dispatch[context]
+        if (context == "markdown" and (binding := effective.get("ctrl/b")) and not binding.when
+                and binding.command in ("toggle-terminal", "cycle-terminal")):
             del effective["ctrl/b"]
+        if context == "terminal":
+            effective = {combo: binding for combo, binding in effective.items()
+                         if binding.command_for(pane) not in MOVE_ACTIONS
+                         and (binding.path.name == ".bshrc" or binding.when
+                              or binding.command_for(pane) not in {"location", "back", "forward", "view-mode", "markdown-source"})}
+        elif context == "editor":
+            effective = {combo: binding for combo, binding in effective.items() if binding.command != "markdown-link"}
         for key, spec in PANELS.items():
             custom = prefix.values.get("key_" + key)
-            for combo in (custom or spec["key"], not custom and spec.get("alternate")):
-                if not combo or combo == "off":
-                    continue
-                binding = effective.get(combo)
-                if not binding or (custom and binding.path.name != ".bshrc"):
-                    effective[combo] = KeyFile(combo, Path(), Path(), 0, "panel", action=key.replace("_", "-"))
+            combo = custom or spec["key"]
+            if combo == "off":
+                continue
+            binding = effective.get(combo)
+            if not binding or (custom and binding.path.name != ".bshrc"):
+                effective[combo] = KeyFile(combo, Path(), Path(), 0, "panel", action=key.replace("_", "-"))
         return list(effective.values())
 
     def workspace_keys(self):
@@ -3015,8 +3314,10 @@ class Workspace:
         terminal = Condition(lambda: self.layout.current_control is self.terminal)
         program = Condition(lambda: self.layout.current_control is self.program_controls[self.pane])
         eternal = program & Condition(lambda: self.pane == "terminal" and self.tab.terminal_mode == "eternal")
+        eternal_start = eternal & Condition(lambda: self.pane_program("terminal").at_prompt_start)
         in_pty = terminal | program
         helping = Condition(lambda: self.help_return is not None)
+        video = Condition(lambda: self.layout.current_control is self.video_control)
         capturing = Condition(lambda: self.capturing_key)
         inbox_prompt = answering & Condition(lambda: self.answer_back is not None)
         browsing = Condition(lambda: self.layout.current_control is self.browser.control)
@@ -3030,12 +3331,6 @@ class Workspace:
         @keys.add("escape", filter=answering & ~capturing, eager=~inbox_prompt)
         def cancel(event):
             self.finish_answer()
-
-        @keys.add("escape", "left", filter=inbox_prompt & ~capturing)
-        def go_back(event):
-            back = self.answer_back
-            self.finish_answer()
-            self.attempt(back)
 
         @keys.add("escape", filter=helping)
         @keys.add("q", filter=helping)
@@ -3095,11 +3390,12 @@ class Workspace:
         single_keys = [Keys.Any, *(key for key in Keys if key not in skip)]
         def capture(event):
             stroke = tuple(getattr(press.key, "value", press.key) for press in event.key_sequence)
+            preferred, context = self.capturing_key
             self.finish_answer()
             if stroke == ("escape",):
                 return
             if combo := self.captured_combo(stroke):
-                self.attempt(self.edit_captured_binding, combo)
+                self.attempt(self.edit_captured_binding, combo, preferred, context)
             else:
                 self.message = "This terminal did not deliver a bindable combination."
 
@@ -3117,7 +3413,7 @@ class Workspace:
 
         prefix_keys = self.config.yhwh.keys()
         contexts = {"files": browsing, "editor": editing & ~markdown, "markdown": editing & markdown,
-                    "document": reading | helping, "terminal": terminal | program}
+                    "document": reading | helping, "terminal": terminal | program, "video": video}
         effective = {context: self.effective_keys(context, prefix_keys) for context in contexts}
         self.shared_hints = {}
         for context, bindings in effective.items():
@@ -3126,7 +3422,7 @@ class Workspace:
                     self.shared_hints.setdefault(command, []).append(combo_label(binding.name))
         reserved = {}
         for context, active in contexts.items():
-            for combo in {binding.name for binding in effective[context]} | ({"ctrl/b", "alt/up"} if context == "markdown" else set()):
+            for combo in {binding.name for binding in effective[context]} | ({"ctrl/b"} if context == "markdown" else set()):
                 if combination := stroke(combo):
                     reserved[combination] = reserved.get(combination, Condition(lambda: False)) | active
 
@@ -3135,11 +3431,16 @@ class Workspace:
             keys.add(symbol, filter=~in_pty & ~capturing)(lambda event: None)
         keys.add(*stroke("ctrl/h"), filter=editing)(lambda event: event.current_buffer.delete_before_cursor())
 
-        def default_key(combination, active, handler):
+        def default_key(combination, active, handler, title="", command=""):
             active &= ~reserved.get(tuple(combination), Condition(lambda: False))
-            keys.add(*combination, filter=active & ~eternal)(handler)
+            if title:
+                def invoke(event):
+                    self.trigger_key(event, partial(handler, event), title, command=command)
+            else:
+                invoke = handler
+            keys.add(*combination, filter=active & ~eternal)(invoke)
 
-        def bind(action, handler, available_in_shell=False):
+        def bind(action, handler, available_in_shell=False, title=None):
             active = ~Condition(lambda: self.quoted)
             if action != "quit":
                 active &= ~answering
@@ -3151,15 +3452,17 @@ class Workspace:
                 "help", "hotkeys", "quit", "shell_palette", "run_program", "close_shell", "maximize", "terminal_quote",
             }:
                 active &= ~program
-            for key in self.config["keys"][action]:
+            for key in self.config["keys"].get(action, ()):
+                invoke = handler
                 if key in {"c-b", "c-d", "c-f", "c-n", "c-p", "c-w", "c-y", "c-o", "c-r", "c-e"}:
                     key_active = active & ~emacs
                 else:
                     key_active = active
                 if key == "c-r":
                     key_active &= ~vim
-                if action in {"focus_next", "focus_previous"} and key in {"tab", "c-i"}:
+                if action in {"focus_next", "focus_previous"} and key in {"tab", "c-i", "s-tab"}:
                     key_active &= browsing
+                    invoke = lambda event: self.cycle_focus(1 if action == "focus_next" else -1, reveal=False)
                 if action in {"rename", "trash", "toggle_hidden"}:
                     key_active &= browsing
                 if action == "settings" and key == "f2":
@@ -3167,27 +3470,26 @@ class Workspace:
                 combo = {"c-tab": "ctrl/tab", "s-c-tab": "ctrl/shift/tab"}.get(key) or COMPAT_ALIASES.get(key)
                 combination = stroke(combo) if combo else tuple(key.split())
                 if combination:
-                    default_key(combination, key_active, handler)
+                    command = LEGACY_ACTIONS.get(action, action.replace("_", "-"))
+                    default_key(combination, key_active, invoke, title or command.replace("-", " ").capitalize(), command)
 
-        for action, _, run, in_shell in self.commands:
+        for action, title, run, in_shell in self.commands:
             if action:
-                bind(action, lambda event, run=run: self.attempt(run), in_shell)
-        for direction in ("left", "down", "up", "right"):
+                bind(action, lambda event, run=run: self.attempt(run), in_shell, title)
+        for direction in DIRECTIONS:
             bind(f"focus_{direction}", lambda event, direction=direction: self.direction(direction), True)
             bind(f"resize_{direction}", lambda event, direction=direction: self.resize(direction), True)
         bind("palette", lambda event: self.palette(), False)
         bind("shell_palette", lambda event: self.palette(), True)
         bind("terminal_quote", lambda event: setattr(self, "quoted", in_pty()), True)
         file_focus = browsing & ~answering & ~helping
-        default_key(("?",), file_focus, lambda event: self.attempt(self.capture_binding))
-        default_key(("escape", "left"), file_focus | (reading & ~answering & ~helping), lambda event: self.back())
-        default_key(("escape", "right"), file_focus, lambda event: self.browser.step_history(1))
-        default_key(("escape", "up"), file_focus, lambda event: self.browser.navigate(self.browser.cwd.parent))
-        default_key(("c-l",), file_focus, lambda event: self.browser.location())
-        default_key(("escape", "home"), file_focus, lambda event: self.attempt(self.go_home))
+        default_key(("?",), (browsing | video | reading) & ~answering & ~helping,
+                    lambda event: self.keyboard_help(), "Keyboard help", "shortcut-guide")
+        default_key(("escape", "home"), file_focus, lambda event: self.go_home(), "Home", "home")
         for key, action in (("c-c", partial(self.browser.copy, cut=False)), ("c-x", partial(self.browser.copy, cut=True)),
                             ("c-v", self.browser.paste)):
-            default_key((key,), file_focus, lambda event, action=action: self.attempt(action))
+            command = {"c-c": "files-copy", "c-x": "files-cut", "c-v": "files-paste"}[key]
+            default_key((key,), file_focus, lambda event, action=action: action(), command.replace("-", " "), command)
         for group, combos in self.editor_keys.items():
             for combo in combos:
                 if combination := stroke(combo):
@@ -3196,21 +3498,32 @@ class Workspace:
                         active &= ~emacs
                     if group == "markdown":
                         active &= markdown
-                    keys.add(*combination, filter=active)(lambda event, combo=combo: self.attempt(self.edit_with_shared_editor, combo))
+                    default_key(combination, active,
+                                lambda event, combo=combo: self.edit_with_shared_editor(combo), "Edit document")
         for key, step in (("font_smaller", -1), ("font_larger", 1)):
             bind(key, lambda event, step=step: self.attempt(self.fonts.step, step, self.config["fonts"]), True)
         actions = self.key_actions()
-        files_strokes = {part for strokes, _, _ in self.browser.shortcuts() for part in strokes.split()}
-        pty_commands = {"help", "hotkeys", "quit", "maximize", "focus-files", "focus-editor", "focus-terminal",
-                        "focus-next", "focus-previous", "palette", "next-tab", "previous-tab"}
+        for combo, (action, _) in VIDEO_BINDINGS.items():
+            if combination := stroke(combo):
+                default_key(combination, video & ~answering & ~helping, lambda event, action=action: self.video_action(action),
+                            action.removeprefix("video-").replace("-", " ").capitalize(), action)
+        navigation = TAB_ACTIONS | {"focus-" + item for item in (*DIRECTIONS, *PANES, "next", "previous")} | {"maximize"}
+        eternal_commands = navigation | {"help", "shortcut-guide", "slash-commands", "hotkeys"}
+        pty_commands = eternal_commands | {"quit", "palette"}
         emacs_keys = {"ctrl/b", "ctrl/d", "ctrl/e", "ctrl/f", "ctrl/h", "ctrl/n", "ctrl/o", "ctrl/p",
                       "ctrl/r", "ctrl/w", "ctrl/x", "ctrl/y"}
         for context, bindings in effective.items():
             for binding in bindings:
                 combination = stroke(binding.name)
-                if not combination or binding.kind == "disabled":
+                if not combination:
                     continue
                 command = binding.command_for("editor" if context == "markdown" else context)
+                if command.startswith("video-") and context != "video":
+                    continue
+                active = contexts[context] & ~answering & ~Condition(lambda: self.quoted)
+                if binding.kind == "disabled":
+                    keys.add(*combination, filter=active & ~in_pty)(lambda event: None)
+                    continue
                 handler = actions.get(command)
                 if binding.kind == "exec":
                     handler = partial(self.run_key_file, binding)
@@ -3218,32 +3531,56 @@ class Workspace:
                     message = (f"{command} is unavailable in Shaddai." if command else
                                f"{binding.path} needs a graphical JavaScript host or an executable key file.")
                     handler = partial(setattr, self, "message", message)
-                active = contexts[context] & ~answering & ~Condition(lambda: self.quoted)
-                panel = binding.kind == "panel"
-                if not panel:
+                panel = binding.kind == "panel" or command == "cycle-terminal"
+                if not panel and command not in eternal_commands and binding.path.name != ".bshrc":
                     active &= ~eternal
-                if command not in ("help", "quit"):
+                if command not in ("help", "quit") and command not in MOVE_ACTIONS:
                     active &= ~helping
-                if command not in pty_commands:
-                    active &= (~program | eternal) if panel else ~program
+                if not panel and command not in pty_commands and binding.path.name != ".bshrc":
+                    active &= ~program
                 if binding.path.name != ".bshrc" and binding.name in emacs_keys:
                     active &= ~emacs
+                if command in MOVE_ACTIONS and binding.path.name != ".bshrc":
+                    active &= ~emacs
                 if binding.name == "shift/slash" and context in {"editor", "markdown", "terminal"}:
-                    continue
-                keys.add(*combination, filter=active)(lambda event, handler=handler: self.attempt(handler))
-                if binding.when and context != "markdown":
-                    fallback = ~editing & ~in_pty & ~answering & ~helping & ~reserved[combination]
-                    fallback &= Condition(lambda pane=binding.when: self.visible(pane))
-                    if len(combination) == 1 and combination[0] in files_strokes:
-                        fallback &= ~browsing
-                    keys.add(*combination, filter=fallback)(lambda event, handler=handler: self.attempt(handler))
+                    if context != "terminal" or command not in eternal_commands:
+                        continue
+                    active &= eternal_start
+                built_in = binding.path.is_relative_to(runtime_root() / "etc/keys") or binding.path.is_relative_to(DEFAULTS / "keys")
+                origin = "default" if built_in or panel else "custom"
+                title = command.replace("-", " ").capitalize() or binding.path.name
+                def invoke(event, handler=handler, title=title, command=command, binding=binding, origin=origin):
+                    self.trigger_key(event, handler, title, command=command, combo=binding.name, origin=origin)
+                keys.add(*combination, filter=active)(invoke)
+                for alias, combo in COMPAT_ALIASES.items():
+                    if combo == binding.name:
+                        keys.add(alias, filter=active)(invoke)
+
+        initial_prompt = answering & ~capturing & Condition(lambda: self.question == "Initial")
+        choosing = answering & ~capturing & Condition(lambda: self.answer.buffer.completer is not None)
+        def back_from_prompt(event):
+            back = self.answer_back
+            self.finish_answer()
+            self.attempt(back)
+        for binding in effective["document"]:
+            if not (combination := stroke(binding.name)):
+                continue
+            command = binding.command_for("document")
+            if command in TAB_ACTIONS:
+                keys.add(*combination, filter=initial_prompt)(lambda event, command=command: self.attempt(actions[command]))
+            elif command == "back":
+                keys.add(*combination, filter=inbox_prompt & ~capturing)(back_from_prompt)
+            elif command in ("move-up", "move-down"):
+                select = self.answer.buffer.complete_previous if command == "move-up" else self.answer.buffer.complete_next
+                keys.add(*combination, filter=choosing)(lambda event, select=select: select())
 
         # Preserve the workspace controls while the backend owns its input.
-        keys.add("escape", "w", filter=eternal)(lambda event: self.close_program())
-        keys.add("escape", "3", filter=eternal)(lambda event: self.show_terminal())
-        keys.add("escape", "p", filter=eternal)(lambda event: self.palette())
-        keys.add("f6", filter=eternal)(lambda event: self.maximize("terminal"))
-        keys.add("f10", filter=eternal)(lambda event: self.quit())
+        keys.add("escape", "w", filter=eternal)(lambda event: self.trigger_key(event, self.close_program, "Close program", command="close-shell"))
+        keys.add("escape", "p", filter=eternal)(lambda event: self.trigger_key(event, self.palette, "Commands", command="palette"))
+        keys.add("/", filter=eternal_start & ~answering & ~Condition(lambda: self.quoted))(
+            lambda event: self.trigger_key(event, partial(self.slash_commands, from_prompt=True), "Slash commands",
+                                           command="slash-commands"))
+        keys.add("f10", filter=eternal)(lambda event: self.trigger_key(event, self.quit, "Quit Shaddai", command="quit"))
 
         def cut_line(event):
             buffer = self.tab.editor.buffer

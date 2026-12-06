@@ -117,7 +117,7 @@ async function exportSupport(destination) {
     'inbox.cjs', 'inbox.d.cts', 'presence.cjs', 'mode-mail-images.mjs', 'mode-mail-images.d.mts', 'cvnt.cjs', 'executable.cjs', 'runtime-mode.cjs',
     'verse-display.cjs', 'verse-display.d.cts', 'verse-reference.cjs', 'key-names.cjs', 'bshrc-format.cjs',
     'nsh.cjs', 'nsh.d.cts', 'nsh.css',
-    'genesis-inscription.mjs', 'genesis-inscription.d.mts', 'welcome-background.mjs', 'welcome-background.d.mts']) {
+    'genesis-inscription.mjs', 'genesis-inscription.d.mts', 'welcome-background.mjs', 'welcome-background.d.mts', 'names.mjs']) {
     const source = await readFile(join(system, 'src/lib', file), 'utf8');
     await writeFile(join(destination, 'lib', file), source.replaceAll('../../etc/', '../etc/')
       .replaceAll('../../share/yhwh/verses/', '../etc/verses/').replaceAll('../../share/yhwh/assets/', '../assets/'));
@@ -128,7 +128,7 @@ async function exportSupport(destination) {
   await cp(join(system, 'etc/nhs'), join(destination, 'etc/nhs'), { recursive: true });
   for (const file of await readdir(join(destination,'src'))) if (/\.ts$/.test(file)) {
     const target=join(destination,'src',file);
-    await writeFile(target,(await readFile(target,'utf8')).replaceAll('../../../etc/obsidian/','../etc/').replaceAll('../../../etc/default/','../etc/default/').replaceAll('../../lib/','../lib/'));
+    await writeFile(target,(await readFile(target,'utf8')).replaceAll('../../../etc/obsidian/','../etc/').replaceAll('../../../etc/default/','../etc/default/').replaceAll('../../lib/','../lib/').replaceAll('../../../share/yhwh/assets/','../assets/'));
   }
   for (const file of await readdir(join(destination,'test'))) if (/\.(mjs|cjs)$/.test(file)) {
     const target=join(destination,'test',file);

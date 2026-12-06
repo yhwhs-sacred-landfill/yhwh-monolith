@@ -5,7 +5,7 @@ The default shell prefix is `~/.yhwh`. The existing app configuration lives in
 `${XDG_CONFIG_HOME:-~/.config}/yhwh`; `YHWH_CONFIG_HOME` can select another location.
 The app inherits its shipped bindings directly. An empty file in the user's `etc/keys`
 disables an inherited binding. Existing custom files retain priority. Unmodified copies
-of the retired terminal-tab defaults still upgrade to the current app-tab bindings.
+of retired defaults in the user prefix inherit their replacements.
 
 The layers, from least to most specific, are:
 
@@ -28,17 +28,15 @@ The shell environment retains its ordinary lifetime when leaving a directory.
 Shaddai uses the same shipped bindings, overrides, and pane-specific actions.
 Its extra console shortcuts live in `etc/shaddai/config.toml`. Executable bindings
 receive the same tab-separated context. The terminal runs portable `api.run('command')`
-modules, including the Files alternatives on Ctrl+1 and Ctrl+2. A shortcut involving
-modifiers depends on the outer terminal sending a distinct sequence. For example,
-classic terminals send the same byte for Ctrl+I and Tab. CSI-u or modifyOtherKeys can
-send those chords distinctly.
+modules. Shaddai can use Alt+number in classic terminals. Ctrl+number requires a
+distinct sequence such as CSI-u or modifyOtherKeys.
 
 ## Names and behavior
 
 `ctrl/alt/k.js` and `alt/ctrl/k.js` mean the same combination. Modifier names
 are `ctrl`, `alt`, `shift`, and `meta`; their order is irrelevant. The last
 component names one key. Examples include `ctrl/b`, `ctrl/shift/tab.js`,
-`alt/up.js`, and `f5.js`. Punctuation has filesystem-safe names such as
+`alt/k.js`, and `f5.js`. Punctuation has filesystem-safe names such as
 `comma`, `backtick`, `slash`, `backslash`, `period`, `plus`, and `space`.
 
 An executable file is a program, regardless of its suffix. Executable symlinks
@@ -96,14 +94,13 @@ the editing route for those files.
 
 ## Inspect, search, edit
 
-**F12**, **Alt+?**, and **Ctrl+Alt+Shift+K** open Keyboard bindings when the
-host delivers those chords. Press `?` while browsing Files or reading.
-Shaddai keeps `?` available in Files and reserves it for input in the editor
-and terminal. Normal mode records the actual
-combination and shows its current action and source. Escape stops recording;
-a second Escape can close the dialog. The binding editor can choose an app
-command, disable the combination, or reveal its inherited definition. It
-writes the same directives you can enter with any text editor:
+**Settings → Hotkeys** opens from **F12**, **Alt+?**, or **Ctrl+Alt+Shift+K**
+when the host delivers the combination. Search by command or shortcut. Use **+**
+to add a combination, select an existing key to edit it, or use **×** to
+disable it. **Capture key** looks up a combination directly. Escape exits
+capture. **Restore inherited** removes your override. Press `?` in Files or
+at an empty Eternal prompt for the shortcut guide. Changes use the same
+directives you can enter in a text editor.
 
 ```sh
 # yhwh-key ctrl/alt/k hotkeys
@@ -113,13 +110,13 @@ writes the same directives you can enter with any text editor:
 
 The optional last word limits a shortcut to `files`, `editor`, or `terminal`.
 `off` removes the app binding for the chord. Delete the directive or choose
-**Use inherited binding** to reveal the lower layers. Each interface can run
+**Restore inherited** to reveal the lower layers. Each interface can run
 the commands it provides. On Android and iOS, edit `/.bshrc` at the workspace root.
 
 Advanced mode searches text, wildcards, or regular expressions. `ctrl`,
 `ctrl/*/k`, and `/ctrl.*shift/` are examples. Invalid expressions produce a
-visible message. Typing a shell command does not execute it; **Run shell** or
-submitting the form runs it with the current effective list on stdin:
+visible message. **Run shell** runs the command with the current effective
+list on stdin.
 
 ```sh
 grep ctrl | grep -v alt
@@ -204,6 +201,8 @@ whose shell files you trust. The existing `yhwh_cd` function runs afterward.
 
 ## Default changes and platform boundaries
 
+Ctrl+B cycles the terminal through hidden, the tab's last split height, and
+vertically maximized. In Markdown editors, Ctrl+B applies bold formatting.
 Ctrl+Shift+B maximizes the terminal vertically within the main area while
 leaving the file manager's visibility unchanged. Ctrl+E reaches the terminal's
 readline editing; it is no longer an app shortcut. Ctrl+Shift+E toggles files.
@@ -214,20 +213,31 @@ Ctrl+PageUp cycle app tabs from every pane, including the terminal.
 Ctrl+Shift+backtick toggles the terminal, just like Ctrl+backtick. Each app
 tab has one shell; exiting it hides the panel, and reopening starts a fresh
 shell. Ctrl+Shift+W remains Quit.
-Ctrl+1 and Ctrl+2 select icon and list view inside graphical Files. Outside the
-pane, Ctrl+1–8 select app tab positions. Ctrl+9 selects the last tab.
+Ctrl+1–9 and Alt+1–9 select tabs by position from Files, the editor, Terminal,
+Initial, and Eternal. Pressing a number with no tab leaves the selection
+where it is. The Files toolbar and command palette switch between icon and list view.
 Ctrl+Shift+PageUp / PageDown move the active tab. Middle-click closes a tab;
 dragging reorders it. Closing a background tab retains the active tab; closing
 the final tab returns to the welcome screen after the normal unsaved-file check.
 Reopening starts a new shell, since the closed shell process has exited.
-Alt+1/2/3 focus Files, the document, or the terminal. Ctrl+F6 and
-Ctrl+Shift+F6 cycle the enabled panes. F6 and Alt+Enter maximize or restore
-the pane with focus. Ctrl+Shift+Arrow and Alt+Shift+Arrow resize panels. In
-Files, Ctrl+L edits the location even with a terminal open. Alt+Left/Right
-traverse folder history, Alt+Up visits the parent, Alt+Home visits home, and
-Ctrl+Shift+N creates a folder. In mail, Alt+Left returns one level from a
-letter, catalog, or inbox. The Ctrl+Alt+1/2/3 pane shortcuts also work. Linux Ctrl bindings are literal; a `meta` file
-can define a separate Command binding on macOS.
+
+| Action | Default |
+| --- | --- |
+| Move left, down, up, right in the current pane | Ctrl+H/J/K/L |
+| Move focus left, down, up, right | Alt+H/J/K/L |
+| Move the divider left, down, up, right | Alt+Shift+H/J/K/L |
+| Focus Editor, Files, Terminal | Ctrl+Alt+1/2/3 |
+| Cycle panes | Ctrl+F6 / Ctrl+Shift+F6 |
+| Maximize or restore the focused pane | F6 / Alt+Enter |
+| Edit the Files location | Alt+O |
+| Go back or forward in folder history | Alt+`[` / Alt+`]` |
+| Visit the parent from Files | Alt+Backspace |
+
+The divider moves with focus and the draft still in place. Ctrl and Alt
+arrows go to the focused control. Shell and agent input also receives
+Ctrl+H/J/K/L. Alt+`[` returns one level from a letter, catalog, or inbox.
+Ctrl bindings are literal. A `meta` file can define a separate Command binding
+on macOS.
 
 Desktop, Three, and mobile keep a keyboard PATH per tab. App-wide bindings
 still apply throughout the workspace. Pane shortcuts try the focused pane first
@@ -241,16 +251,9 @@ when their hardware keyboard delivers the combination. Shell pipelines and
 arbitrary executable bindings require desktop process APIs. Closing the last
 mobile tab leaves a usable blank tab. Shaddai reads the same prefix overrides,
 executes programs, and resolves simple command references against its action
-list. Alt+1/2/3 focus Files, Editor, or Terminal even from the editor or shell.
-Ctrl+F6 and Ctrl+Shift+F6 cycle forward and backward when the terminal reports
-those chords. F6 and Alt+Enter maximize or restore the focused pane. In Files,
-Alt+Left and Alt+Right move through history, Alt+Up goes to the parent, and
-Ctrl+L opens the location field. Alt+Left also returns from a letter to Inbox.
-Some outer terminals cannot distinguish Ctrl+Shift or Ctrl+Tab sequences,
-and browser DOM modules require the desktop. Obsidian's Navigator supports
-Alt+Left/Right for folder history, Alt+Up for the parent, and Alt+Home for the
-vault root. Open **YHWH: Keyboard bindings** or press F12 or Alt+? to capture
-a chord for a supported YHWH action. Linux and macOS use `yhwh` on PATH to
-edit `~/.bshrc`. Mobile Obsidian writes `.bshrc` at the vault root. Use
-Obsidian's Hotkeys settings for other Obsidian commands. The common `yhwh keys`
-command makes the desktop binding list available to terminal tooling.
+list. The outer terminal determines which modified keys Shaddai receives.
+Browser modules need a graphical JavaScript host. Obsidian uses the same
+numbered shortcuts within its current document tab group and its own dividers
+for resizing. Open **YHWH Hotkeys** in the command palette or YHWH plugin
+settings to configure supported actions. Linux and macOS use `yhwh` on PATH
+to edit `~/.bshrc`. Mobile Obsidian writes `.bshrc` at the vault root.

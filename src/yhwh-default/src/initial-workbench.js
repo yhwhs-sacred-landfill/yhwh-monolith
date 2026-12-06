@@ -12,7 +12,7 @@ const element = (tag, text, className) => {
   return node;
 };
 
-export function createWorkbench({ catalog, token, run, runShell, details, save, readDraft, writeDraft, actions, report, address, mobile, hostPath }) {
+export function createWorkbench({ catalog, token, run, runShell, details, save, readDraft, writeDraft, actions, report, address, mobile, hostPath, navigationKey }) {
   const shell = element('section', null, 'initial-workbench');
   shell.innerHTML = `<section class="initial-preview" aria-label="Initial workspace">
       <header class="initial-preview-bar">
@@ -45,6 +45,7 @@ export function createWorkbench({ catalog, token, run, runShell, details, save, 
           <button type="button" data-tool="draw">Match a gesture</button>
         </details>
         <button type="button" data-tool="guide">Guide</button>
+        <button type="button" data-tool="shortcuts">Shortcuts</button>
         <button type="button" data-tool="tutorial">Let there be Logos</button>
       </footer>
       <p role="status" class="initial-shell-status"></p>
@@ -94,7 +95,9 @@ export function createWorkbench({ catalog, token, run, runShell, details, save, 
   if (!mobile) $('[data-unix]').onclick = action(() => runShell(search.value));
   search.onkeydown = event => {
     if (event.isComposing) return;
-    if (event.key === 'ArrowDown' && matches.length) { event.preventDefault(); shelf.querySelector('.initial-tile')?.focus(); }
+    if (!event.ctrlKey && !event.altKey && !event.metaKey && event.key === 'ArrowDown' && matches.length) {
+      event.preventDefault(); shelf.querySelector('.initial-tile')?.focus();
+    }
     const prefix = fragment();
     if (event.key === 'Tab' && !event.shiftKey && prefix) {
       const candidates = matches.filter(item => item.name.toLocaleLowerCase().startsWith(prefix.toLocaleLowerCase()));
@@ -115,6 +118,26 @@ export function createWorkbench({ catalog, token, run, runShell, details, save, 
       else execute(matches.length === 1 && !/\s/.test(value) ? token(matches[0]) : value);
     }
   };
+  shell.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing) return;
+    const direction = navigationKey(event, 'terminal');
+    if (!direction) return;
+    const target = event.target;
+    const gridCell = target.closest('[data-cell]');
+    const step = direction === 'up' || direction === 'left' ? -1 : 1;
+    if (gridCell) {
+      const index = Number(gridCell.dataset.cell);
+      const vertical = direction === 'up' || direction === 'down';
+      const next = index + step * (vertical ? 5 : 1);
+      if (vertical || Math.floor(index / 5) === Math.floor(next / 5)) screen.querySelector(`[data-cell="${next}"]`)?.focus();
+    } else if (target === search || shelf.contains(target)) {
+      if (target === search && direction !== 'down') return;
+      const tiles = [...shelf.querySelectorAll('.initial-tile')];
+      const index = tiles.indexOf(target.closest('.initial-tile'));
+      (tiles[index + step] || (direction === 'up' && index === 0 ? search : null))?.focus();
+    } else return;
+    event.preventDefault();
+  });
   $('[data-layout]').onclick = () => {
     list = !list;
     $('[data-layout]').setAttribute('aria-pressed', String(list));

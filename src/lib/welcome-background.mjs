@@ -5,7 +5,7 @@ export const genesisBackgrounds = {
   cuneiform: 'Cuneiform',
 };
 
-export function addWelcomeBackground(container, level, genesisBackground, wadiImage) {
+export function addWelcomeBackground(container, level, genesisBackground, wadiImage, exodusImage) {
   if (level === 'genesis' && genesisBackground === 'cuneiform') {
     addGenesisBackdrop(container);
     return;
@@ -14,9 +14,10 @@ export function addWelcomeBackground(container, level, genesisBackground, wadiIm
   const doc = container.ownerDocument;
   if (level === 'genesis' || level === 'exodus') {
     const tracings = doc.createElement('div');
-    tracings.className = 'wadi-el-hol';
+    tracings.className = level === 'exodus' ? 'exodus-sinai' : 'wadi-el-hol';
     tracings.setAttribute('aria-hidden', 'true');
-    if (wadiImage) tracings.style.setProperty('--wadi-image', `url("${wadiImage}")`);
+    const artwork = level === 'exodus' ? exodusImage : wadiImage;
+    if (artwork) tracings.style.setProperty(level === 'exodus' ? '--exodus-image' : '--wadi-image', `url("${artwork}")`);
     container.prepend(tracings);
   } else if (level === 'nietzsche') {
     const backdrop = doc.createElement('div');

@@ -68,10 +68,41 @@ module.exports = async function ({ app, page, run, open, directory, artifacts })
   const player = page.locator('.viewer-video:visible');
   await player.waitFor();
   await page.waitForFunction(() => document.querySelector('.viewer-video:focus video')?.readyState >= 1);
+  assert.equal(await page.locator('#title-row').isVisible(), false);
+  assert.equal(await page.locator('#document > .document-toolbar').isVisible(), false);
+  if (await page.locator('#terminal-panel').isHidden()) await run('toggle-terminal');
+  assert.equal(await page.locator('#terminal-panel').isVisible(), true);
+  await open(videos[1]);
+  assert.equal(await page.locator('#terminal-panel').isVisible(), false);
+  await player.getByRole('slider', { name: 'Seek', exact: true }).fill('0.2');
+  await page.waitForFunction(() => Math.abs(document.querySelector('.viewer-video:focus-within video').currentTime - .2) < .1);
+  await player.getByLabel('Playback speed').selectOption('1.5');
+  assert.equal(await player.locator('video').evaluate(video => video.playbackRate), 1.5);
+  await player.focus();
+  await page.keyboard.press('Backspace');
+  assert.equal(await player.locator('video').evaluate(video => video.playbackRate), 1);
   await page.keyboard.press('m');
   assert.equal(await player.locator('video').evaluate(video => video.muted), true);
   await page.keyboard.press('Space');
-  await page.waitForFunction(() => document.querySelector('.viewer-video:focus video')?.currentTime > 0);
+  await page.waitForFunction(() => document.querySelector('.viewer-video:focus video')?.paused === false);
+  // The short media fixture exercises the controls. Substitute a longer clock
+  // for the chord checks so all jump lengths can be asserted independently.
+  const video = player.locator('video');
+  await video.evaluate(element => {
+    element.pause();
+    Object.defineProperties(element, {
+      duration: { configurable: true, value: 720 },
+      currentTime: { configurable: true, writable: true, value: 360 },
+    });
+  });
+  for (const [chord, expected] of [
+    ['Shift+ArrowRight', 363], ['Alt+ArrowRight', 373], ['Control+ArrowRight', 433],
+    ['Control+Alt+ArrowLeft', 133], ['Control+ArrowLeft', 73], ['Alt+ArrowLeft', 63], ['Shift+ArrowLeft', 60],
+  ]) {
+    await page.keyboard.press(chord);
+    assert.equal(await video.evaluate(element => element.currentTime), expected, chord);
+  }
+  await video.evaluate(element => { delete element.duration; delete element.currentTime; });
   const hiddenBefore = await page.evaluate(() => window.YHWH.active().config.values.show_hidden);
   await page.keyboard.press('Control+h');
   await page.waitForFunction(before => window.YHWH.active().config.values.show_hidden !== before, hiddenBefore);

@@ -17,7 +17,9 @@ function themeEnergy(theme) {
   return selectableLevels.find(level => level.id === theme && !level.offer)?.energy;
 }
 
-function freeEnergy({ mode, theme, energy }) {
+function freeEnergy({ mode, theme, energy }, runtime = 'genesis') {
+  const automatic = themeEnergy(runtime) ?? genesis.energy;
+  if (mode === 'auto') return automatic;
   // Earlier profiles could select Samuel manually. Keep conversation available in Genesis.
   if (mode === 'samuel') return genesis.energy;
   const modeEnergy = themeEnergy(mode);
@@ -31,6 +33,7 @@ function freeEnergy({ mode, theme, energy }) {
     return amount <= freeMaximum && levelAt(amount).id === theme ? amount : themeEnergy(theme);
   }
   if (theme === 'yhwh' && amount >= samuel.energy && amount < genesis.energy) return nietzsche.energy;
+  if (!mode && amount === genesis.energy) return automatic;
   return Number.isFinite(amount) ? Math.max(0, Math.min(freeMaximum, amount)) : genesis.energy;
 }
 
@@ -38,14 +41,14 @@ function unlockedLevels(energy) {
   return selectableLevels.filter(level => level.energy <= energy);
 }
 
-function songEmbedURL(song) {
-  const watch = new URL(song);
-  const player = new URL(`https://www.youtube.com/embed/${watch.searchParams.get('v')}`);
-  player.searchParams.set('autoplay', '1');
-  const start = watch.searchParams.get('t');
-  if (start) player.searchParams.set('start', start.replace(/s$/, ''));
-  return player;
+function modeSongPlaylist(id) {
+  const songs = levels.filter(level => level.song);
+  const first = songs.findIndex(level => level.id === id);
+  if (first < 0) return [];
+  return [...songs.slice(first), ...songs.slice(0, first)];
 }
+
+const songStart = song => Number(new URL(song).searchParams.get('t')?.replace(/s$/, '')) || 0;
 
 function editionState(value) {
   // The previous premium slot carries over to 曰. The older 120 slot
@@ -82,4 +85,4 @@ function addressCopy(text, level, nameIndex = 0) {
   return names ? text?.replace(/\bAbe\b/gi, () => names[nameIndex % names.length]) : text;
 }
 
-module.exports = { levels, stripe, welcomeHeading, levelAt, themeEnergy, freeEnergy, freeMaximum, unlockedLevels, songEmbedURL, editionState, nextUpgrade, unstealUpgrade, createLevelAsides, addressCopy };
+module.exports = { levels, stripe, welcomeHeading, levelAt, themeEnergy, freeEnergy, freeMaximum, unlockedLevels, modeSongPlaylist, songStart, editionState, nextUpgrade, unstealUpgrade, createLevelAsides, addressCopy };

@@ -15,7 +15,7 @@ function start({ id, cwd, env = {}, program }) {
     || (process.platform === 'win32' ? 'powershell.exe' : env.YHWH_BASH || process.env.YHWH_BASH || 'bash');
   const name = program ? '' : path.basename(file);
   const environment = { ...process.env, ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', YHWH_TAB: env.YHWH_TAB || id };
-  if (program?.readOnly) {
+  if (program?.sandboxed) {
     for (const key of [
       'YHWH_APP_CONTROL', 'YHWH_APP_MAILBOX', 'YHWH_TTY_SOCKET', 'YHWH_MAILBOX',
       'YHWH_WINDOW', 'YHWH_TAB', 'YHWH_TAB_ANCHOR', 'YHWH_CWAT',

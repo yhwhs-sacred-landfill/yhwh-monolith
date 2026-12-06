@@ -58,6 +58,12 @@ def process_confined():
             return True
     except OSError:
         pass
+    if os.geteuid() == 0:
+        try:
+            if Path("/proc/self/uid_map").read_text().split() != ["0", "0", "4294967295"]:
+                return True
+        except OSError:
+            pass
     try:
         groups = Path("/proc/1/cgroup").read_text()
     except OSError:
@@ -89,7 +95,13 @@ class Services:
 
     @property
     def samuel(self):
-        return self.confined
+        return self.host_mode == "samuel"
+
+    @property
+    def host_mode(self):
+        if self.confined or self.config.yhwh.values.get("backend_permissions", "yolo") != "yolo":
+            return "samuel"
+        return "exodus" if os.geteuid() == 0 else "genesis"
 
     @property
     def words(self):
@@ -158,6 +170,7 @@ class Services:
             return choices[0]
         values = self.config.yhwh.values
         genesis = next(level for level in choices if level["id"] == "genesis")
+        automatic = next(level for level in choices if level["id"] == self.host_mode)
         selected = state.get("selected")
         previous = next((level for level in self.levels["levels"] if level["energy"] == selected), None)
         if previous and previous["id"] == "samuel":
@@ -167,6 +180,8 @@ class Services:
                 return level
         if values.get("mode") == "samuel" or values.get("theme") == "samuel":
             return genesis
+        if values.get("mode") == "auto":
+            return automatic
         for level in choices:
             if "offer" not in level and level["id"] == values.get("mode"):
                 return level
@@ -177,7 +192,9 @@ class Services:
             return next(level for level in choices if level["id"] == theme)
         if theme == "dawkins" or amount == 0:
             return choices[0]
-        return next(level for level in choices if level["id"] == ("nietzsche" if theme == "nietzsche" or amount < 100 else "genesis"))
+        if theme == "nietzsche" or amount < 100:
+            return next(level for level in choices if level["id"] == "nietzsche")
+        return automatic
 
     def select_level(self, level, *, unlock=False):
         if self.samuel:

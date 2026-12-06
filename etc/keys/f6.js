@@ -1,2 +1,2 @@
-// command: maximize
-export default api => api.run('maximize');
+// command: focus-next
+export default api => api.run('focus-next');

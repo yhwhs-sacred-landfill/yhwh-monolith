@@ -10,6 +10,7 @@ import type YHWH from './main';
 import { parent, resolvePath, words } from './core';
 import { ATLAS } from './atlas';
 import { seeds } from '../../lib/universe-seeds.cjs';
+const exodusImage: string = require('../../../share/yhwh/assets/exodus-sinai.jpg');
 
 export const NAV = 'yhwh-navigator', CONSOLE = 'yhwh-console', TEXT = 'yhwh-text';
 function vaultPath(path: string, anchor: string) {
@@ -75,34 +76,40 @@ export class Navigator extends ItemView {
         if (!event.repeat) this.plugin.run(() => this.plugin.go(this.plugin.anchor));
         return;
       }
-      if (event.altKey && event.key.startsWith('Arrow')) return;
-      if (event.key === 'Enter' && target.closest('button:not([data-index])')) return;
+      if ((event.altKey || event.ctrlKey || event.metaKey) && event.key.startsWith('Arrow')) return;
+      this.handleNavigation(event.key, target, event);
+    });
+    this.render();
+  }
+  move(direction: string, target: HTMLElement) {
+    this.handleNavigation('Arrow' + direction[0].toUpperCase() + direction.slice(1), target);
+  }
+  private handleNavigation(key: string, target: HTMLElement, event?: KeyboardEvent) {
+      if (key === 'Enter' && target.closest('button:not([data-index])')) return;
       const row = target.closest('.yhwh-file-row')?.querySelector<HTMLElement>('[data-index]');
       if (row?.dataset.index !== undefined) this.index = Number(row.dataset.index);
       const folder = this.visible[this.index];
-      if (event.key === 'ArrowLeft' && target.closest('.yhwh-files') && !event.altKey && !event.ctrlKey && !event.metaKey &&
+      if (key === 'ArrowLeft' && target.closest('.yhwh-files') &&
           folder instanceof TFolder && this.expanded.delete(folder.path)) {
-        event.preventDefault(); this.clickedFolder = undefined; this.render(); return;
+        event?.preventDefault(); this.clickedFolder = undefined; this.render(); return;
       }
-      if ((!this.icons && event.key === 'ArrowLeft' && !event.repeat && target.tagName !== 'INPUT') ||
-        (event.key === 'Backspace' && target.tagName !== 'INPUT')) {
-        event.preventDefault(); this.plugin.run(() => this.plugin.go(parent(this.plugin.folder))); return;
+      if ((!this.icons && key === 'ArrowLeft' && !event?.repeat && target.tagName !== 'INPUT') ||
+        (key === 'Backspace' && target.tagName !== 'INPUT')) {
+        event?.preventDefault(); this.plugin.run(() => this.plugin.go(parent(this.plugin.folder))); return;
       }
       if (target.tagName === ui("input")) return;
       if (target.dataset.index !== undefined) this.index = Number(target.dataset.index);
       this.clickedFolder = undefined;
-      if (['ArrowDown', 'ArrowUp'].includes(event.key) || (this.icons && ['ArrowLeft', 'ArrowRight'].includes(event.key))) {
-        const forward = ['ArrowDown', 'ArrowRight'].includes(event.key);
-        event.preventDefault(); this.index = Math.max(0, Math.min(this.visible.length - 1, this.index + (forward ? 1 : -1)));
+      if (['ArrowDown', 'ArrowUp'].includes(key) || (this.icons && ['ArrowLeft', 'ArrowRight'].includes(key))) {
+        const forward = ['ArrowDown', 'ArrowRight'].includes(key);
+        event?.preventDefault(); this.index = Math.max(0, Math.min(this.visible.length - 1, this.index + (forward ? 1 : -1)));
         this.focusRow();
-      } else if (event.key === ui("enter") || event.key === ui("arrowright")) {
-        event.preventDefault();
+      } else if (key === 'Enter' || key === 'ArrowRight') {
+        event?.preventDefault();
         const entry = this.visible[this.index];
         if (entry === null) this.plugin.run(() => this.plugin.go(parent(this.plugin.folder)));
-        else if (entry) this.openEntry(entry, event.ctrlKey || event.metaKey);
+        else if (entry) this.openEntry(entry, event?.ctrlKey || event?.metaKey);
       }
-    });
-    this.render();
   }
   openEntry(entry: TFile | TFolder, newTab = false) {
     this.plugin.run(() => entry instanceof TFolder ? this.plugin.go(entry.path) : this.plugin.open(entry, newTab, true));
@@ -152,7 +159,7 @@ export class Navigator extends ItemView {
     const controls = p.heading(el, ui("files"));
     const level = p.level();
     if (!el.style.getPropertyValue('--yhwh-background')) {
-      addWelcomeBackground(el, level.id, p.current.genesisBackground, mailImages['getting-root-wadi-el-hol-inscription-tracings.jpg']);
+      addWelcomeBackground(el, level.id, p.current.genesisBackground, mailImages['getting-root-wadi-el-hol-inscription-tracings.jpg'], exodusImage);
     }
     const isNietzsche = level.id === 'nietzsche';
     const circusToggle = button(controls, 'Circus', 'Nietzsche Family Circus', () => {
@@ -346,6 +353,7 @@ export class ConsoleView extends ItemView {
   getViewType() { return CONSOLE; }
   getDisplayText() { return ui("yhwh-console"); }
   getIcon() { return 'terminal'; }
+  focusPrompt() { this.input?.focus(); }
   async onOpen() {
     const el = this.contentEl; el.empty(); this.plugin.heading(el, ui("navigation-console"));
     this.output = el.createEl('div', { cls: 'yhwh-console-output', attr: { role: 'log', 'aria-label': ui("command-output"), 'aria-live': 'polite', tabindex: '0' } });
@@ -367,6 +375,7 @@ export class ConsoleView extends ItemView {
       this.execute(line).catch(error => this.write((error as Error).message, true)).finally(() => { this.input.disabled = false; this.input.focus(); });
     });
     this.input.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (event.key === ui("arrowup") || event.key === ui("arrowdown")) {
         event.preventDefault(); this.cursor = Math.max(0, Math.min(this.history.length, this.cursor + (event.key === ui("arrowup") ? -1 : 1)));
         this.input.value = this.history[this.cursor] ?? '';
@@ -425,7 +434,9 @@ export class ConsoleView extends ItemView {
       return file;
     };
     const arity = (min: number, max = min) => { if (args.length < min || args.length > max) throw new Error(ui("wrong-number-of-arguments-for-type-help-", command)); };
-    if (command === 'help') { arity(0); this.write(HELP); }
+    if (command === 'help') { arity(0); this.write(HELP + '\n/   Slash commands\n/name   Add a skill\n/place   Add a place'); }
+    else if (command === '/') { arity(0); p.slashCommands(); }
+    else if (command === '/name' || command === '/place') { arity(0); p.addShellName(command === '/place' ? 'place' : 'thing'); }
     else if (command === 'clear') { arity(0); this.output.empty(); }
     else if (command === 'pwd') { arity(0); this.write('/' + p.folder); }
     else if (command === 'getat') { arity(0); this.write('/' + p.anchor); }

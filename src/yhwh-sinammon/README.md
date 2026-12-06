@@ -20,10 +20,8 @@ and the checkout's Node dependencies. GStreamer plugins provide video codecs.
 On NixOS, the launcher can find CJS and WebKitGTK in an existing Nix store.
 Use `SINAMMON_CJS` or `GI_TYPELIB_PATH` to select a custom installation.
 `bin/sinammon --check-runtime` checks those dependencies without a display.
-For in-app YouTube songs, Sinammon builds a web process extension at launch
-with a C compiler, `pkg-config`, and the WebKitGTK 4.1 development files
-(`libwebkit2gtk-4.1-dev` on Debian and Ubuntu). If these are unavailable,
-the play button opens the song in the system browser.
+The title-bar song player streams in the background using `mpv` and `yt-dlp`
+on the launcher’s `PATH`.
 
 The menu entry lives in `$XDG_DATA_HOME/applications` (default
 `~/.local/share/applications`) and follows this checkout. It opens the

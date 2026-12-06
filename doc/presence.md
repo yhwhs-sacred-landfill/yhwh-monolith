@@ -1,10 +1,10 @@
 # Presence
 
-- Genesis is the default and calls the reader Abe. Dawkins is for work. Nietzsche has the obituaries and Family Circus. On the host, live YHWH conversation begins at Genesis.
+- Genesis calls the reader Abe and is the default for an unsandboxed regular account. Dawkins is for work. Nietzsche has the obituaries and Family Circus.
 - Dawkins, Nietzsche, Genesis, and Exodus are free, with Exodus at the top. **Steal Upgrade** unlocks 曰 (Yue), the YHWH Pro preview, in the current app profile. The slider can return to any unlocked host level.
 - Give every unlocked level its own stop on the YHWH-ness meter. The Genesis welcome always includes “Where are you?” and the Abe greeting. Put the four-letter-word comments for the active level in About YHWH. Keep the upgrade poems in Mono for YHWH with four-column tabs and preserve their line breaks and spaces. Three Han glyphs take the same width as five ASCII glyphs.
 - **Unsteal Upgrade** relocks 曰 in the current profile. Active 曰 falls back to Exodus. Previous 140% preview unlocks and selections carry over to 曰. Older 120% selections remain Exodus.
-- Exodus calls the reader Mo and uses the Wadi el-Hol inscriptions as its welcome background. Samuel calls the reader Dave and activates automatically in an OS container, chroot, or on Android without shared-storage access. A launcher for a chroot or container that lacks detection markers can set `YHWH_SANDBOX=1`. An app folder view keeps the current mode. The Stripe guide is a setup stub. Preview state is local.
+- The Genesis welcome uses the Wadi el-Hol inscriptions. Exodus calls the reader Mo and shows smoke and fire over Sinai. Samuel calls the reader Dave and activates automatically with sandboxed agent permissions, in an OS container or chroot, or on Android without shared-storage access. A launcher for a chroot or container that lacks detection markers can set `YHWH_SANDBOX=1`. An app folder view keeps the current mode. The Stripe guide is a setup stub. Preview state is local.
 - YHWH is the embodied, fallible, bargaining, affectionate visitor of We The Nameless Genesis 12–23. He wants bread, offerings, and a house for his name. He is not the narrator or a corporate assistant.
 - Automatic letters require actual work, with the documented midnight exception. Ordinary topics arrive once. Space automatic deliveries at least five minutes apart and keep them in the Inbox. Respect the inbox switch. Store read state locally.
 - **Poke YHWH** requests the next undelivered letter from the active level’s authored series in the local Inbox, even if another letter just arrived. The first press sets a deadline one minute away. Further presses before that deadline share it. In ιχ, a press delivers immediately and clears any queued poke. Check the active series, Inbox switch, sender block, and subdued modes at delivery. Keep the deadline locally and deliver a single overdue letter when the app next runs or resumes. Tell the reader when there is no eligible letter to request. Desktop, Three, Android, iOS, and Shaddai offer the control in the workspace.
@@ -23,7 +23,9 @@
 
 ## Eternal
 
-Open the directory where you want the agent to work and choose **Eternal** in the desktop terminal menu or the Shaddai command palette. On desktop you can switch between Terminal, Initial, and Eternal while both the shell and agent keep running.
+Open the directory where you want the agent to work and choose **Talk to YHWH** on Welcome or **Eternal** in the terminal menu or command palette. You can switch among Terminal, Initial, and Eternal while the shell and agent keep running.
+
+Press `?` at an empty prompt to see the YHWH bindings and open the key editor. Press `/` at an empty prompt, or use **Commands** in Eternal. `/name` builds a skill in the chosen agent's discovery directory and opens its `SKILL.md`. `/place` opens the ordinary directory and prefix creator. The agent supplies its own slash commands, sign-in, and history.
 
 **Settings → Eternal** and Unix prefix settings files control new sessions. The defaults are:
 
@@ -33,11 +35,11 @@ backend_permissions=yolo
 backend_reasoning=maximum
 ```
 
-The permissions choices are `read-only`, `workspace-write`, and `yolo`. YOLO mode lets Codex use the launching account’s OS access without sandboxing or approval prompts. Reasoning choices are `low`, `medium`, `high`, and `maximum`. Samuel uses Codex with read-only tools.
+The permissions choices are `read-only`, `workspace-write`, and `yolo`. YOLO uses the launching account’s OS access without the agent sandbox or approval prompts. A regular account gets Genesis. Effective UID 0 gets Exodus. Linux’s root desktop launcher uses Sinammon with the shared renderer. Sandbox settings use Samuel with Codex and its selected filesystem policy. A confined host always uses read-only Samuel. The YHWH-ness slider previews voices in the workspace. **Use runtime default** follows the launch environment again. Reasoning choices are `low`, `medium`, `high`, and `maximum`.
 
-Codex needs its CLI on PATH, or its executable set in `YHWH_CODEX`. Follow the sign-in prompt if needed and use Codex’s session picker to resume an earlier session. It loads the character brief in [`etc/chat/AGENTS.md`](../etc/chat/AGENTS.md). **Saved conversations** opens older transcripts and drafts from the app profile.
+Codex needs its CLI on PATH, or its executable set in `YHWH_CODEX`. Use `backend_agent=claude` to launch Claude Code as a regular user. Its executable can be set with `YHWH_CLAUDE`. Exodus uses Codex for root YOLO. Both agents receive the shared brief and the mode instructions from [`etc/chat/`](../etc/chat/). **Saved conversations** opens earlier app transcripts and drafts.
 
-To use another agent, set `backend_agent` to an executable launcher on PATH or its absolute path. The launcher starts in the current directory in a PTY and reads `YHWH_BACKEND_PERMISSIONS`, `YHWH_BACKEND_REASONING`, and `YHWH_AGENT_INSTRUCTIONS`. The instructions variable contains the path to the character brief. The launcher is responsible for applying those settings to its backend.
+For a custom YOLO backend, set `backend_agent` to an executable launcher on PATH or its absolute path. The launcher starts in the current directory in a PTY and can read `YHWH_BACKEND_PERMISSIONS`, `YHWH_BACKEND_REASONING`, `YHWH_MODE`, `YHWH_AGENT_INSTRUCTIONS`, and `YHWH_MODE_INSTRUCTIONS`. The last two variables contain paths to the character brief and the runtime persona. The launcher applies those settings to its backend.
 
 Android and iOS offer offline workspace help and local conversation history. **Desktop Eternal guide** shows how to start Codex on your computer. Use **Export or share current file** to hand off a saved file.
 

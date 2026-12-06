@@ -43,6 +43,7 @@ window.yhwh = createMobileBridge({
   fanMail, bookLists: { sinai: sinaiBooks, horeb: horebBooks },
   circus: Capacitor.isNativePlatform() ? circus : undefined,
   prepareMedia: folders ? async path => Capacitor.convertFileSrc(await storage.uri(path)) : undefined,
+  songMediaURL: Capacitor.isNativePlatform() ? path => Capacitor.convertFileSrc(storage.mediaURI(path)) : undefined,
   builtinPlugins: [{ directory: 'hello-world', source: await (await fetch('./hello-world.js')).text() }],
   clipboard: string => Clipboard.write({ string }),
   external: async url => {

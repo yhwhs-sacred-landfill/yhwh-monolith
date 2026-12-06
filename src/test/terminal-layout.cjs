@@ -39,10 +39,10 @@ module.exports = async function checkTerminalLayout(page, app, screenshot) {
     assert.equal(await page.locator('#focus-area > #terminal-panel').count(), 1); await fitted();
     const height = (await page.locator('#terminal-panel').boundingBox()).height;
     await move('right');
-    await page.keyboard.press('Control+Shift+ArrowUp'); await fitted();
+    await page.keyboard.press('Alt+Shift+k'); await fitted();
     assert.equal(await page.locator('#focus-area > #terminal-panel').count(), 1);
     assert.equal((await page.locator('#terminal-panel').boundingBox()).height, height + 24);
-    await page.keyboard.press('Control+Shift+ArrowDown');
+    await page.keyboard.press('Alt+Shift+j');
     assert.equal((await page.locator('#terminal-panel').boundingBox()).height, height);
     await move('right'); await run('expand-terminal'); await fitted();
     assert.equal(await page.locator('#focus-area > #terminal-panel').count(), 1);

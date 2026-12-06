@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; media-src 'self' blob: file: https://fukkot.com; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; frame-src https://www.youtube.com/embed/; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; media-src 'self' blob: file: https://fukkot.com; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
   <title>YHWH</title>
   <link rel="icon" href="../../share/yhwh/assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../../share/yhwh/assets/brand.css">
@@ -18,8 +18,14 @@
     <button class="brand" data-command="about" title="About YHWH" aria-label="About YHWH"><span class="edition-mark" aria-hidden="true"><span class="ld-mark"></span></span><span class="shan-san-mark separate-mark" aria-hidden="true"></span><span class="brand-name">YHWH</span></button>
     <span class="window-title">Toward a pro-human AI apocalypse.</span>
     <div class="personality">
+      <div id="mode-song-player" class="mode-song-player" role="group" aria-label="YHWH music">
+        <div id="mode-song-controls" class="mode-song-controls" hidden>
+          <button id="mode-song-repeat" type="button"></button>
+          <input id="mode-song-position" type="range" min="0" max="1" step="1" value="0" aria-label="Song position" disabled>
+        </div>
+        <button id="mode-song" type="button" data-command="play-mode-song" aria-controls="mode-song-controls" hidden></button>
+      </div>
       <label for="energy">YHWH-ness</label><input id="energy" type="range" min="0" max="3" value="2" aria-label="YHWH-ness"><button id="mode-name" data-command="modes">Genesis</button>
-      <button id="mode-song" type="button" data-command="play-mode-song" hidden><span aria-hidden="true">▶</span></button>
     </div>
     <button id="upgrade-button" class="edition-glyph" data-command="upgrade" title="Upgrade to YHWH Pro!" aria-label="Upgrade to YHWH Pro!">曰</button>
     <button data-command="inbox" title="Inbox" aria-label="Inbox">Inbox<span id="inbox-count"></span></button><button data-command="help" title="Keyboard shortcuts (F1)" aria-label="Keyboard shortcuts">⌨</button>
@@ -30,7 +36,7 @@
     <nav class="ribbon side-dock-ribbon" aria-label="Tools">
       <button data-command="toggle-files" title="File manager (Ctrl+Shift+E)" aria-label="Toggle file manager">▤</button>
       <button data-command="open-file" title="Open file (Ctrl+O)" aria-label="Open file">⌕</button>
-      <button data-command="toggle-terminal" title="Terminal (Ctrl+B)" aria-label="Toggle terminal">›_</button>
+      <button data-command="toggle-terminal" title="Toggle terminal (Ctrl+`)" aria-label="Toggle terminal">›_</button>
       <button data-command="palette" title="Command palette (Ctrl+P)" aria-label="Command palette">:</button>
       <button data-command="margins" title="In the margins" aria-label="In the margins">≡</button>
       <button data-command="inbox" title="Inbox" aria-label="Open Inbox">✉</button>
@@ -42,7 +48,7 @@
       <section id="files" class="file-manager workspace-leaf" aria-label="File manager">
         <header class="pane-header"><span>Files</span><div><button data-command="add-name" title="Add name (Ctrl+N)">Add name</button><button data-command="expand-files" data-file-icon="maximize" title="Expand file manager (Ctrl+D)" aria-label="Expand file manager"></button></div></header>
         <div class="navigation-buttons">
-          <button data-command="files-back" data-file-icon="back" title="Back (Alt+Left)" aria-label="Back"></button><button data-command="forward" data-file-icon="forward" title="Forward (Alt+Right)" aria-label="Forward"></button><button data-command="parent" data-file-icon="parent" title="Parent directory (Alt+Up)" aria-label="Parent directory"></button>
+          <button data-command="files-back" data-file-icon="back" title="Back" aria-label="Back"></button><button data-command="forward" data-file-icon="forward" title="Forward" aria-label="Forward"></button><button data-command="parent" data-file-icon="parent" title="Parent directory" aria-label="Parent directory"></button>
           <form id="location-form"><span class="location-dot" aria-hidden="true">.</span><input id="location" aria-label="Current directory" spellcheck="false"><span id="location-label" dir="auto" aria-hidden="true"></span></form>
           <button class="places-control" data-command="places">Places</button>
         </div>
@@ -52,7 +58,7 @@
           <button type="button" data-command="root-directory" aria-label="Go to root directory"><span aria-hidden="true">/</span><small dir="auto"></small></button>
           <button type="button" class="directory-more" data-command="directory-actions" title="Shell directory actions" aria-label="Shell directory actions" aria-haspopup="true" aria-expanded="false">…</button>
         </div>
-        <div class="file-filter"><input id="file-filter" placeholder="Filter files…" aria-label="Filter files"><div class="file-views" role="group" aria-label="Files view"><button type="button" data-command="files-view-icons" data-file-icon="grid" title="Icon view (Ctrl+1)" aria-label="Icon view" aria-keyshortcuts="Control+1" aria-pressed="false"></button><button type="button" data-command="files-view-list" data-file-icon="list" title="List view (Ctrl+2)" aria-label="List view" aria-keyshortcuts="Control+2" aria-pressed="true"></button></div><button data-command="toggle-hidden" data-file-icon="hidden" title="Show hidden files (Ctrl+H)" aria-label="Show hidden files"></button></div>
+        <div class="file-filter"><input id="file-filter" placeholder="Filter files…" aria-label="Filter files"><div class="file-views" role="group" aria-label="Files view"><button type="button" data-command="files-view-icons" data-file-icon="grid" title="Icon view" aria-label="Icon view" aria-pressed="false"></button><button type="button" data-command="files-view-list" data-file-icon="list" title="List view" aria-label="List view" aria-pressed="true"></button></div><button data-command="toggle-hidden" data-file-icon="hidden" title="Show hidden files" aria-label="Show hidden files"></button></div>
         <div id="file-list" role="listbox" tabindex="0" aria-label="Directory contents" aria-multiselectable="true"></div>
         <footer class="directory-footer"><span id="file-count"></span><button data-command="refresh" data-file-icon="refresh" title="Refresh" aria-label="Refresh directory"></button></footer>
         <div id="directory-menu" class="directory-menu" popover="auto" role="menu" aria-label="Directory actions"></div>
@@ -96,6 +102,10 @@
         <div id="terminal-eternal" hidden>
           <div class="eternal-controls" hidden><span id="eternal-status" role="status"></span><button type="button" data-command="eternal-start">Start a new session</button></div>
           <div id="eternal-sessions"></div>
+          <div class="eternal-bar" aria-label="Eternal controls">
+            <div id="eternal-context"><strong id="eternal-mode"></strong><span id="eternal-agent"></span><span class="muted" id="eternal-access"></span></div>
+            <div class="eternal-actions"><button type="button" data-command="slash-commands"><kbd>/</kbd> Commands</button><button type="button" data-command="shortcut-guide"><kbd>?</kbd> Shortcuts</button></div>
+          </div>
         </div>
       </section>
     </main>

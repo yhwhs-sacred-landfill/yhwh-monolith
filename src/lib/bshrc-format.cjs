@@ -1,6 +1,7 @@
 const { canonical } = require('./key-names.cjs');
 
-const directive = /^\s*#\s*yhwh-key\s+(\S+)\s+([a-z0-9][a-z0-9-]*)(?:\s+(files|editor|terminal))?\s*$/;
+const bindingScopes = ['files', 'editor', 'terminal', 'video'];
+const directive = new RegExp(String.raw`^\s*#\s*yhwh-key\s+(\S+)\s+([a-z0-9][a-z0-9-]*)(?:\s+(${bindingScopes.join('|')}))?\s*$`);
 const commandSource = (command, when = '') => `// command: ${command}\n${when ? `// when: ${when}\n` : ''}export default api => api.run('${command}');\n`;
 
 function readDirective(line) {
@@ -28,13 +29,13 @@ function updateBinding(text, value, action, command, when = '') {
   const combo = canonical(value);
   if (!['bind', 'disable', 'reset'].includes(action) ||
       (action === 'bind' && (!/^[a-z0-9][a-z0-9-]*$/.test(command) || command === 'off')) ||
-      !['', 'files', 'terminal', 'editor'].includes(when)) throw new Error('Invalid binding action.');
+      (when && !bindingScopes.includes(when))) throw new Error('Invalid binding action.');
   const newline = text.includes('\r\n') ? '\r\n' : '\n';
   let output = text.split(/(?<=\n)/).filter(line => readDirective(line)?.[0] !== combo).join('');
   if (action === 'reset') return output;
   if (output && !output.endsWith('\n')) output += newline;
-  const binding = action === 'disable' ? 'off' : [command, when].filter(Boolean).join(' ');
+  const binding = [action === 'disable' ? 'off' : command, when].filter(Boolean).join(' ');
   return output + `# yhwh-key ${combo} ${binding}${newline}`;
 }
 
-module.exports = { commandSource, parseBindings, updateBinding };
+module.exports = { bindingScopes, commandSource, parseBindings, updateBinding };

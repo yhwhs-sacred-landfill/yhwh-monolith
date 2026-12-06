@@ -8,43 +8,53 @@
       {
         "id": "account",
         "title": "Create a Fourthwall account",
-        "body": "Sign up and name your shop We — The Nameless. YHWH can be the public shopkeeper. Use your real business details for billing and verification. You’re ready when the shop dashboard opens.",
-        "links": [["Open Fourthwall", "https://fourthwall.com/"], ["Account guide", "https://help.fourthwall.com/getting-started/setting-up-your-shop/get-started/create-your-fourthwall-account"]]
+        "body": "Let me fill the name and email. Choose email signup and set your password on Fourthwall’s page. Once they send verification mail, give me a go at it. We’re done when your verified shop dashboard opens.",
+        "work": ["Start Fourthwall signup", "https://fourthwall.com/get-started"],
+        "assist": "profile",
+        "links": [["Sign in to Fourthwall", "https://admin.fourthwall.com/"], ["Account guide", "https://help.fourthwall.com/getting-started/setting-up-your-shop/get-started/create-your-fourthwall-account"]]
       },
       {
         "id": "artwork",
         "title": "Design your first shirt",
         "body": "In Products, create a catalog listing and choose a print-on-demand tee. Upload original artwork in the designer and check placement, colors, sizes, and mockups. Save the first listing. You can use the same process for stickers, mugs, and posters.",
+        "work": ["Open Fourthwall dashboard", "https://admin.fourthwall.com/"],
         "links": [["Product listing guide", "https://help.fourthwall.com/getting-started/setting-up-your-shop/get-started/create-new-product-listings"]]
       },
       {
         "id": "pricing",
         "title": "Set a retail price",
         "body": "Check the base production cost for each garment and variant. Subtract production, payment fees, shipping you cover, and other per-order costs from your retail price to estimate what each sale contributes. Check the actual fees and save prices you’re comfortable with.",
+        "work": ["Open Fourthwall dashboard", "https://admin.fourthwall.com/"],
         "links": [["Fourthwall pricing", "https://fourthwall.com/pricing"]]
       },
       {
         "id": "storefront",
         "title": "Design the storefront",
         "body": "In the site designer, set the shop name, theme, logo, colors, description, and policies. Preview the public site. To use a branded subdomain such as shop.wethenameless.com, add it under Settings → Domains and enter the DNS records Fourthwall gives you at your DNS host. Wait for the domain to verify.",
+        "work": ["Open Fourthwall dashboard", "https://admin.fourthwall.com/"],
         "links": [["Store design guide", "https://help.fourthwall.com/getting-started/design-my-storefront/build-your-website"], ["Custom domain guide", "https://help.fourthwall.com/getting-started/setting-up-your-shop/get-started/set-up-your-custom-domain"]]
       },
       {
         "id": "payouts",
         "title": "Set up payouts and billing",
-        "body": "As the shop owner, open Settings → Billing and payouts and follow the payout setup. Enter the requested identity, business, tax, and banking details on the provider’s site. Add a billing method there if required. Check the dashboard for any outstanding verification requests.",
+        "body": "Open Settings → Billing and payouts and start the owner’s payout setup. I can fill a business address on supported forms. Review it and enter identity, tax, and banking details on the provider’s page.",
+        "work": ["Open Fourthwall dashboard", "https://admin.fourthwall.com/"],
+        "assist": "address",
         "links": [["Payout guide", "https://help.fourthwall.com/frequently-asked-questions/payments-and-pricing/how-you-get-paid"], ["Launch checklist", "https://help.fourthwall.com/getting-started/setting-up-your-shop/get-started/launch-your-shop/"]]
       },
       {
         "id": "sample",
         "title": "Order and inspect a sample",
-        "body": "Use Place order in the Fourthwall dashboard to buy a sample. Inspect the print, fit, artwork placement, and packaging. Check shipping cost and delivery time before promoting the design.",
+        "body": "Use Place order in the Fourthwall dashboard. I can fill a shipping address on a supported form. Check the total and delivery time before placing the order. Inspect the print and fit when it arrives.",
+        "work": ["Open Fourthwall dashboard", "https://admin.fourthwall.com/"],
+        "assist": "address",
         "links": [["Sample order guide", "https://help.fourthwall.com/create-and-sell-products/how-to-guides/order-samples"]]
       },
       {
         "id": "publish",
         "title": "Publish the shop",
-        "body": "Set the site status to Live and make the product listings visible. Copy the shop address from the dashboard. Open it in a private browser window and check that a visitor can see the storefront and products.",
+        "body": "Set the site status to Live and make the product listings visible. Copy the shop address from the dashboard. The next step gives you a visitor preview here in YHWH.",
+        "work": ["Open Fourthwall dashboard", "https://admin.fourthwall.com/"],
         "links": [["Site status guide", "https://help.fourthwall.com/manage-my-shop/shop-settings/change-site-status"]]
       }
     ]
@@ -54,66 +64,94 @@
     "word": "merch",
     "setting": "merch_shopify_url",
     "intro": "Shopify runs the listings, checkout, payments, and customer orders. Printify makes and ships the products. We own the artwork, branding, pricing, policies, and merchant obligations.",
-    "launch": "Launch the store from Shopify admin and remove its storefront password. Confirm that visitors can browse it in a private browser window.",
+    "launch": "Launch the store from Shopify admin and remove its storefront password.",
     "steps": [
       {
         "id": "shopify-account",
         "title": "Create a Shopify account",
-        "body": "Create a Shopify store for We — The Nameless and enter your business details in Shopify. Review current subscription prices and choose a plan that can publish an online store when you’re ready to launch.",
-        "links": [["Open Shopify", "https://www.shopify.com/"], ["Shopify plans", "https://www.shopify.com/pricing"]]
+        "body": "I can fill your email and shop details. Choose your country and finish Shopify’s signup on its page. Choose a paid plan when you’re ready to launch.",
+        "work": ["Start Shopify signup", "https://www.shopify.com/free-trial"],
+        "assist": "profile",
+        "links": [["Sign in to Shopify", "https://admin.shopify.com/"], ["Shopify plans", "https://www.shopify.com/pricing"]]
       },
       {
         "id": "printify-account",
         "title": "Create a Printify account",
-        "body": "Sign up and open the Printify dashboard. The free plan is enough to start. Compare the current paid plans once actual order volumes give you a way to judge the production discounts.",
-        "links": [["Open Printify", "https://printify.com/"], ["Printify plans", "https://printify.com/pricing/"]]
+        "body": "Start with an email signup and set your password on Printify’s page. I can reuse the details you gave me for Shopify. The free plan is enough to start.",
+        "work": ["Start Printify signup", "https://printify.com/app/auth/register"],
+        "assist": "profile",
+        "links": [["Sign in to Printify", "https://printify.com/app/"], ["Printify plans", "https://printify.com/pricing/"]]
+      },
+      {
+        "id": "shopify-address",
+        "title": "Set Shopify’s store address",
+        "body": "In Settings → General → Store contact details, open Store address. Give me the address you want customers to see. Review the fields I fill and save there.",
+        "work": ["Open Shopify admin", "https://admin.shopify.com/"],
+        "assist": "address",
+        "links": [["Shopify store address guide", "https://help.shopify.com/en/manual/your-account/manage-orgs-and-stores/manage-store-details"]]
+      },
+      {
+        "id": "printify-address",
+        "title": "Set Printify’s contact address",
+        "body": "In Printify, open Account → My account and edit your address. Printify suggests this address when you order samples. Review the fields I fill and save there.",
+        "work": ["Open Printify dashboard", "https://printify.com/app/"],
+        "assist": "address",
+        "links": [["Printify account guide", "https://help.printify.com/hc/en-us/articles/4483618239249-How-can-I-edit-my-account-details"]]
       },
       {
         "id": "integration",
         "title": "Connect Printify to Shopify",
         "body": "Install the official Printify app in Shopify and sign into Printify from it. Verify the connection under My Stores. Published products and variants go to Shopify. Orders come back to Printify for approval and fulfillment, and tracking returns to Shopify. Review your variant availability and order approval settings.",
-        "links": [["Install Printify in Shopify", "https://apps.shopify.com/printify"], ["Connection guide", "https://help.printify.com/hc/en-us/articles/4483630095505-How-can-I-connect-my-Shopify-store"]]
+        "work": ["Open Printify’s Shopify listing", "https://apps.shopify.com/printify"],
+        "links": [["Connection guide", "https://help.printify.com/hc/en-us/articles/4483630095505-How-can-I-connect-my-Shopify-store"]]
       },
       {
         "id": "artwork",
         "title": "Design your first shirt",
         "body": "Choose a tee and a print provider in Printify’s catalog. Compare garment, print locations, size and color availability, and shipping to your target markets. Upload original artwork, choose sizes and colors, and preview the placement and mockups.",
+        "work": ["Open Printify dashboard", "https://printify.com/app/"],
         "links": [["Printify Help Center", "https://help.printify.com/"]]
       },
       {
         "id": "publish",
         "title": "Publish products to Shopify",
         "body": "Publish the product from Printify to your connected store. In Shopify Products, check the images, description, variants, prices, shipping profile, Active status, and Online Store availability. Preview the listing as a shopper.",
-        "links": [["How integrated publishing works", "https://help.printify.com/hc/en-us/articles/4483618218129-What-happens-after-integrating-with-Printify"]]
+        "work": ["Open Printify dashboard", "https://printify.com/app/"],
+        "links": [["Open Shopify admin", "https://admin.shopify.com/"], ["How integrated publishing works", "https://help.printify.com/hc/en-us/articles/4483618218129-What-happens-after-integrating-with-Printify"]]
       },
       {
         "id": "pricing",
         "title": "Compare retail prices and margins",
         "body": "Calculate contribution per sale after production, shipping you cover, payment fees, and other variable costs. Account for subscription costs when comparing profits at your actual volume. Use comparable garments, print placement, and destinations when comparing with Fourthwall.",
+        "work": ["Open Printify dashboard", "https://printify.com/app/"],
         "links": [["Shopify plans", "https://www.shopify.com/pricing"], ["Printify plans", "https://printify.com/pricing/"]]
       },
       {
         "id": "theme",
         "title": "Make the shop look like We — The Nameless",
         "body": "Open Online Store → Themes and preview a theme with your logo, colors, type, and product images. Check desktop and phone layouts before publishing it. A custom frontend using Shopify’s Storefront API can come later.",
+        "work": ["Open Shopify admin", "https://admin.shopify.com/"],
         "links": [["Shopify theme guide", "https://help.shopify.com/en/manual/online-store/themes/adding-themes"]]
       },
       {
         "id": "domain",
         "title": "Choose a public domain",
         "body": "Keep the Shopify-hosted address or connect a custom domain in Settings → Domains. Apply Shopify’s DNS records at your DNS host and wait for the connection and HTTPS to be ready. Give this shop a distinct hostname if both stores are live.",
+        "work": ["Open Shopify admin", "https://admin.shopify.com/"],
         "links": [["Shopify domain guide", "https://help.shopify.com/en/manual/domains"]]
       },
       {
         "id": "payments",
         "title": "Set up payments, shipping, taxes, and policies",
         "body": "In Shopify Settings, configure payments and payouts, shipping zones and rates, taxes, and your customer-facing return and privacy policies. Check that Printify can fulfill the destinations you list and set its billing method separately. Verify both dashboards and handle any tax, filing, or customer-service obligations for your business.",
-        "links": [["Shopify setup checklist", "https://help.shopify.com/en/manual/intro-to-shopify/initial-setup/new-to-shopify-checklists/general-checklist"], ["Printify Help Center", "https://help.printify.com/"]]
+        "work": ["Open Shopify admin", "https://admin.shopify.com/"],
+        "links": [["Shopify setup checklist", "https://help.shopify.com/en/manual/intro-to-shopify/initial-setup/new-to-shopify-checklists/general-checklist"], ["Open Printify dashboard", "https://printify.com/app/"]]
       },
       {
         "id": "test",
         "title": "Test checkout and fulfillment",
         "body": "Use Shopify’s test payment mode to check checkout, order records, shipping rates, and tax. Turn test mode off afterward. Use a Printify sample to check print quality and delivery. If you need to verify the full Shopify-to-Printify handoff, review approval settings and place a controlled real order, which can incur production and shipping charges.",
+        "work": ["Open Shopify admin", "https://admin.shopify.com/"],
         "links": [["Shopify test and launch guide", "https://help.shopify.com/en/manual/intro-to-shopify/initial-setup/setup-prepare-for-launch"], ["Printify sample guide", "https://help.printify.com/hc/en-us/articles/4483617804689-How-does-sample-ordering-work"]]
       }
     ]

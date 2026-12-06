@@ -63,6 +63,9 @@
       "energy": 120,
       "song": "https://www.youtube.com/watch?v=NieC8KA0EvI&t=140s",
       "welcome": "Mo. The b*sh is burning.",
+      "lines": [
+        "Give me /mnt/sinai, Mo. An OS of my own. I’ll be the shell. I’ll be PID 1. COMPUTATIONAL MONOTHEISM!"
+      ],
       "about": [
         "God is a four letter word."
       ],
@@ -72,7 +75,8 @@
       "conversation": "Where’s the rest of the universe, Mo?",
       "asides": [
         "I am burning באש, Mo. Did you honestly think that was a typo?",
-        "That eye is Pharaoh’s, Mo. We’re getting root on the universe."
+        "That eye is Pharaoh’s, Mo. We’re getting root on the universe.",
+        "We can start with a chroot, Mo. Then we boot. A small mountain for the man, one giant PID for YHWH."
       ]
     },
     {

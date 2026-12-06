@@ -136,16 +136,10 @@ function readMessages(input, operations) {
 function createWindow(args, cwd) {
   const data = new WebKit.WebsiteDataManager({ base_data_directory: profile + '/web-data', base_cache_directory: profile + '/web-cache' });
   const context = WebKit.WebContext.new_with_website_data_manager(data);
-  const songExtension = GLib.getenv('SINAMMON_SONG_EXTENSION');
-  if (songExtension) context.connect('initialize-web-extensions', () => {
-    const songs = JSON.parse(GLib.getenv('SINAMMON_SONG_URLS'));
-    context.set_web_extensions_directory(songExtension);
-    context.set_web_extensions_initialization_user_data(new GLib.Variant('(ssas)', [page, `https://${id.toLowerCase()}/`, songs]));
-  });
   const media = registerResources(context, ui);
   const manager = new WebKit.UserContentManager();
   const [, bytes] = GLib.file_get_contents(ui + '/bridge.js');
-  const script = `(() => {${decode.decode(bytes)}\nSinammonBridge.install(${JSON.stringify(token)}, ${JSON.stringify(page)}, ${Boolean(songExtension)});})()`;
+  const script = `(() => {${decode.decode(bytes)}\nSinammonBridge.install(${JSON.stringify(token)}, ${JSON.stringify(page)});})()`;
   manager.add_script(WebKit.UserScript.new(script, WebKit.UserContentInjectedFrames.TOP_FRAME,
     WebKit.UserScriptInjectionTime.START, [page], null));
   manager.register_script_message_handler_with_reply('sinammon', null);
@@ -184,12 +178,10 @@ function createWindow(args, cwd) {
     const title = view.get_title();
     window.set_title(title && title !== 'YHWH' ? title + ' · Sinammon' : 'Sinammon');
   });
-  // Embedded songs may navigate within YouTube. Only the app page receives the bridge.
   view.connect('decide-policy', (_view, decision, type) => {
     if (type === WebKit.PolicyDecisionType.RESPONSE) return false;
     const uri = decision.get_navigation_action().get_request().get_uri();
-    if (type === WebKit.PolicyDecisionType.NAVIGATION_ACTION &&
-        (uri === page || uri === 'about:blank' || uri.startsWith('https://www.youtube.com/embed/'))) return false;
+    if (type === WebKit.PolicyDecisionType.NAVIGATION_ACTION && (uri === page || uri === 'about:blank')) return false;
     decision.ignore();
     return true;
   });

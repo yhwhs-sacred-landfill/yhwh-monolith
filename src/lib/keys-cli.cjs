@@ -16,7 +16,7 @@ async function main(args) {
   return 0;
 }
 async function homeBindings(args) {
-  const usage = 'Usage: yhwh keys bshrc list\n       yhwh keys bshrc bind COMBO COMMAND [files|editor|terminal]\n       yhwh keys bshrc disable|reset COMBO';
+  const usage = 'Usage: yhwh keys bshrc list\n       yhwh keys bshrc bind COMBO COMMAND [files|editor|terminal|video]\n       yhwh keys bshrc disable|reset COMBO';
   const expectedArg = args.at(-1)?.startsWith('--expect=') ? args.pop().slice('--expect='.length) : undefined;
   const [action, combo, command, when, ...extra] = args;
   if (!action || ['--help', '-h', 'help'].includes(action)) { console.log(usage); return 0; }

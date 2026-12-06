@@ -1,2 +1,2 @@
-// command: focus-terminal
-export default api => api.run('focus-terminal');
+// command: tab-3
+export default api => api.run('tab-3');

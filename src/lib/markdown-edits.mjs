@@ -37,7 +37,7 @@ function toggleMarkdownEmphasis(view, marker, nodeName) {
   return true;
 }
 
-function insertMarkdownLink(view) {
+export function insertMarkdownLink(view) {
   const { state } = view;
   view.dispatch({ ...state.changeByRange(({ from, to }) => {
     const label = state.sliceDoc(from, to);

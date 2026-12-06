@@ -1,2 +1,2 @@
-// command: toggle-terminal
-export default api => api.run('toggle-terminal');
+// command: cycle-terminal
+export default api => api.run('cycle-terminal');

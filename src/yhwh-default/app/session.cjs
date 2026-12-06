@@ -24,6 +24,7 @@ const { createName } = require('../../lib/names.cjs');
 const { listPrefixes, setPrefix } = require('../../lib/prefixes.cjs');
 const { firstRoot } = require('./exodus.cjs');
 const { ghosttyAppearance } = require('./terminal-appearance.cjs');
+const { createModeSongs } = require('./mode-songs.cjs');
 
 const root = path.join(__dirname, '..');
 const worlds = require('./worlds.cjs');
@@ -48,6 +49,7 @@ async function executableNames(directory) {
 module.exports = function createSession(platform, { profile, interfaceName, mediaURL = filename => pathToFileURL(filename).href }) {
   const three = interfaceName === 'three';
   const { handle, send, shell, clipboard } = platform;
+  const modeSongs = createModeSongs(state => send('song:state', state));
   const configOptions = three ? { variant: 'three' } : {};
   const verses = require('../../lib/verses.cjs').createVerseStore({ stateDirectory: profile });
   let host, samuel = false, loaded = false, quitting = false;
@@ -216,7 +218,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     };
     const { backend_agent: agent, backend_permissions: permissions, backend_reasoning: reasoning } = config.values;
     const program = eternal ? await eternalCommand(cwd, env, {
-      agent, permissions, reasoning, readOnly: samuel,
+      agent, permissions, reasoning, confined: samuel,
     }) : undefined;
     if (focuses.get(focus.id) !== focus) throw new Error('Closed tab.');
     if (terminals.has(id)) throw new Error('Invalid terminal.');
@@ -225,7 +227,8 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     terminals.set(id, focus.id);
     focus[slot] = id;
     host.send({ type: 'start', id, cwd, env: program?.env ? { ...env, ...program.env } : env,
-      program: program && { file: program.file, args: program.args, readOnly: samuel || permissions === 'read-only' } });
+      program: program && { file: program.file, args: program.args, sandboxed: program.session.mode === 'samuel' } });
+    if (program) return { ...program.session, directory, cwd };
   }
 
   function forgetTerminal(id, focus) {
@@ -361,9 +364,10 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     catch (error) { process.stderr.write(`yhwh: ${error.message}\n`); }
     handle('bootstrap', async () => {
       loaded = true;
-      return { root, interface: interfaceName, samuel, effectsURL: three ? pathToFileURL(require('../../lib/paths.cjs').output('three/renderer.js')).href : null, initial, defaultDirectory: configured, pending: pendingOpens.splice(0), words: JSON.parse(await fs.readFile(require('../../lib/paths.cjs').etc('default', 'words.json'), 'utf8')), home: os.homedir(), platform: process.platform, terminalAppearance };
+      return { root, interface: interfaceName, samuel, uid: process.geteuid?.(), effectsURL: three ? pathToFileURL(require('../../lib/paths.cjs').output('three/renderer.js')).href : null, initial, defaultDirectory: configured, pending: pendingOpens.splice(0), words: JSON.parse(await fs.readFile(require('../../lib/paths.cjs').etc('default', 'words.json'), 'utf8')), home: os.homedir(), platform: process.platform, terminalAppearance, song: modeSongs.state() };
     });
-    handle('exodus:first-root', () => firstRoot(userDirectory(), url => shell.openExternal(url)));
+    handle('song:control', modeSongs.control);
+    handle('exodus:first-root', () => !samuel && firstRoot(userDirectory(), url => shell.openExternal(url)));
     handle('shell:covenant', () => require('../../lib/cvnt.cjs').open());
     async function newFocus(id, directory) {
       if (typeof id !== 'string' || focuses.has(id)) throw new Error(ui("invalid-tab-"));
@@ -431,7 +435,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     });
     handle('eternal:open', async (id, terminalId) => {
       const focus = focuses.get(id); if (!focus) throw new Error('Closed tab.');
-      await startTerminal(focus, terminalId, true);
+      return startTerminal(focus, terminalId, true);
     });
     handle('terminal:close', (id, terminalId) => {
       if (terminals.get(terminalId) !== id) return;
@@ -520,10 +524,11 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       await keys.saveHome(await configFor(focus.cwd), value, action, command, expected, when);
       configCache.clear();
     });
-    handle('keys:run', async (id, combo, context = '', help = false) => {
+    handle('keys:run', async (id, combo, context = '', help = false, pane) => {
       const focus = focuses.get(id); if (!focus) throw new Error('Closed tab.');
       const config = await configFor(focus.cwd);
-      const binding = config.keys.bindings.find(item => item.combo === combo);
+      const binding = pane === undefined ? config.keys.bindings.find(item => item.combo === combo)
+        : require('../../lib/key-names.cjs').match(config.keys.bindings, combo, pane);
       if (!binding) throw new Error('Key binding no longer exists. Reload keys.');
       if (binding.kind !== 'exec') return binding;
       return keys.program(binding.filename, help === true ? ['--help'] : [], { cwd: await worlds.physical(focus), env: { ...config.environment, PATH: [path.join(paths.root, 'bin'), config.environment.PATH || process.env.PATH].join(path.delimiter), YHWH_KEY: combo, YHWH_PREFIX: binding.prefix, YHWH_TAB: id, YHWH_TAB_ANCHOR: focus.anchor.filename }, input: String(context) });
@@ -595,6 +600,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
 
   function stop() {
     quitting = true;
+    modeSongs.stop();
     windowSession?.close();
     windowSession = undefined;
     for (const focus of focuses.values()) {

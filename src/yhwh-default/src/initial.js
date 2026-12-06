@@ -13,7 +13,7 @@ const locations = { Initials: '~/.initialrc', Words: '~/bin', Atomics: '/bin', B
 const gridDraftKey = 'yhwh:initial:grid';
 
 export function installInitial(app, options) {
-  const { mobile, platform, call, promptPath, displayPath, switchToUnix } = options;
+  const { mobile, platform, call, promptPath, displayPath, switchToUnix, navigationKey } = options;
   let dialog, liveTimer, docked = false;
   const scratch = { source: '' };
   try { scratch.source = localStorage.getItem(draftKey) || ''; } catch {}
@@ -122,8 +122,10 @@ export function installInitial(app, options) {
   const workbench = createWorkbench({
     catalog: () => [...library.catalog(), ...shellCommands.map(name => ({ name, kind: 'PATH', label: 'Shell · PATH, alias or function', detail: 'Run in the tab shell' }))],
     token: commandToken, run: runInWorkbench, runShell, details: manual, save: saveGrid, mobile, hostPath: !mobile && platform !== 'win32',
+    navigationKey,
     actions: {
       compose: () => compose(scratch), draw: () => draw(), guide, tutorial,
+      shortcuts: () => launchFull(() => app.run('shortcut-guide')),
       'add-name': () => launchFull(() => app.run('add-name')),
       places: () => launchFull(() => app.run('places')),
       ...Object.fromEntries(['bin', 'lib', 'etc'].map(type => [type, () => launchFull(() => app.run(`names-${type}`))])),

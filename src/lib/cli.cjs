@@ -95,6 +95,7 @@ async function main(args=process.argv.slice(2)) {
   }
   if (command === 'name') {
     const usage = 'Usage: yhwh name create [--json] DIRECTORY KIND TYPE NAME [LANGUAGE]\n' +
+      '       yhwh name create [--json] DIRECTORY thing skill NAME [AGENT [DESCRIPTION]]\n' +
       '       yhwh name prefixes [--json]\n' +
       '       yhwh name enable|disable [--json] DIRECTORY';
     const [action, ...args] = rest;
@@ -106,9 +107,9 @@ async function main(args=process.argv.slice(2)) {
     if (action === 'prefixes' && !args.length) result = await listPrefixes();
     else if ((action === 'enable' || action === 'disable') && args.length === 1) {
       result = await setPrefix(args[0], action === 'enable');
-    } else if (action === 'create' && (args.length === 4 || args.length === 5)) {
-      const [directory, kind, type, name, language] = args;
-      result = await require('./names.cjs').createName(directory, { kind, type, name, language });
+    } else if (action === 'create' && args.length >= 4 && args.length <= (args[2] === 'skill' ? 6 : 5)) {
+      const [directory, kind, type, name, language, description] = args;
+      result = await require('./names.cjs').createName(directory, { kind, type, name, language, agent: language, description });
     } else throw new Error(usage);
     if (json) console.log(JSON.stringify(result));
     else if (Array.isArray(result)) result.forEach(directory => console.log(directory));

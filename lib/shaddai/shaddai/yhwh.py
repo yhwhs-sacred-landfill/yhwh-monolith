@@ -1,6 +1,6 @@
 """YHWH's filesystem and shell contracts. No desktop runtime is needed."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import os
 from pathlib import Path
@@ -24,7 +24,7 @@ def user_prefix():
                 Path.home() / ".yhwh").expanduser().absolute()
 
 
-KEY_DIRECTIVE = re.compile(r"\s*#\s*yhwh-key\s+(\S+)\s+([a-z0-9][a-z0-9-]*)(?:\s+(files|editor|terminal))?\s*")
+KEY_DIRECTIVE = re.compile(r"\s*#\s*yhwh-key\s+(\S+)\s+([a-z0-9][a-z0-9-]*)(?:\s+(files|editor|terminal|video))?\s*")
 
 
 def key_directive(line):
@@ -49,7 +49,7 @@ def home_key_bindings(source, path):
             for name, command, when in (fields,)}
 
 
-def save_home_key(path, combo, action, expected, starter):
+def save_home_key(path, combo, action, expected, starter, *, when=""):
     from .config import atomic_write
 
     target = path.resolve()
@@ -77,7 +77,8 @@ def save_home_key(path, combo, action, expected, starter):
             newline = "\r\n" if "\r\n" in source else "\n"
             if updated and not updated.endswith("\n"):
                 updated += newline
-            updated += f"# yhwh-key {combo} {action}{newline}"
+            scope = f" {when}" if when else ""
+            updated += f"# yhwh-key {combo} {action}{scope}{newline}"
         if exists:
             after = target.lstat()
             if (after.st_dev, after.st_ino, after.st_mtime_ns) != (info.st_dev, info.st_ino, info.st_mtime_ns) or target.read_bytes() != data:
@@ -239,11 +240,13 @@ class Prefixes:
                 previous = layer.get(binding.name)
                 if previous is None or binding.priority >= previous.priority:
                     layer[binding.name] = binding
-            effective.update(layer)
+            for name, binding in layer.items():
+                effective[name] = replace(binding, inherited=effective.get(name)) if binding.when else binding
         home = Path.home() / ".bshrc"
         try:
             if trusted_file(home) and home.stat().st_size <= 1024 * 1024:
-                effective.update(home_key_bindings(home.read_text(), home))
+                for name, binding in home_key_bindings(home.read_text(), home).items():
+                    effective[name] = replace(binding, inherited=effective.get(name)) if binding.when else binding
         except (OSError, ValueError) as error:
             self.warnings.append(f"{home}: {error}")
         return effective
@@ -313,11 +316,20 @@ class KeyFile:
     when: str = ""
     action: str = ""
     files_action: str = ""
+    inherited: "KeyFile | None" = None
 
     @classmethod
     def from_json(cls, item):
+        inherited = cls.from_json(item["inherited"]) if item.get("inherited") else None
         return cls(item["combo"], Path(item.get("filename") or "."), Path(item.get("prefix") or "."),
-                   0, item["kind"], item.get("command", ""), item.get("when", ""), item.get("action", ""))
+                   0, item["kind"], item.get("command", ""), item.get("when", ""), item.get("action", ""),
+                   inherited=inherited)
+
+    def for_context(self, context):
+        binding = self
+        while binding and binding.when and binding.when != context:
+            binding = binding.inherited
+        return binding
 
     def command_for(self, context):
         return self.action or (self.files_action if context == "files" else "") or (self.command if self.kind == "command" else "")
@@ -356,7 +368,7 @@ def key_files(folder, prefix, relative=Path(), ancestors=frozenset()):
             elif path.suffix == ".js" and info.st_size <= 1024 * 1024:
                 source = path.read_text().splitlines()
                 command = re.fullmatch(r"// command: ([a-z0-9-]+)", source[0]) if source else None
-                when = re.fullmatch(r"// when: (files|terminal|editor)", source[1]) if len(source) > 1 else None
+                when = re.fullmatch(r"// when: (files|terminal|editor|video)", source[1]) if len(source) > 1 else None
                 if command and source[2 if when else 1:] == [f"export default api => api.run('{command[1]}');"]:
                     yield KeyFile(name, path, prefix, 0, "command", command[1], when[1] if when else "")
                 elif command and len(source) == 2 and (dispatch := re.fullmatch(

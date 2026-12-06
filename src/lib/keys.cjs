@@ -1,16 +1,20 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { canonical, listing, modifiers } = require('./key-names.cjs');
+const { canonical, listing, modifiers, inheritScoped } = require('./key-names.cjs');
 const { root } = require('./paths.cjs');
 const { bshrcFile, readBshrc, changeBshrc } = require('./bshrc.cjs');
-const { commandSource, parseBindings, updateBinding } = require('./bshrc-format.cjs');
+const { bindingScopes, commandSource, parseBindings, updateBinding } = require('./bshrc-format.cjs');
 const defaults = path.join(root, 'etc/keys');
 // Upgrade only byte-for-byte copies of retired defaults.
 // Custom modules, masks, executable programs and symlinks remain user-owned.
 const retiredDefaults = Object.fromEntries([
-  ['ctrl/1.js', 'tab-1', "'tab-1'"],
-  ['ctrl/2.js', 'tab-2', "'tab-2'"],
+  ['shift/slash.js', 'hotkeys', "'hotkeys'"],
+  ['ctrl/1.js', 'tab-1', "api.keyContext === 'files' ? 'files-view-icons' : 'tab-1'"],
+  ['ctrl/2.js', 'tab-2', "api.keyContext === 'files' ? 'files-view-list' : 'tab-2'"],
+  ['alt/1.js', 'focus-files', "'focus-files'"],
+  ['alt/2.js', 'focus-editor', "'focus-editor'"],
+  ['alt/3.js', 'focus-terminal', "'focus-terminal'"],
   ['ctrl/tab.js', 'next-tab', "api.keyContext === 'terminal' ? 'next-terminal' : 'next-tab'"],
   ['ctrl/pagedown.js', 'next-tab', "api.keyContext === 'terminal' ? 'next-terminal' : 'next-tab'"],
   ['ctrl/pageup.js', 'previous-tab', "api.keyContext === 'terminal' ? 'previous-terminal' : 'previous-tab'"],
@@ -18,7 +22,22 @@ const retiredDefaults = Object.fromEntries([
   ['ctrl/shift/t.js', 'reopen-tab', "api.keyContext === 'terminal' ? 'new-terminal' : 'reopen-tab'"],
   ['ctrl/shift/backtick.js', 'new-terminal', "'new-terminal'"],
   ['ctrl/shift/w.js', 'quit', "api.keyContext === 'terminal' ? 'close-terminal' : 'quit'"],
+  ['f6.js', 'maximize', "'maximize'"],
 ].map(([name, command, action]) => [name, `// command: ${command}\nexport default api => api.run(${action});\n`]));
+
+const replacedDefaults = {
+  'ctrl/b.js': commandSource('toggle-terminal'),
+  'ctrl/h.js': commandSource('toggle-hidden', 'files'),
+  'ctrl/l.js': commandSource('location'),
+  'alt/up.js': commandSource('parent'),
+  'alt/left.js': commandSource('back'),
+  'alt/right.js': commandSource('forward'),
+  'alt/shift/up.js': commandSource('terminal-grow'),
+  'alt/shift/down.js': commandSource('terminal-shrink'),
+  'alt/shift/right.js': commandSource('files-grow'),
+  'alt/shift/left.js': commandSource('files-shrink'),
+  ...retiredDefaults,
+};
 
 async function scan(directory, warnings = []) {
   const found = [];
@@ -40,7 +59,8 @@ async function scan(directory, warnings = []) {
         if (!executable && stat.size > 1024 * 1024) throw new Error('Key module exceeds 1 MiB.');
         const source = kind === 'js' ? await fs.readFile(filename, 'utf8') : '';
         const command = source.match(/^\/\/ command: (.+)$/m)?.[1] || '';
-        const when = source.match(/^\/\/ when: (files|terminal|editor)$/m)?.[1] || '';
+        const scope = source.match(/^\/\/ when: (\w+)$/m)?.[1];
+        const when = bindingScopes.includes(scope) ? scope : '';
         found.push({ combo, filename, kind, source, command, when, prefix: directory });
       } catch (error) { warnings.push(`${filename}: ${error.message}`); }
     }
@@ -71,19 +91,25 @@ async function load(config) {
   const directories = [...new Set(locations.map(location => location.directory))];
   for (const directory of directories) {
     const prefix = locations.find(location => location.directory === directory).prefix;
-    const seen = new Set();
+    const inherited = new Map(effective), seen = new Set();
     // A user can install ctrl/b beside the shipped ctrl/b.js. Programs and
     // extensionless masks take precedence over importable variants in a layer.
     const rank = binding => binding.kind === 'exec' ? 2 : /\.(js|sh|py)$/.test(binding.filename) ? 0 : 1;
     for (const binding of (await scan(directory, warnings)).sort((a, b) => rank(a) - rank(b) || a.filename.localeCompare(b.filename))) {
+      // Old copies in the user prefix inherit the current defaults.
+      if (prefix === config.userDirectory && binding.kind === 'js'
+          && binding.source === replacedDefaults[path.relative(directory, binding.filename)]
+          && (await fs.lstat(binding.filename).catch(() => null))?.isFile()) continue;
       if (seen.has(binding.combo)) { warnings.push(`Duplicate ${binding.combo} in ${directory}; ${binding.filename} wins.`); }
-      seen.add(binding.combo); effective.set(binding.combo, { ...binding, prefix });
+      seen.add(binding.combo);
+      effective.set(binding.combo, inheritScoped({ ...binding, prefix }, inherited.get(binding.combo)));
     }
   }
   const home = bshrcFile();
   try {
     const source = await readBshrc(home);
-    if (source !== null) for (const binding of parseBindings(source, home)) effective.set(binding.combo, binding);
+    if (source !== null) for (const binding of parseBindings(source, home))
+      effective.set(binding.combo, inheritScoped(binding, effective.get(binding.combo)));
   } catch (error) { warnings.push(`${home}: ${error.message}`); }
   return { bindings: [...effective.values()].sort((a, b) => a.combo.localeCompare(b.combo)), directories, warnings };
 }
@@ -121,7 +147,12 @@ async function saveHome(config, value, action, command, expected, when = '') {
   if (action === 'reset' && !current?.bshrc) return;
   await changeBshrc(home, source => {
     const homeBinding = parseBindings(source, home).find(binding => binding.combo === combo) || null;
-    if (JSON.stringify(homeBinding) !== JSON.stringify(current?.bshrc ? current : null)) throw new Error('This binding changed on disk. Reload keys before editing.');
+    let own = null;
+    if (current?.bshrc) {
+      own = { ...current };
+      delete own.inherited;
+    }
+    if (JSON.stringify(homeBinding) !== JSON.stringify(own || null)) throw new Error('This binding changed on disk. Reload keys before editing.');
     return updateBinding(source, combo, action, command, when);
   });
 }
@@ -129,7 +160,7 @@ async function save(config, value, action, command, expected, when = '') {
   const combo = canonical(value), loaded = await load(config);
   const current = loaded.bindings.find(binding => binding.combo === combo) || null;
   if (JSON.stringify(current) !== JSON.stringify(expected)) throw new Error('This binding changed on disk. Reload keys before editing.');
-  if (!['bind', 'disable', 'reset'].includes(action) || !/^[a-z0-9][a-z0-9-]*$/.test(command) || !['', 'files', 'terminal', 'editor'].includes(when)) throw new Error('Invalid binding action.');
+  if (!['bind', 'disable', 'reset'].includes(action) || !/^[a-z0-9][a-z0-9-]*$/.test(command) || (when && !bindingScopes.includes(when))) throw new Error('Invalid binding action.');
   const directory = path.resolve(config.userDirectory, config.values.keys_directory || 'etc/keys');
   const existing = (await scan(directory)).filter(binding => binding.combo === combo);
   // Hand-written modules, programs and symlinks stay under the editor's control.
