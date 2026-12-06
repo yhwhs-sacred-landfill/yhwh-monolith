@@ -23,15 +23,16 @@ module.exports = function nativeTerminals(directory, toHost, notify) {
     fs.renameSync(temporary, stateFile);
   }
 
-  function finish(entry) {
+  function finish(entry, writeState = true) {
     entries.delete(entry.job.id);
     if (active?.title === entry.title) active = null;
     clearTimeout(entry.timeout);
     clearInterval(entry.waiting);
     entry.socket?.end();
     entry.server.close();
+    if (!entry.connected) entry.child?.kill();
     fs.rmSync(entry.directory, { recursive: true, force: true });
-    publish();
+    if (writeState) publish();
   }
 
   function fail(entry, error) {
@@ -51,35 +52,41 @@ module.exports = function nativeTerminals(directory, toHost, notify) {
     const input = readline.createInterface({ input: socket, crlfDelay: Infinity });
     socket.on('error', () => socket.destroy());
     socket.on('close', () => fail(entry));
-    input.once('line', line => {
-      let terminal;
-      try { terminal = JSON.parse(line); }
-      catch { socket.destroy(); return; }
-      function attach() {
-        // Keep the identifying title in place until the compositor has adopted
-        // this window. The shell and its programs can then set their own title.
-        let adopted;
-        try { adopted = JSON.parse(fs.readFileSync(windowsFile, 'utf8')).terminals?.includes(entry.title); }
-        catch { return; }
-        if (!adopted) return;
-        clearInterval(entry.waiting);
-        clearTimeout(entry.timeout);
-        entry.started = true;
-        toHost({ ...entry.job, terminal });
-        for (const message of entry.pending) toHost(message);
-        entry.pending.length = 0;
-      }
-      entry.waiting = setInterval(attach, 50);
-      attach();
-    });
+    let terminal;
+    function attach() {
+      // Wait for the compositor to adopt the window before the shell can change its title.
+      let adopted;
+      try { adopted = JSON.parse(fs.readFileSync(windowsFile, 'utf8')).terminals?.includes(entry.title); }
+      catch { return; }
+      if (!adopted) return;
+      clearInterval(entry.waiting);
+      clearTimeout(entry.timeout);
+      entry.started = true;
+      toHost({ ...entry.job, terminal });
+      for (const message of entry.pending) toHost(message);
+      entry.pending.length = 0;
+    }
     input.on('line', line => {
-      if (!entry.started) return;
       let message;
       try { message = JSON.parse(line); }
-      catch { return; }
+      catch { socket.destroy(); return; }
+      if (!terminal) {
+        terminal = message;
+        entry.waiting = setInterval(attach, 50);
+        attach();
+        return;
+      }
       const { id } = entry.job;
-      if (message.type === 'write' && typeof message.data === 'string') toHost({ type: 'write', id, data: message.data });
-      if (message.type === 'resize') toHost({ type: 'resize', id, cols: message.cols, rows: message.rows });
+      if (message.type === 'write' && typeof message.data === 'string') {
+        const write = { type: 'write', id, data: message.data };
+        if (entry.started) toHost(write);
+        else entry.pending.push(write);
+      } else if (message.type === 'resize') {
+        const { cols, rows } = message;
+        if (!Number.isInteger(cols) || !Number.isInteger(rows)) return;
+        if (entry.started) toHost({ type: 'resize', id, cols, rows });
+        else Object.assign(terminal, { cols, rows });
+      }
     });
   }
 
@@ -108,13 +115,13 @@ module.exports = function nativeTerminals(directory, toHost, notify) {
         entries.set(job.id, entry);
         publish();
         const [file, ...args] = launch;
-        const child = spawn(file, args, { cwd: job.cwd, env, detached: true, stdio: 'ignore' });
-        await once(child, 'spawn');
-        child.unref();
+        entry.child = spawn(file, args, { cwd: job.cwd, env, detached: true, stdio: 'ignore' });
         entry.timeout = setTimeout(() => fail(entry, 'The desktop could not attach its default terminal to the workspace.'), 8000);
-        child.on('exit', code => {
+        entry.child.on('exit', code => {
           if (code && !entry.connected) fail(entry, `The default terminal exited with status ${code}.`);
         });
+        await once(entry.child, 'spawn');
+        entry.child.unref();
       } catch (error) {
         if (entries.has(job.id)) finish(entry);
         else {
@@ -127,9 +134,11 @@ module.exports = function nativeTerminals(directory, toHost, notify) {
     layout(id, bounds, focus) {
       const entry = entries.get(id);
       const fields = ['x', 'y', 'width', 'height', 'viewportWidth', 'viewportHeight'];
-      active = entry && bounds && fields.every(key => Number.isFinite(bounds[key]) && bounds[key] >= (key === 'x' || key === 'y' ? 0 : 1))
+      const next = entry && bounds && fields.every(key => Number.isFinite(bounds[key]) && bounds[key] >= (key === 'x' || key === 'y' ? 0 : 1))
         ? { ...Object.fromEntries(fields.map(key => [key, bounds[key]])), title: entry.title, focus }
         : null;
+      if (!active && !next) return;
+      active = next;
       publish();
     },
     send(message) {
@@ -151,7 +160,7 @@ module.exports = function nativeTerminals(directory, toHost, notify) {
       return false;
     },
     stop() {
-      for (const entry of entries.values()) finish(entry);
+      for (const entry of entries.values()) finish(entry, false);
       fs.rmSync(stateFile, { force: true });
     },
   };

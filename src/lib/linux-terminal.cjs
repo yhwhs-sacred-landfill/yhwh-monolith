@@ -40,6 +40,11 @@ function entryGroup(source, name) {
   return fields;
 }
 
+function applyOptions(flags, overrides) {
+  const keys = new Set(overrides.map(option => option.split('=')[0]));
+  return [...flags.filter(flag => !keys.has(flag.split('=')[0])), ...overrides];
+}
+
 async function linuxTerminal(program, args, { title, env = process.env, desktopConfig = env.XDG_CONFIG_HOME } = {}) {
   const home = env.HOME || os.homedir();
   const config = env.XDG_CONFIG_HOME || path.join(home, '.config');
@@ -48,8 +53,8 @@ async function linuxTerminal(program, args, { title, env = process.env, desktopC
   const dataDirs = [env.XDG_DATA_HOME || path.join(home, '.local/share'), ...(env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':')];
   const find = name => name && executable(name, (env.PATH || '').split(path.delimiter)).catch(() => null);
   const read = filename => fs.readFile(filename, 'utf8').catch(() => '');
-  async function setting(bin, options, environment = env) {
-    return exec(bin, options, { env: environment, timeout: 1500 }).then(({ stdout }) => stdout.trim(), () => '');
+  function query(bin, options, environment = env) {
+    return exec(bin, options, { env: environment, timeout: 1500 }).then(({ stdout }) => stdout, () => '');
   }
 
   async function command(argv, run, titleArg) {
@@ -58,26 +63,23 @@ async function linuxTerminal(program, args, { title, env = process.env, desktopC
     const file = await find(name);
     if (!file) return null;
     if (path.basename(name) === 'xdg-terminal-exec') {
-      const output = await setting(file, ['--print-cmd=\\0', ...(title ? [`--title=${title}`] : []), '--', program, ...args]);
-      if (!output) return null;
-      const [terminal, ...options] = output.split('\0').filter(Boolean);
-      if (title && path.basename(terminal) === 'ghostty') {
-        const execIndex = options.indexOf('-e');
-        if (execIndex !== -1) {
-          const ghostty = terminalOptions.ghostty.options;
-          const before = options.slice(0, execIndex).filter(flag => !ghostty.some(option => option.split('=')[0] === flag.split('=')[0]));
-          return [terminal, ...before, ...ghostty, ...options.slice(execIndex)];
-        }
+      const output = await query(file, ['--print-cmd=\\0', ...(title ? [`--title=${title}`] : []), '--', program, ...args]);
+      const [name, ...options] = output.split('\0');
+      const terminal = await find(name);
+      if (!terminal) return null;
+      const execIndex = options.indexOf('-e');
+      if (title && path.basename(name) === 'ghostty' && execIndex !== -1) {
+        const before = applyOptions(options.slice(0, execIndex), terminalOptions.ghostty.options);
+        return [terminal, ...before, ...options.slice(execIndex)];
       }
       return [terminal, ...options];
     }
     const spec = Object.hasOwn(terminalOptions, path.basename(name)) ? terminalOptions[path.basename(name)] : {};
-    const options = title ? spec.options || [] : [];
-    const flagsForWindow = flags.filter(flag => !options.some(option => option.split('=')[0] === flag.split('=')[0]));
+    const flagsForWindow = applyOptions(flags, title ? spec.options || [] : []);
     const titleFlag = titleArg ?? spec.title;
     const titleArgs = !title || !titleFlag ? [] : (titleFlag.endsWith('=') ? [titleFlag + title] : [titleFlag, title]);
     const execArg = run ?? spec.run ?? '-e';
-    return [file, ...flagsForWindow, ...options, ...titleArgs, ...(execArg ? [execArg] : []), program, ...args];
+    return [file, ...flagsForWindow, ...titleArgs, ...(execArg ? [execArg] : []), program, ...args];
   }
 
   async function desktopEntry(value) {
@@ -95,14 +97,29 @@ async function linuxTerminal(program, args, { title, env = process.env, desktopC
     return null;
   }
 
+  const settingsDesktops = ['cinnamon', 'gnome'].filter(name => desktops.some(desktop => desktop.endsWith(name)));
+  async function gsettingsTerminal(desktop, explicit) {
+    const schema = `org.${desktop}.desktop.default-applications.terminal`;
+    const choice = words(await (explicit
+      ? query('dconf', ['read', `/org/${desktop}/desktop/default-applications/terminal/exec`])
+      : query('gsettings', ['get', schema, 'exec'])))[0];
+    if (!choice) return null;
+    const flag = words(await query('gsettings', ['get', schema, 'exec-arg']))[0];
+    return command(words(choice), flag);
+  }
+
   if (desktops.includes('kde')) {
     for (const directory of new Set([desktopConfig, config])) {
       const options = ['--file', 'kdeglobals', '--group', 'General', '--key'];
       const environment = { ...env, XDG_CONFIG_HOME: directory };
-      const id = await setting('kreadconfig6', [...options, 'TerminalService'], environment);
-      const launch = (id && await desktopEntry(id)) || await command(words(await setting('kreadconfig6', [...options, 'TerminalApplication'], environment)));
+      const id = (await query('kreadconfig6', [...options, 'TerminalService'], environment)).trim();
+      const launch = (id && await desktopEntry(id)) || await command(words(await query('kreadconfig6', [...options, 'TerminalApplication'], environment)));
       if (launch) return launch;
     }
+  }
+  for (const desktop of settingsDesktops) {
+    const launch = await gsettingsTerminal(desktop, true);
+    if (launch) return launch;
   }
 
   // Honor explicit XDG preferences on systems that do not yet ship the launcher.
@@ -121,11 +138,8 @@ async function linuxTerminal(program, args, { title, env = process.env, desktopC
     }
   }
 
-  for (const desktop of ['cinnamon', 'gnome'].filter(name => desktops.some(desktop => desktop.endsWith(name)))) {
-    const schema = `org.${desktop}.desktop.default-applications.terminal`;
-    const choice = words(await setting('gsettings', ['get', schema, 'exec']))[0];
-    const flag = words(await setting('gsettings', ['get', schema, 'exec-arg']))[0];
-    const launch = await command(words(choice), flag);
+  for (const desktop of settingsDesktops) {
+    const launch = await gsettingsTerminal(desktop, false);
     if (launch) return launch;
   }
 
