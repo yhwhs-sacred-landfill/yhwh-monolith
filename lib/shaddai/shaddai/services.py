@@ -1,6 +1,5 @@
-"""Local letters, Codex conversation, and readers for shared YHWH data."""
+"""Local letters and readers for shared YHWH data."""
 
-import asyncio
 from datetime import datetime
 import fcntl
 from functools import cached_property
@@ -9,10 +8,8 @@ import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 from time import time
 
 from .config import atomic_write
@@ -465,71 +462,3 @@ class Services:
 
     def conversation(self, directory):
         return self.state("conversation").get(str(directory), {})
-
-    def store_conversation(self, directory, **fields):
-        def change(state):
-            state.setdefault(str(directory), {}).update(fields)
-            return True
-        self.update("conversation", change)
-
-    def record_reply(self, directory, draft, exchange):
-        def change(state):
-            conversation = state.setdefault(str(directory), {})
-            conversation["messages"] = conversation.get("messages", [])[-78:] + exchange
-            if conversation.get("draft") == draft:
-                conversation["draft"] = ""
-            return True
-        self.update("conversation", change)
-
-    async def chat(self, directory, prompt, messages, settings, env, level, energy):
-        if settings["backend"] == "offline":
-            raise ValueError("Conversation is offline. The draft is saved.")
-        if level.get("id") in ("dawkins", "nietzsche") or (not level and energy < 80):
-            raise ValueError("Live YHWH conversation is available in Genesis, Exodus, and 曰.")
-        samuel = self.confined
-        name = ", ".join(level.get("names", ["Abe"]))
-        voice = {
-            "samuel": "You are stuck behind glass in the ark. Help Dave from inside the box.",
-            "exodus": "Speak as the burning bush. Pharaoh is the eye on the dollar. Guide Mo toward an ordinary directory and a place of his own.",
-            "genesis": "Use the affectionate, profane voice of Abe's houseguest and overexcited cofounder.",
-        }.get(level.get("id"), "")
-        instruction = ("You are YHWH, the fictional character from We The Nameless. "
-                       f"Address the user as {name}. {voice} Keep Unix instructions precise. "
-                       "yhwh ld links English and context; yhwh lm runs the result through Lord using the account that launched it.")
-        conversation = messages[-77:] + [{"role": "user", "content": prompt}]
-        access = ("Inspect and explain the workspace from the read-only sandbox. "
-                  "Give Dave suggestions when asked to make a change." if samuel else
-                  "Use the permissions of the account that launched YHWH. Make requested changes and report what you did.")
-        request = (f"{instruction}\n{access}\n" + json.dumps(conversation, ensure_ascii=True)).encode()
-        with TemporaryDirectory(prefix="shaddai-chat-") as temp:
-            last_message = Path(temp) / "answer"
-            if settings["backend"] == "command":
-                argv = settings["command"]
-                if not argv:
-                    raise ValueError("Set agent.command to a program and arguments in config.toml.")
-            else:
-                argv = [env.get("YHWH_CODEX") or settings["codex"], "exec", "--sandbox",
-                        "read-only" if samuel else "danger-full-access", "-c", 'approval_policy="never"',
-                        "--skip-git-repo-check", "--color", "never", "--output-last-message",
-                        str(last_message), "-"]
-            child = await asyncio.create_subprocess_exec(
-                *argv, cwd=directory, env=env, start_new_session=True, stdin=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE if settings["backend"] == "command" else asyncio.subprocess.DEVNULL,
-            )
-            try:
-                output, errors = await asyncio.wait_for(child.communicate(request), settings["timeout"])
-            except (TimeoutError, asyncio.CancelledError):
-                try:
-                    os.killpg(child.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                await child.wait()
-                raise
-            if child.returncode:
-                raise OSError(errors.decode(errors="replace").strip()[-1200:] or f"Conversation exited {child.returncode}")
-            answer = (last_message.read_text() if last_message.exists() else
-                      (output or b"").decode(errors="replace")).strip()
-        if not answer:
-            raise OSError("The conversation returned an empty reply.")
-        return conversation + [{"role": "assistant", "content": answer[:30000]}]

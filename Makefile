@@ -22,7 +22,8 @@ deps: src/node_modules/.package-lock.json
 build: deps
 	$(NODE) src/tools/build.cjs
 
-open: yhwh
+.PHONY: app open-app
+app open-app open: yhwh
 
 yhwh: deps
 	$(NODE) src/tools/build.cjs default
@@ -144,7 +145,7 @@ nix-shell:
 verify-deps:
 	@cd src && $(NODE) -e 'try { require.resolve("esbuild"); require.resolve("@inquirer/prompts"); } catch { console.error("Dependencies missing. Run make deps first."); process.exit(1); }'
 
-.PHONY: mobile-build mobile-sync mobile-check android android-apk android-run ios
+.PHONY: mobile-build mobile-sync mobile-check android android-apk android-run android-studio open-android ios open-ios
 mobile-build: deps
 	$(NODE) src/tools/build.cjs mobile
 mobile-sync: mobile-build
@@ -153,7 +154,11 @@ mobile-check: mobile-build
 	$(NODE) --test src/test/initial.test.cjs
 	$(NODE) --test src/yhwh-mobile/test/*.test.cjs
 	$(NODE) src/yhwh-mobile/test/ui.cjs
-android: deps
+android: android-apk
+
+open-android: android-run
+
+android-studio: deps
 	$(NODE) src/tools/mobile/prepare.cjs android sync
 	cd src && ./node_modules/.bin/cap open android
 android-apk: deps
@@ -170,6 +175,8 @@ android-run:
 	+@lib/yhwh/android-run "$(ADB)" $(MAKE) android-apk
 ios: mobile-build
 	cd src && ./node_modules/.bin/cap sync ios
+
+open-ios: ios
 	cd src && ./node_modules/.bin/cap open ios
 
 .PHONY: health-apk health-install health-check

@@ -23,11 +23,11 @@
 
 ## Chat in the terminal
 
-1. Open the directory where you want the agent to work. Choose **Talk to YHWH** to start interactive Codex in a new terminal tab.
+1. Open the directory where you want the agent to work. Choose **Talk to YHWH** on desktop or **Chat** in Shaddai to start interactive Codex in the app.
 2. If Codex is missing, install its CLI and put `codex` on PATH. If it asks you to sign in, follow its prompt or run `codex login` from Terminal and then run `codex`.
 3. Type your request in the terminal. Codex uses its own configuration, approvals, and session history. Run `codex resume` to return to a session, or run `lord` or `claude` to use a different agent.
 
-YHWH starts Codex with the voice for Genesis, Exodus, or 曰. The voice and examples come from `etc/default/words.json`. The full Genesis manuscripts are local reference files. In Samuel, conversation continues to use the read-only runner. **Saved conversations** opens older transcripts and drafts from this app profile.
+Both clients use the character brief in [`etc/chat/AGENTS.md`](../etc/chat/AGENTS.md). Samuel starts Codex with read-only tools. **Saved conversations** opens older transcripts and drafts from the app profile.
 
 Android and iOS offer offline workspace help and local conversation history. **Desktop chat guide** shows how to start Codex on your computer. Use **Export or share current file** to hand off a saved file.
 

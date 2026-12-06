@@ -13,9 +13,12 @@ PANELS = json.loads((DEFAULTS / "panels.json").read_text())
 SETTINGS = json.loads((DEFAULTS / "settings.json").read_text())
 
 
+def runtime_root():
+    return Path(os.environ["YHWH_RUNTIME_ROOT"]) if "YHWH_RUNTIME_ROOT" in os.environ else Path(__file__).resolve().parents[3]
+
+
 def runtime():
-    root = Path(os.environ["YHWH_RUNTIME_ROOT"]) if "YHWH_RUNTIME_ROOT" in os.environ else Path(__file__).resolve().parents[3]
-    script = root / "src/tools/shaddai.cjs"
+    script = runtime_root() / "src/tools/shaddai.cjs"
     node = shutil.which(os.environ.get("YHWH_NODE") or "node")
     return (node, str(script)) if node and script.is_file() else None
 

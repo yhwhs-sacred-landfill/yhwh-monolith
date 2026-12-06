@@ -255,7 +255,12 @@ launcher files are preserved on update/removal.
 **Settings → Advanced → Shell & installation** shows the shared installation
 prefix, opens its app log, and provides an editor for `~/.bshrc`.
 
-Inbox uses a newest-first message list. Click a letter to read it, then return with **← Inbox**. Opening the list leaves unread letters unread. Inbox and conversation occupy the central reading area, alongside file-manager and terminal navigation; **Focus document** returns to the preserved editor buffer.
+Inbox uses a newest-first message list. Click a letter to read it, then return with **← Inbox**. Opening the list leaves unread letters unread. The Inbox and archived conversations open in the central reading area. **Focus document** returns to the preserved editor buffer.
+
+**Talk to YHWH** in the command palette starts the installed Codex CLI in a
+terminal tab in the current directory. Follow Codex’s sign-in prompts and use
+its session picker to resume earlier sessions. **Saved conversations** opens
+transcripts and drafts from the old app composer.
 
 During work, each section of [YHWH Emails](../../var/declarative/yhwh-emails.md)
 and then [YHWH Emails Next](../../var/declarative/yhwh-emails-next.md)

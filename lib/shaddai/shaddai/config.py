@@ -12,6 +12,7 @@ from .yhwh import Library, Prefixes
 from .common import DEFAULTS
 
 EDITOR_MODES = ("auto", "vim", "emacs", "nano")
+LEGACY_CHAT_SETTINGS = {"backend", "sandbox", "timeout", "command", "include_document"}
 
 
 def editor_from_environment(value):
@@ -84,6 +85,8 @@ class Config:
             for section, values in layer.items():
                 if not isinstance(values, dict):
                     raise ValueError(f"{path}: {section} must be a TOML table")
+                if section == "agent":
+                    values = {key: value for key, value in values.items() if key not in LEGACY_CHAT_SETTINGS}
                 data.setdefault(section, {}).update(values)
         for section, values in data.items():
             if section not in defaults:
@@ -99,17 +102,13 @@ class Config:
         limits = {("ui", "tree_width"): (12, 120), ("ui", "terminal_height"): (3, 100),
                   ("ui", "agent_width"): (20, 120), ("terminal", "scrollback"): (100, 100000),
                   ("editor", "tab_size"): (1, 16), ("editor", "max_file_bytes"): (1, 100000000),
-                  ("files", "search_limit"): (100, 1000000), ("agent", "timeout"): (1, 7200),
+                  ("files", "search_limit"): (100, 1000000),
                   ("agent", "mail_interval"): (1, 86400)}
         for (section, key), (low, high) in limits.items():
             if not low <= data[section][key] <= high:
                 raise ValueError(f"{section}.{key} must be between {low} and {high}")
         if data["editor"]["mode"] not in EDITOR_MODES:
             raise ValueError("editor.mode must be auto, vim, emacs, or nano")
-        if data["agent"]["backend"] not in ("codex", "command", "offline"):
-            raise ValueError("agent.backend must be codex, command, or offline")
-        if data["agent"]["sandbox"] not in ("read-only", "workspace-write"):
-            raise ValueError("agent.sandbox must be read-only or workspace-write")
         if data["ui"]["theme"] not in ("auto", "console", "dark", "light", "mono"):
             raise ValueError("ui.theme must be auto, console, dark, light, or mono")
         self.cwd, self.yhwh, self.library, self.paths, self.data = cwd, yhwh, library, paths, data

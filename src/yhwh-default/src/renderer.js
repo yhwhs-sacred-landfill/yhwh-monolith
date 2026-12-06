@@ -234,11 +234,11 @@ async function editWords(key) {
   };
 }
 
-async function newTab(directory = active()?.cwd || boot.home, chatEnergy) {
+async function newTab(directory = active()?.cwd || boot.home, chat = false) {
   const id = randomUUID();
   startingTerminals.add(id);
   let state;
-  try { state = await call('focus:new', id, directory, chatEnergy); }
+  try { state = await call('focus:new', id, directory, chat); }
   catch (error) { startingTerminals.delete(id); pendingTerminal.delete(id); throw error; }
   const tab = { id, ...state, file: null, markdownEditMode: 'live', focusView: 'document', focusPath: [], focusRevision: 0, selected: new Set(), folders: new Map(), filesView: 'list', history: [state.cwd], historyIndex: 0, showFiles: state.config.values.file_manager !== 'false', showTerminal: state.config.values.terminal === 'true', expanded: '', panelSizes: {} };
   tab.document = document.createElement('section'); tab.document.className = 'document-content'; tab.document.tabIndex = -1; tab.document.dataset.tab = id;
@@ -247,7 +247,7 @@ async function newTab(directory = active()?.cwd || boot.home, chatEnergy) {
   $('#terminals').append(tab.terminalElement);
   tab.terminals = [];
   if (tab.worldName === 'folder') tab.showFiles = true;
-  if (chatEnergy !== undefined) {
+  if (chat) {
     tab.customTitle = 'Chat';
     tab.chatTerminal = true;
     tab.focusPath = ['terminal'];
@@ -257,7 +257,7 @@ async function newTab(directory = active()?.cwd || boot.home, chatEnergy) {
   }
   if (boot.capabilities?.terminal !== false) createTerminal(tab, id);
   tabs.push(tab); welcome(tab); activate(id);
-  if (tab.showTerminal && state.config.values.shell_first === 'true') focusTerminal(tab);
+  if (chat || tab.showTerminal && state.config.values.shell_first === 'true') focusTerminal(tab);
   for (const message of pendingTerminal.get(id) || []) terminalMessage(message);
   pendingTerminal.delete(id);
   startingTerminals.delete(id);
@@ -315,6 +315,7 @@ async function revealTerminal(tab = active()) {
 async function closeTerminal(id = active()?.terminalId, exited = false) {
   const tab = tabs.find(item => item.terminals.some(session => session.id === id)); if (!tab) return;
   const index = tab.terminals.findIndex(item => item.id === id), session = tab.terminals[index];
+  if (tab.chatTerminal) return closeTab(tab.id);
   if (!exited) await call('terminal:close', tab.id, id);
   const restore = active() === tab && panePath(tab, document.activeElement)[0]?.name === 'terminal';
   session.terminal.dispose(); session.element.remove(); tab.terminals.splice(index, 1);
@@ -701,7 +702,7 @@ function applyConfig(config) {
     if (ribbon) ribbon.hidden = !canChat;
     if (canChat) addCommand({ id: 'chat', name: 'Talk to YHWH', run: showChat });
     else commands.delete('chat');
-    if (canChat && boot.interface !== 'mobile' && !samuel) {
+    if (canChat && boot.interface !== 'mobile') {
       addCommand({ id: 'chat-history', name: 'Saved conversations', run: showChatPanel });
     } else {
       commands.delete('chat-history');
@@ -993,8 +994,10 @@ async function closeTab(id = activeId) {
     if (!await mayReplace(tab)) return;
     await call('focus:close', id);
     const index = tabs.indexOf(tab);
-    closedTabs.push({ cwd: tab.cwd, file: tab.file?.path, focusView: focusViews.has(tab.focusView) ? 'document' : tab.focusView, showFiles: tab.showFiles, showTerminal: tab.showTerminal, index });
-    if (closedTabs.length > 30) closedTabs.shift();
+    if (!tab.chatTerminal || tab.file) {
+      closedTabs.push({ cwd: tab.cwd, file: tab.file?.path, focusView: focusViews.has(tab.focusView) ? 'document' : tab.focusView, showFiles: tab.showFiles, showTerminal: tab.showTerminal, index });
+      if (closedTabs.length > 30) closedTabs.shift();
+    }
     clearDocument(tab);
     disposeFocusView(tab);
     for (const session of tab.terminals) session.terminal.dispose();
@@ -2221,20 +2224,18 @@ function chatHelp() {
   nshGuide('Talk with an agent');
 }
 function showChat() {
-  const level = currentLevel();
-  if (level.energy < 80) return;
-  if (boot.interface === 'mobile' || level.id === 'samuel') return showChatPanel();
-  if (boot.platform === 'win32') {
-    modal('Chat in the terminal', '<p>Open Terminal and run <code>codex</code>. If it asks you to sign in, follow its prompt or run <code>codex login</code>.</p>');
-    return;
-  }
+  if (currentLevel().energy < 80) return;
+  if (boot.interface === 'mobile') return showChatPanel();
   const tab = active();
-  if (tab.chatTerminal && tab.terminals.length) {
+  if (tab.chatTerminal && !tab.terminals[0]?.exited) {
     tab.expanded = 'terminal';
     window.YHWH?.initial?.switchToUnix();
     return revealTerminal(tab);
   }
-  return openingChat ||= newTab(tab.cwd, level.energy).finally(() => { openingChat = null; });
+  return openingChat ||= (async () => {
+    if (tab.chatTerminal) await closeTab(tab.id);
+    return newTab(tab.cwd, true);
+  })().finally(() => { openingChat = null; });
 }
 async function showChatPanel() {
   if (active().focusView === 'chat') { focusView('document', true); return; }
@@ -2242,7 +2243,7 @@ async function showChatPanel() {
     chatPanel = addPanel({ id: 'yhwh-chat', title: 'Conversation', area: 'center', render(element) {
       chatView = mountChat(element, { active, address, level: currentLevel, energy: currentEnergy, call, notice,
         mobile: boot.interface === 'mobile',
-        archive: () => boot.interface !== 'mobile' && currentLevel().id !== 'samuel',
+        archive: () => boot.interface !== 'mobile',
       });
     }});
     draggable(chatPanel.element.querySelector('.chat-header'), 'yhwh-chat');
@@ -2275,7 +2276,13 @@ function terminalMessage(message) {
   if (message.type === 'data') session.terminal.write(message.data);
   if (message.type === 'prompt' && tab === active()) emit('shell-commands', tab);
   if (message.type === 'cwd') session.cwd = message.cwd;
-  if (message.type === 'exit') closeTerminal(message.id, true).catch(error => notice(error.message));
+  if (message.type === 'exit') {
+    if (tab.chatTerminal && message.code !== 0) {
+      session.exited = true;
+      session.terminal.options.disableStdin = true;
+      session.terminal.write(`\r\nCodex exited (${message.code}). Choose Talk to YHWH to try again.\r\n`);
+    } else closeTerminal(message.id, true).catch(error => notice(error.message));
+  }
   if (message.type === 'error') { notice(message.message); session.terminal.write(`\r\n${message.message}\r\n`); }
 }
 bridge.on('terminal', terminalMessage);
@@ -2588,8 +2595,9 @@ function ownsNativeKey(event) {
     && !window.getSelection()?.isCollapsed;
 }
 function keysBlocked(event) {
-  const menu = $('#directory-menu');
-  return !active() || event.defaultPrevented || event.isComposing || !!document.querySelector('dialog[open]')
+  const menu = $('#directory-menu'), tab = active();
+  return !tab || (tab.chatTerminal && tab.terminalElement.contains(event.target))
+    || event.defaultPrevented || event.isComposing || !!document.querySelector('dialog[open]')
     || (event.key === 'Tab' && !(event.ctrlKey || event.metaKey))
     || (typeof menu.showPopover === 'function' && menu.matches(':popover-open'));
 }

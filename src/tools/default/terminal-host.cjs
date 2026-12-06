@@ -9,16 +9,24 @@ const { root, etc, completion } = require('../../lib/paths.cjs');
 const sessions = new Map();
 const send = message => { if (process.connected) process.send(message); };
 
-function start({ id, cwd, env = {} }) {
-  let terminal, name, temporary, navigationFile;
-  const shell = env.YHWH_SHELL || process.env.YHWH_SHELL
+function start({ id, cwd, env = {}, program }) {
+  let terminal, temporary, navigationFile;
+  const file = program?.file || env.YHWH_SHELL || process.env.YHWH_SHELL
     || (process.platform === 'win32' ? 'powershell.exe' : env.YHWH_BASH || process.env.YHWH_BASH || 'bash');
-  name = path.basename(shell);
+  const name = program ? '' : path.basename(file);
   const environment = { ...process.env, ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', YHWH_TAB: env.YHWH_TAB || id };
+  if (program?.readOnly) {
+    for (const key of [
+      'YHWH_APP_CONTROL', 'YHWH_APP_MAILBOX', 'YHWH_TTY_SOCKET', 'YHWH_MAILBOX',
+      'YHWH_WINDOW', 'YHWH_TAB', 'YHWH_TAB_ANCHOR', 'YHWH_CWAT',
+    ]) {
+      delete environment[key];
+    }
+  }
   environment.YHWH_PREFIX_SHELL ||= path.join(__dirname, '../prefix-shell.cjs');
   environment.YHWH_BUNDLED_COMPLETION ||= completion(/zsh/.test(name) ? 'zsh' : 'bash');
   environment.YHWH_SHELL_LIB = path.join(root, 'lib/yhwh/session');
-  let args = [];
+  let args = program?.args || [];
   try {
     if (/bash|zsh/.test(name)) {
       temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'yhwh-shell-'));
@@ -38,15 +46,16 @@ function start({ id, cwd, env = {} }) {
       environment.ENV = etc('shell', 'shrc');
       args = ['-i'];
     }
-    terminal = pty.spawn(shell, args, { cwd, env: environment, name: 'xterm-256color', cols: 100, rows: 25 });
+    terminal = pty.spawn(file, args, { cwd, env: environment, name: 'xterm-256color', cols: 100, rows: 25 });
   } catch (error) {
     if (temporary) fs.rmSync(temporary, { recursive: true, force: true });
     throw error;
   }
-  const session = { id, terminal, cwd, name, navigationFile, temporary, pending: null, ready: false, hooked: false, tail: '' };
+  const session = { id, terminal, program, cwd, name, navigationFile, temporary, pending: null, ready: false, hooked: false, tail: '' };
   sessions.set(id, session);
   terminal.onData(data => {
     send({ type: 'data', id, data });
+    if (program) return;
     session.tail = (session.tail + data).slice(-32768);
     // OSC can end with BEL or ST. Never consume a second OSC as part of cwd
     // when the user's normal prompt uses the other terminator (e.g. VTE).
@@ -116,6 +125,8 @@ process.on('message', message => {
     if (!session) return;
     if (message.type === 'write') { if (/[\r\n]/.test(message.data)) session.ready = false; session.terminal.write(message.data); }
     if (message.type === 'resize') session.terminal.resize(Math.max(2, Math.min(500, message.cols)), Math.max(2, Math.min(200, message.rows)));
+    if (message.type === 'close') session.terminal.kill();
+    if (session.program) return;
     if (message.type === 'cd') changeDirectory(session, message.cwd);
     if (message.type === 'anchor') {
       if (/bash|zsh/.test(session.name)) session.refresh = true;
@@ -126,8 +137,10 @@ process.on('message', message => {
       (session.commands ||= []).push(message.source);
       flush(session);
     }
-    if (message.type === 'close') session.terminal.kill();
-  } catch (error) { send({ type: 'error', id: message.id, message: error.message }); }
+  } catch (error) {
+    send({ type: 'error', id: message.id, message: error.message });
+    if (message.type === 'start' && message.program) send({ type: 'exit', id: message.id, code: 1 });
+  }
 });
 
 // Linux exposes the real shell cwd even with a custom prompt or unsupported
@@ -135,7 +148,7 @@ process.on('message', message => {
 const timer = setInterval(() => {
   if (process.platform !== 'linux') return;
   for (const [id, session] of sessions) {
-    if (session.hooked) continue;
+    if (session.program || session.hooked) continue;
     try {
       const cwd = fs.readlinkSync(`/proc/${session.terminal.pid}/cwd`);
       if (cwd !== session.cwd) { session.cwd = cwd; send({ type: 'cwd', id, cwd }); }

@@ -9,10 +9,9 @@ const files = require('../../lib/files.cjs');
 const { ruleFile, feedbackFile, languageRuleLine, languageFeedbackLine } = require('../../lib/editor-language.mjs');
 const { resolveConfig, configLocations, userDirectory, saveSettings, ancestors, settingsFile } = require('./config.cjs');
 const keys = require('../../lib/keys.cjs');
-const { levelAt } = require('../../lib/levels.cjs');
 const { mail } = require('./mail.cjs');
 const { pieceOfferingDraft } = require('../../lib/mail-message.cjs');
-const { chat, interactiveCommand, interactiveInstructions } = require('./chat.cjs');
+const { codexCommand } = require('./chat.cjs');
 const { isSamuelRuntime } = require('../../lib/runtime-mode.cjs');
 const { userPrefix, initPrefix, installPath } = require('../../lib/user-prefix.cjs');
 const { installPaths } = require('../../lib/installation.cjs');
@@ -71,7 +70,6 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
   const terminals = new Map();
   const pendingOpens = [];
   const configCache = new Map();
-  const conversations = new Map();
   function flag(argv, name) { const inline = argv.find(arg => arg.startsWith(`${name}=`)); if (inline) return inline.slice(name.length + 1); const index = argv.indexOf(name); return index < 0 ? null : argv[index + 1]; }
   const defaultDirectory = async () => (await resolveConfig(path.parse(os.homedir()).root, { ...configOptions, globalOnly: true })).values.default_directory;
   async function request(argv, cwd = process.cwd(), configured) {
@@ -165,7 +163,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     focus.cwd = directory;
     publishTabs();
     await watchDirectory(focus);
-    if (!fromShell && focus.terminalId) {
+    if (!fromShell && focus.terminalId && !focus.codex) {
       host.send({ type: 'cd', id: focus.terminalId, cwd: await worlds.physical(focus, directory) });
     }
     const config = await configFor(directory);
@@ -204,15 +202,23 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     return path.join(await worlds.physical(focus, path.dirname(filename)), path.basename(filename));
   }
 
-  async function startTerminal(focus, id, codexInstructions) {
+  async function startTerminal(focus, id) {
     if (typeof id !== 'string' || terminals.has(id)) throw new Error('Invalid terminal.');
     const config = await configFor(focus.cwd);
     const cwd = await worlds.physical(focus);
+    const env = {
+      ...config.environment, YHWH_USER_PREFIX: userPrefix(), YHWH_TAB: focus.id,
+      YHWH_WINDOW: windowSession?.id, YHWH_TAB_ANCHOR: focus.anchor.filename,
+      YHWH_CWAT: await tabAnchor.read(focus.anchor.filename), YHWH_ROOT: path.parse(cwd).root,
+      YHWH_INTERFACE: interfaceName, YHWH_THREE_DATA_DIR: three ? profile : '',
+      PATH: [path.join(paths.root, 'bin'), config.environment.PATH || process.env.PATH].join(path.delimiter),
+    };
+    const program = focus.codex ? { ...await codexCommand(cwd, env, samuel), readOnly: samuel } : undefined;
     if (focuses.get(focus.id) !== focus) throw new Error('Closed tab.');
     if (terminals.has(id)) throw new Error('Invalid terminal.');
-    if ([...terminals.values()].includes(focus.id)) throw new Error('This app tab already has a shell.');
+    if ([...terminals.values()].includes(focus.id)) throw new Error(focus.codex ? 'This app tab already has a Codex session.' : 'This app tab already has a shell.');
     terminals.set(id, focus.id); focus.terminalId = id;
-    host.send({ type: 'start', id, cwd, env: { ...config.environment, ...(codexInstructions && { __YHWH_CODEX_INSTRUCTIONS: codexInstructions }), YHWH_USER_PREFIX: userPrefix(), YHWH_TAB: focus.id, YHWH_WINDOW: windowSession?.id, YHWH_TAB_ANCHOR: focus.anchor.filename, YHWH_CWAT: await tabAnchor.read(focus.anchor.filename), YHWH_ROOT: path.parse(cwd).root, YHWH_INTERFACE: interfaceName, YHWH_THREE_DATA_DIR: three ? profile : '', PATH: [path.join(paths.root, 'bin'), config.environment.PATH || process.env.PATH].join(path.delimiter) } });
+    host.send({ type: 'start', id, cwd, env, program });
   }
 
   async function shellState(focus) {
@@ -346,23 +352,18 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     });
     handle('exodus:first-root', () => firstRoot(userDirectory(), url => shell.openExternal(url)));
     handle('shell:covenant', () => require('../../lib/cvnt.cjs').open());
-    async function newFocus(id, directory, chatEnergy) {
+    async function newFocus(id, directory, codex = false) {
       if (typeof id !== 'string' || focuses.has(id)) throw new Error(ui("invalid-tab-"));
-      if (chatEnergy !== undefined && (samuel || process.platform === 'win32' ||
-          !Number.isInteger(chatEnergy) || chatEnergy < 80 || chatEnergy > levelAt(Infinity).energy)) {
-        throw new Error('Open interactive Codex from a Unix host tab.');
-      }
-      const focus = { id, cwd: path.resolve(directory) };
+      if (typeof codex !== 'boolean') throw new Error('Invalid terminal type.');
+      const focus = { id, cwd: path.resolve(directory), codex };
       focuses.set(id, focus);
       try {
-        const codexInstructions = chatEnergy === undefined ? undefined : await interactiveInstructions(chatEnergy);
         const result = await navigate(id, focus.cwd, true);
         focus.anchor = await tabAnchor.create(result.cwd, anchor => {
           if (focus.terminalId) host.send({ type: 'anchor', id: focus.terminalId });
           send('anchor-changed', { id, anchor });
         });
-        await startTerminal(focus, id, codexInstructions);
-        if (codexInstructions) host.send({ type: 'run', id, source: interactiveCommand });
+        await startTerminal(focus, id);
         publishTabs();
         return { ...result, anchor: result.cwd };
       } catch (error) { focus.anchor?.close(); focus.watcher?.close(); clearTimeout(focus.watchTimer); focuses.delete(id); publishTabs(); throw error; }
@@ -425,6 +426,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     handle('terminal:run', async (id, source) => {
       const focus = focuses.get(id);
       if (!focus?.terminalId) throw new Error('Open this tab’s shell first.');
+      if (focus.codex) throw new Error('Open a shell tab to run a shell command.');
       if (typeof source !== 'string' || !source.trim() || source.includes('\0') || Buffer.byteLength(source) > 16000) throw new Error('Enter a shell command up to 16 KB.');
       host.send({ type: 'run', id: focus.terminalId, source });
     });
@@ -464,21 +466,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       const config = await configFor(cwd);
       return worlds.list({ ...focus, cwd }, config.values.show_hidden === 'true');
     });
-    handle('chat', async (tabId, thread, messages, attachments) => {
-      if (!focuses.has(tabId)) throw new Error('Closed tab.');
-      if (!samuel) throw new Error('Choose Talk to YHWH to open Codex in the terminal.');
-      if (!thread || !/^[a-f\d-]{36}$/.test(thread.id) || typeof thread.directory !== 'string' || !path.isAbsolute(thread.directory)) throw new Error('Invalid conversation directory.');
-      if (conversations.has(thread.id)) throw new Error('Already waiting for a reply.');
-      const controller = new AbortController();
-      conversations.set(thread.id, controller);
-      try {
-        const directory = await fs.realpath(thread.directory);
-        if (!(await fs.stat(directory)).isDirectory()) throw new Error('This conversation’s directory is unavailable.');
-        const { environment } = await configFor(directory);
-        const answer = await chat({ directory, messages, attachments, environment }, { signal: controller.signal });
-        return { answer };
-      } finally { conversations.delete(thread.id); }
-    });
+    handle('chat', () => { throw new Error('Choose Talk to YHWH to open Codex in the terminal.'); });
     handle('file:read', async filename => {
       const logical = path.resolve(filename);
       // The target supplies relative links and language detection; the tab keeps the path the user opened.
@@ -594,7 +582,6 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     quitting = true;
     windowSession?.close();
     windowSession = undefined;
-    for (const controller of conversations.values()) controller.abort();
     for (const focus of focuses.values()) {
       focus.anchor?.close();
       focus.watcher?.close(); clearTimeout(focus.watchTimer);

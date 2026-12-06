@@ -56,14 +56,26 @@ CONFIG
   const chatFixture = path.join(temp, 'codex fixture');
   await fs.writeFile(chatFixture, `#!/usr/bin/env node
 const fs = require('node:fs');
-const readline = require('node:readline');
-const [, , flag, config] = process.argv;
-if (!process.stdin.isTTY || !process.stdout.isTTY || flag !== '-c' ||
-    !config?.startsWith('developer_instructions=') || !config.includes('You are YHWH')) process.exit(2);
+const assert = require('node:assert/strict');
+const args = process.argv.slice(2);
+assert.ok(process.stdin.isTTY && process.stdout.isTTY);
+assert.equal(args[0], '-c');
+assert.match(args[1], /^developer_instructions=.*You are YHWH/s);
+assert.deepEqual(args.slice(2), []);
 fs.writeFileSync('chat-test-output.txt', process.cwd());
 console.log('CODEX FIXTURE READY');
-const input = readline.createInterface({ input: process.stdin });
-input.once('line', line => { console.log('CODEX FIXTURE ANSWER: ' + line); input.close(); });
+process.stdin.setRawMode(true);
+let prompt = '';
+process.stdin.on('data', chunk => {
+  for (const byte of chunk.toString()) {
+    if (byte === '\\f') console.log('CODEX FIXTURE CTRL-L');
+    else if (byte === '\\r') {
+      if (prompt === 'exit') process.exit(0);
+      console.log('CODEX FIXTURE ANSWER: ' + prompt);
+      prompt = '';
+    } else prompt += byte;
+  }
+});
 `, { mode: 0o755 });
   env.YHWH_CODEX = chatFixture;
   delete env.ELECTRON_RUN_AS_NODE;
@@ -733,6 +745,11 @@ input.once('line', line => { console.log('CODEX FIXTURE ANSWER: ' + line); input
     assert.equal(await page.evaluate(() => window.YHWH.active().customTitle), 'Chat');
     assert.equal(await fs.readFile(path.join(beforeChat.cwd, 'chat-test-output.txt'), 'utf8'), beforeChat.cwd);
     await page.locator('#terminal-panel .xterm-helper-textarea:focus').waitFor({ state: 'attached' });
+    await page.keyboard.press('Control+l');
+    await page.waitForFunction(() => {
+      const buffer = window.YHWH.active().terminal?.buffer.active;
+      return buffer && Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index).translateToString(true)).join('\n').includes('CODEX FIXTURE CTRL-L');
+    });
     await page.keyboard.type('Hello Abe');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => {
@@ -740,8 +757,9 @@ input.once('line', line => { console.log('CODEX FIXTURE ANSWER: ' + line); input
       return buffer && Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index).translateToString(true)).join('\n').includes('CODEX FIXTURE ANSWER: Hello Abe');
     });
     await page.screenshot({ path: path.join(artifacts, '09-conversation.png') });
-    await run('close-tab');
-    assert.equal(await page.evaluate(() => window.YHWH.active().id), beforeChat.id);
+    await page.keyboard.type('exit');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(id => window.YHWH.active().id === id, beforeChat.id);
     await run('settings');
     await page.locator('[data-category=files]').click();
     assert.equal(await page.locator('input[name=show_hidden]').getAttribute('role'), 'switch');

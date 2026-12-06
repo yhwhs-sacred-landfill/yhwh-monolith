@@ -44,7 +44,7 @@ from pygments.lexers import get_lexer_by_name, get_lexer_for_filename
 from pygments.util import ClassNotFound
 
 from .browser import Browser, clickable, label
-from .common import PANELS, SETTINGS, VALUES, call
+from .common import PANELS, SETTINGS, VALUES, call, runtime_root
 from .config import Config, DEFAULTS, EDITOR_MODES, atomic_write
 from .console import ConsoleMouse
 from .demos import write_demos
@@ -207,7 +207,6 @@ class Workspace:
         self.poke_timer = None
         self.fonts = ConsoleFonts()
         self.console_mouse = None
-        self.chat_pending = set()
         self.open_socket = ""
         self.window_session = None
         self.startup_media = None
@@ -722,6 +721,8 @@ class Workspace:
             if program.exited:
                 result = f"Exit {program.returncode}   " if program.returncode is not None else ""
                 details = f"{result}Enter Back   q Back"
+            elif program is self.codex_program:
+                return " Alt+W Close Chat   F6 Maximize or restore   F10 Quit Shaddai"
             else:
                 details = f"{self.hint('close_shell') or '×'} Close program   Alt+1/2/3 Switch pane"
         elif self.reading and self.pane == "editor":
@@ -1322,22 +1323,24 @@ class Workspace:
     def start_program(self, source, *, pane=None, title=None):
         if not source.strip():
             return
+        command, env, startup, interactive = self.shell_settings()
+        self.open_program([command, "-ic", source], env, title or source, pane=pane,
+                          startup=startup, interactive=interactive)
+
+    def open_program(self, argv, env, title, *, pane=None, startup=None, interactive=()):
         pane, tab = pane or self.pane, self.tab
         if previous := tab.programs.get(pane):
             if not previous.exited:
                 raise ValueError(f"Close the running program with {self.hint('close_shell') or '×'} first.")
             previous.close()
 
-        command, env, startup, interactive = self.shell_settings()
-        argv = [command, "-ic", source]
-
         def finished(shell):
             if shell.returncode == 0 and shell.terminal.used_alternate and tab.programs.get(pane) is shell:
                 self.close_program(pane, tab)
 
-        tab.programs[pane] = Shell(0, command, self.browser.physical(self.browser.cwd),
+        tab.programs[pane] = Shell(0, argv[0], self.browser.physical(self.browser.cwd),
                                    self.config["terminal"]["scrollback"], environment=env, startup=startup,
-                                   interactive=interactive, argv=argv, program=title or source, on_exit=finished)
+                                   interactive=interactive, argv=argv, program=title, on_exit=finished)
         self.focus(pane)
 
     def close_program(self, pane=None, tab=None):
@@ -1499,7 +1502,7 @@ class Workspace:
                   ":cd PATH   Change folder", ":open PATH   Open a file",
                   ":add-name   Create a place or thing", ":places   Browse or enable prefixes",
                   ":run COMMAND   Run a program in Files", ":!COMMAND   Run in the live shell",
-                  ":run codex   Open Codex here. Run codex login first if asked.",
+                  ":chat   Open interactive Codex here",
                   ":play FILE [FILE ...]   Play a list of videos", ":demo   Open the pixel demos",
                   "", "Panes and tabs"]
         for action, description, _, _ in self.commands:
@@ -2519,75 +2522,44 @@ class Workspace:
         self.show(verse["reference"], "\n\n".join((verse["english"], verse["original"], self.services.commentary(verse))),
                   back=partial(self.verse_list, verse["book"], verse["chapter"]))
 
-    def codex_terminal(self):
-        env = self.config.yhwh.environment
-        command = env.get("YHWH_CODEX") or self.config["agent"]["codex"]
-        if not shutil.which(command, path=env.get("PATH")):
-            self.show("Codex in Terminal",
-                      "Install Codex on your PATH and run codex login. Reopen YHWH, then choose Codex in Terminal."
-                      "\n\nYou can also run lord or claude in Terminal if installed.")
-            return
-        self.start_program(shlex.join([command]), pane="terminal", title="Codex")
+    @property
+    def codex_program(self):
+        program = self.tab.programs.get("terminal")
+        return program if program and program.program == "Codex" else None
 
-    def conversation(self):
-        if self.services.current_level().get("id") in ("dawkins", "nietzsche"):
-            self.message = "YHWH conversation is available in Genesis, Exodus, and 曰."
+    def codex_terminal(self):
+        if (program := self.codex_program) and not program.exited:
+            self.focus("terminal")
             return
+        _, env, _, _ = self.shell_settings()
+        command = env.get("YHWH_CODEX") or self.config["agent"]["codex"]
+        if os.path.dirname(command):
+            command = str(self.browser.physical(self.browser.cwd) / Path(command).expanduser())
+        if not (executable := shutil.which(command, path=env.get("PATH"))):
+            self.show("Chat", "Install the Codex CLI on your PATH, then open Chat again.")
+            return
+
+        argv = [executable]
+        try:
+            instructions = (runtime_root() / "etc/chat/AGENTS.md").read_text(encoding="utf-8")
+            argv.extend(["-c", "developer_instructions=" + json.dumps(instructions, ensure_ascii=False)])
+        except (OSError, UnicodeError):
+            pass
+        if self.services.samuel:
+            argv.extend(["--sandbox", "read-only", "--ask-for-approval", "never"])
+            for key in ("YHWH_APP_CONTROL", "YHWH_APP_MAILBOX", "YHWH_MAILBOX", "YHWH_TTY_SOCKET", "YHWH_WINDOW",
+                        "YHWH_TAB", "YHWH_TAB_ANCHOR", "YHWH_CWAT", "YHWH_NAVIGATION_FILE"):
+                env.pop(key, None)
+        self.open_program(argv, env, "Codex", pane="terminal")
+
+    def saved_conversations(self):
         directory = self.browser.physical(self.browser.cwd)
         state = self.services.conversation(directory)
         text = "\n\n".join(f'## {item["role"].capitalize()}\n{item["content"]}'
                             for item in state.get("messages", []))
-        self.pick("Conversation · Codex", {
-            "Read conversation": partial(self.show, "Conversation", text or "No messages yet."),
-            "Write to YHWH": lambda: self.ask("Message", partial(self.send_chat, directory), state.get("draft", "")),
-        })
-
-    def send_chat(self, directory, draft):
-        if not draft.strip():
-            return
-        if directory in self.chat_pending:
-            raise ValueError("A reply is pending for this directory.")
-        if len(draft) > 30000:
-            raise ValueError("Keep messages under 30,000 characters.")
-        self.services.store_conversation(directory, draft=draft)
-        state = self.services.conversation(directory)
-        settings = self.config["agent"].copy()
-        env = self.config.yhwh.environment.copy()
-        command = None if self.services.samuel else self.config.library.command
-        command_env = {**os.environ, "YHWH_TAB_ANCHOR": str(self.anchor_file(self.tab))}
-        level = self.services.current_level()
-        energy = self.services.energy(self.config.yhwh.values)
-        self.chat_pending.add(directory)
-        self.message = "Waiting for Codex. You can keep working."
-
-        async def reply():
-            try:
-                messages = await self.services.chat(directory, draft, state.get("messages", []), settings, env, level, energy)
-                self.services.record_reply(directory, draft, messages[-2:])
-                status = "Reply received. Open Conversation to read it."
-                if command:
-                    try:
-                        child = await asyncio.create_subprocess_exec(command, "mk", "--auto", "-", cwd=directory, env=command_env,
-                                                                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                                                                     stderr=asyncio.subprocess.PIPE)
-                        output, errors = await child.communicate(draft.encode())
-                        if child.returncode:
-                            raise ValueError(errors.decode(errors="replace").strip())
-                        status = f"Reply received. Command {output.decode().strip()}."
-                        if errors:
-                            status += " " + errors.decode(errors="replace").splitlines()[0]
-                    except (OSError, ValueError) as error:
-                        status += f" Could not save the prompt as a command. {error}"
-                elif not self.services.confined:
-                    status += " Install the yhwh CLI to save prompts as host commands."
-                self.message = status
-            except (OSError, ValueError, TimeoutError) as error:
-                self.message = (str(error) or "Conversation timed out") + ". Draft kept."
-            finally:
-                self.chat_pending.discard(directory)
-                get_app().invalidate()
-
-        get_app().create_background_task(reply())
+        if draft := state.get("draft"):
+            text += f"\n\n## Draft\n{draft}"
+        self.show("Saved conversations", text or "No archived messages in this directory. Use Chat for Codex sessions.")
 
     def workflow(self, name):
         if not self.config.library.command:
@@ -2682,6 +2654,8 @@ class Workspace:
                 self.palette()
             elif command == "settings" and not argument:
                 self.settings()
+            elif command == "chat" and not argument:
+                self.codex_terminal()
             elif command == "initial":
                 self.initial_prompt()
             elif command in ("q", "quit") and not argument:
@@ -2925,8 +2899,8 @@ class Workspace:
             (None, "Play YHWH song", self.play_mode_song, True),
             (None, "Piece offering · compose email", self.piece_offering, True),
             (None, "Seed funding", self.seed_funding, True),
-            (None, "Codex in Terminal", self.codex_terminal, True),
-            (None, "Conversation · saved replies", self.conversation, True),
+            (None, "Chat", self.codex_terminal, True),
+            (None, "Saved conversations", self.saved_conversations, True),
             (None, "Browse We The Nameless", self.verses, True),
             (None, "About YHWH", self.about, True),
             (None, "Our team", partial(self.authored, "Our team", "teamBody"), True),
@@ -2970,6 +2944,7 @@ class Workspace:
         answering = Condition(lambda: self.answer_action is not None)
         terminal = Condition(lambda: self.layout.current_control is self.terminal)
         program = Condition(lambda: self.layout.current_control is self.program_controls[self.pane])
+        codex = program & Condition(lambda: self.pane == "terminal" and self.codex_program is not None)
         in_pty = terminal | program
         helping = Condition(lambda: self.help_return is not None)
         capturing = Condition(lambda: self.capturing_key)
@@ -3064,8 +3039,8 @@ class Workspace:
         for key in single_keys:
             keys.add(key, filter=in_pty)(send)
         keys.add("escape", Keys.Any, filter=in_pty)(send)
-        keys.add("s-pageup", filter=in_pty & ~Condition(lambda: self.quoted))(scroll)
-        keys.add("s-pagedown", filter=in_pty & ~Condition(lambda: self.quoted))(scroll)
+        keys.add("s-pageup", filter=in_pty & ~codex & ~Condition(lambda: self.quoted))(scroll)
+        keys.add("s-pagedown", filter=in_pty & ~codex & ~Condition(lambda: self.quoted))(scroll)
         keys.add(Keys.Any, filter=in_pty & Condition(lambda: self.quoted), eager=True)(send)
         for key in single_keys[1:]:
             keys.add(key, filter=in_pty & Condition(lambda: self.quoted), eager=True)(send)
@@ -3092,7 +3067,7 @@ class Workspace:
 
         def default_key(combination, active, handler):
             active &= ~reserved.get(tuple(combination), Condition(lambda: False))
-            keys.add(*combination, filter=active)(handler)
+            keys.add(*combination, filter=active & ~codex)(handler)
 
         def bind(action, handler, available_in_shell=False):
             active = ~Condition(lambda: self.quoted)
@@ -3173,7 +3148,7 @@ class Workspace:
                     message = (f"{command} is unavailable in Shaddai." if command else
                                f"{binding.path} needs a graphical JavaScript host or an executable key file.")
                     handler = partial(setattr, self, "message", message)
-                active = contexts[context] & ~answering & ~Condition(lambda: self.quoted)
+                active = contexts[context] & ~codex & ~answering & ~Condition(lambda: self.quoted)
                 if command not in ("help", "quit"):
                     active &= ~helping
                 if command not in pty_commands:
@@ -3189,6 +3164,12 @@ class Workspace:
                     if len(combination) == 1 and combination[0] in files_strokes:
                         fallback &= ~browsing
                     keys.add(*combination, filter=fallback)(lambda event, handler=handler: self.attempt(handler))
+
+        # Keep workspace escape and display controls while Codex owns its input.
+        keys.add("escape", "w", filter=codex)(lambda event: self.close_program())
+        keys.add("f6", filter=codex)(lambda event: self.maximize("terminal"))
+        keys.add("f10", filter=codex)(lambda event: self.quit())
+
         def cut_line(event):
             buffer = self.tab.editor.buffer
             document = buffer.document

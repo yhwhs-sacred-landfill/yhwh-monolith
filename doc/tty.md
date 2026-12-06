@@ -115,6 +115,12 @@ read the welcome passages, or try the Pro and Elite previews. The terminal
 reader links to the original Nietzsche Family Circus. The palette uses the
 same level copy and Stripe guide as the desktop.
 
+Choose **Chat** in the command palette or type `:chat` from Files to run
+interactive Codex in the Terminal pane in your current folder. Codex handles
+sign-in, approvals, and its own keyboard shortcuts. F6 maximizes the pane and
+Alt+W closes Chat. **Saved conversations** opens older Shaddai transcripts from
+the current folder.
+
 Shaddai has its own [package and install guide](../lib/shaddai/README.md).
 The package also provides the `el-shaddai` launcher.
 The prefix includes `yhwh-tty`. Use `yhwh tty [PATH]` or

@@ -8,10 +8,13 @@ make sinammon-check  Verify the GTK runtime and shared shell backend
 make mobile-build    Build the Android/iOS UI from the shared core
 make mobile-sync     Build and copy the latest UI/plugins into both native apps
 make mobile-check    Mobile storage/model tests and phone/tablet browser workflows
-make android         Sync and open the Android project in Android Studio
+make app             Build and open the main desktop app (same as make yhwh)
+make android         Build the main Android debug APK (same as make android-apk)
+make android-studio  Sync and open the Android project in Android Studio
 make android-apk     Sync and assemble a debug APK (automatic NixOS toolchain)
 make android-run     Build, install and open on an adb-connected phone (keeps data)
-make ios             Sync and open the iOS project in Xcode (requires macOS)
+make ios             Build the mobile assets and sync the iOS project (requires macOS)
+make open-ios        Sync and open the iOS project in Xcode (requires macOS)
 make health-apk      Build the standalone YHWH Health Android APK
 make health-install  Install the built YHWH Health APK on an adb-connected device
 make health-check    Test the walking notification cadence

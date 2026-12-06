@@ -365,16 +365,9 @@ class YhwhTTYTests(unittest.TestCase):
         tty.send(F10)
         tty.wait_exit()
 
-    def test_settings_write_directory_scope_and_chat_uses_a_program(self):
+    def test_settings_write_directory_scope(self):
         note = put(self.work / ".hidden", "hidden initially\n")
         put(self.user / "rc", '/\n    show_hidden=false\n')
-        backend = put(self.work.parent / "reply", "#!/bin/sh\ncat >/dev/null\nprintf 'Reply for %s\\n' \"${PWD##*/}\"\n", 0o755)
-        prefix = Path(self.env["SHADDAI_PREFIX"])
-        home = self.work.parent / "home"
-        home.mkdir()
-        self.env.update(HOME=str(home), SHELL="bash", YHWH_USER_PREFIX=str(self.user),
-                        YHWH_COMMAND=str(REPO / "bin/yhwh"))
-        put(prefix / "etc/config.toml", f'[agent]\nbackend="command"\ncommand=[{json.dumps(str(backend))}]\n')
         tty = self.launch()
         self.command(tty, "Settings")
         tty.shows("Files and editor")
@@ -388,17 +381,64 @@ class YhwhTTYTests(unittest.TestCase):
         tty.shows(note.name)
         self.assertIn("\nshow_hidden='true'\n", settings_file(self.user, self.work).read_text())
         self.assertEqual((self.user / "rc").read_text(), '/\n    show_hidden=false\n')
-        self.command(tty, "Conversation")
-        tty.shows("Write to YHWH")
-        tty.send(b"Write to YHWH\r")
-        tty.shows("Message")
-        tty.send(b"Hello Abe\r")
-        tty.shows("Reply received")
-        if not process_confined():
-            self.assertIn("\nHello Abe\n", (self.user / "bin/ha").read_text())
-        self.command(tty, "Conversation")
-        tty.send(b"Read conversation\r")
-        tty.shows("Reply for work")
+        tty.send(F10)
+        tty.wait_exit()
+
+    def test_chat_launches_interactive_codex_in_the_current_folder(self):
+        argv = self.work.parent / "argv"
+        input_file = self.work.parent / "codex-input"
+        codex = put(self.work.parent / "codex test", f"""#!/bin/sh
+set -eu
+test -t 0 && test -t 1 && test -t 2
+test -z "${{YHWH_TAB_ANCHOR-}}${{YHWH_TTY_SOCKET-}}${{YHWH_APP_CONTROL-}}${{YHWH_APP_MAILBOX-}}${{YHWH_MAILBOX-}}"
+printf '%s\\0' "$@" > {shlex.quote(str(argv))}
+printf 'Codex in %s\\n' "$PWD"
+IFS= read -r line
+printf '%s' "$line" > {shlex.quote(str(input_file))}
+printf 'Codex received input\\n'
+""", 0o755)
+        prefix = Path(self.env["SHADDAI_PREFIX"])
+        put(prefix / "etc/config.toml", '[agent]\nbackend="command"\ncommand=["false"]\n')
+        self.env.update(YHWH_CODEX=f"../../{codex.name}", YHWH_SANDBOX="1", YHWH_APP_CONTROL="inherited",
+                        YHWH_APP_MAILBOX="inherited", YHWH_MAILBOX="inherited")
+        work = self.work / "sub folder"
+        work.mkdir()
+        tty = self.launch()
+        tty.send(b":")
+        tty.shows("Command (help for keys)")
+        tty.send(b"cd sub folder\r")
+        tty.shows("↗  sub folder")
+        self.command(tty, "Chat")
+        tty.shows(f"Codex in {work}")
+        instructions = (REPO / "etc/chat/AGENTS.md").read_text(encoding="utf-8")
+        self.assertEqual(argv.read_bytes().decode().split("\0")[:-1], [
+            "-c", "developer_instructions=" + json.dumps(instructions, ensure_ascii=False),
+            "--sandbox", "read-only", "--ask-for-approval", "never",
+        ])
+        tty.send(b"\x10Hello Codex\r")
+        tty.shows("Codex received input")
+        self.assertEqual(input_file.read_bytes(), b"\x10Hello Codex")
+        tty.shows("Enter Back")
+        tty.send(b"\r")
+        tty.send(b"\x1b1")
+        tty.send(b":")
+        tty.shows("Command (help for keys)")
+        tty.send(b"chat\r")
+        tty.shows(f"Codex in {work}")
+        tty.send(F10)
+        tty.wait_exit()
+
+    def test_saved_conversations_open_as_an_archive(self):
+        prefix = Path(self.env["SHADDAI_PREFIX"])
+        archive = {
+            str(self.work): {"messages": [{"role": "assistant", "content": "An old Codex reply."}],
+                             "draft": "An old draft."},
+        }
+        put(prefix / "var/conversation.json", json.dumps(archive))
+        tty = self.launch()
+        self.command(tty, "Saved conversations")
+        tty.shows("An old Codex reply.")
+        tty.shows("An old draft.")
         tty.send(F10)
         tty.wait_exit()
 

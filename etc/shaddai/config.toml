@@ -38,14 +38,8 @@ steps = ["lat9w-12.psfu.gz", "lat9w-14.psfu.gz", "Lat2-Terminus16.psfu.gz", "lat
 directories = ["/usr/share/kbd/consolefonts", "/usr/share/consolefonts", "/usr/lib/kbd/consolefonts", "/etc/kbd/consolefonts", "/run/current-system/sw/share/consolefonts"]
 
 [agent]
-backend = "codex"
-# Existing Codex login and model configuration are used. No API keys in this file.
+# Chat uses the installed interactive Codex CLI.
 codex = "codex"
-sandbox = "read-only"
-timeout = 600
-# For backend="command": argv array, prompt on stdin, answer on stdout.
-command = []
-include_document = true
 mail = true
 mail_interval = 600
 quiet = false
