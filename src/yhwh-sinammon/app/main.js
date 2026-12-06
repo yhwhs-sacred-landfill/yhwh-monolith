@@ -5,6 +5,7 @@ import Gtk from 'gi://Gtk?version=3.0';
 import JSC from 'gi://JavaScriptCore?version=4.1';
 import WebKit from 'gi://WebKit2?version=4.1';
 import { origin, page, registerResources } from './resources.js';
+import { binnamonWindowShape } from '../../lib/binnamon-shape.mjs';
 
 const id = 'com.thedynamiclinker.Sinammon';
 GLib.set_prgname(id);
@@ -92,6 +93,13 @@ function nativeOperations(media) {
     copy: text => { clipboard().set_text(text, -1); clipboard().store(); },
     choose: (kind, directory, title) => choose(kind === 'directory' ? Gtk.FileChooserAction.SELECT_FOLDER : Gtk.FileChooserAction.OPEN, directory, { title }),
     save: (directory, name) => choose(Gtk.FileChooserAction.SAVE, directory, { name }),
+    focusShape: layout => {
+      const surface = window.get_window();
+      const rectangles = binnamonWindowShape(layout, surface.get_width(), surface.get_height());
+      const region = rectangles.length ? new imports.cairo.Region() : null;
+      for (const rect of rectangles) region.unionRectangle(rect);
+      surface.shape_combine_region(region, 0, 0);
+    },
     media,
   };
 }

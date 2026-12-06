@@ -26,6 +26,7 @@ const { elevated, firstRoot } = require('./exodus.cjs');
 const { pictures, setPicture, resetPicture } = require('./avatars.cjs');
 const { ghosttyAppearance } = require('./terminal-appearance.cjs');
 const { createModeSongs } = require('./mode-songs.cjs');
+const connectBinnamon = require('./binnamon.cjs');
 
 const root = path.join(__dirname, '..');
 const worlds = require('./worlds.cjs');
@@ -50,6 +51,8 @@ async function executableNames(directory) {
 module.exports = function createSession(platform, { profile, interfaceName, mediaURL = filename => pathToFileURL(filename).href }) {
   const three = interfaceName === 'three';
   const { handle, send, shell, clipboard } = platform;
+  const binnamonDirectory = !three && process.env.YHWH_BINNAMON_BRIDGE_DIR;
+  const binnamon = binnamonDirectory && platform.setFocusShape ? connectBinnamon(binnamonDirectory, platform.setFocusShape) : null;
   const modeSongs = createModeSongs(state => send('song:state', state));
   const configOptions = three ? { variant: 'three' } : {};
   const verses = require('../../lib/verses.cjs').createVerseStore({ stateDirectory: profile });
@@ -345,7 +348,8 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     const initialConfig = await resolveConfig(initial.path, configOptions);
     await keys.seed(userDirectory(), initialConfig.values.keys_directory);
     host = spawn(process.env.YHWH_NODE || 'node', [path.join(paths.root, 'src/tools/default/terminal-host.cjs')], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, YHWH_BINNAMON_BRIDGE_DIR: undefined },
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
     });
     host.stderr.on('data', data => process.stderr.write(data));
     host.stdout.on('data', () => {});
@@ -366,8 +370,9 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     catch (error) { process.stderr.write(`yhwh: ${error.message}\n`); }
     handle('bootstrap', async () => {
       loaded = true;
-      return { root, interface: interfaceName, samuel, uid: process.geteuid?.(), profileRole: await elevated() ? 'root' : 'user', effectsURL: three ? pathToFileURL(require('../../lib/paths.cjs').output('three/renderer.js')).href : null, initial, defaultDirectory: configured, pending: pendingOpens.splice(0), words: JSON.parse(await fs.readFile(require('../../lib/paths.cjs').etc('default', 'words.json'), 'utf8')), home: os.homedir(), platform: process.platform, terminalAppearance, song: modeSongs.state() };
+      return { root, interface: interfaceName, binnamon: Boolean(binnamon), samuel, uid: process.geteuid?.(), profileRole: await elevated() ? 'root' : 'user', effectsURL: three ? pathToFileURL(require('../../lib/paths.cjs').output('three/renderer.js')).href : null, initial, defaultDirectory: configured, pending: pendingOpens.splice(0), words: JSON.parse(await fs.readFile(require('../../lib/paths.cjs').etc('default', 'words.json'), 'utf8')), home: os.homedir(), platform: process.platform, terminalAppearance, song: modeSongs.state() };
     });
+    handle('binnamon:sync', (layout, action) => binnamon ? binnamon.sync(layout, action) : null);
     handle('avatar:get', pictures);
     handle('avatar:set', setPicture);
     handle('avatar:reset', resetPicture);
@@ -601,14 +606,15 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     if (['write', 'resize'].includes(type) && terminals.has(message?.id)) host.send({ ...message, type });
   }
 
-  function quit() {
+  function quit(closeFocus = false) {
     if (quitting || !loaded) return true;
-    send('command', 'quit');
+    send('command', binnamon && closeFocus ? 'close-tab' : 'quit');
     return false;
   }
 
   function stop() {
     quitting = true;
+    binnamon?.stop();
     modeSongs.stop();
     windowSession?.close();
     windowSession = undefined;
@@ -619,5 +625,5 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     if (host?.connected) host.disconnect();
   }
 
-  return { start, open, request, terminal, quit, stop };
+  return { start, open, request, terminal, quit, stop, resetBinnamon: () => binnamon?.reset() };
 };

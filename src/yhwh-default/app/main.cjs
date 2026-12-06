@@ -6,6 +6,7 @@ const ui = require('../../lib/text.cjs').text(require('../../../etc/default/text
 const { userDirectory } = require('./config.cjs');
 const createSession = require('./session.cjs');
 const { createMerchBrowser } = require('./merch-browser.cjs');
+const { binnamonWindowShape } = require('../../lib/binnamon-shape.mjs');
 
 const three = process.env.YHWH_INTERFACE === 'three';
 const development = process.env.YHWH_DESKTOP_FLAVOR === 'development';
@@ -32,6 +33,10 @@ const session = createSession({
     return result.canceled ? null : result.filePath;
   },
   close() { window.close(); },
+  setFocusShape(layout) {
+    const [width, height] = window.getContentSize();
+    window.setShape(binnamonWindowShape(layout, width, height));
+  },
 }, { profile, interfaceName: three ? 'three' : 'default' });
 
 app.setPath(ui("userdata"), profile);
@@ -69,9 +74,15 @@ async function launch() {
   if (maximized) window.maximize();
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
-  window.webContents.on('did-start-navigation', event => { if (event.isMainFrame && !event.isSameDocument) merch.close(); });
+  window.webContents.on('did-start-navigation', event => {
+    if (event.isMainFrame && !event.isSameDocument) {
+      merch.close();
+      session.resetBinnamon();
+    }
+  });
+  window.webContents.on('render-process-gone', () => session.resetBinnamon());
   function confirmQuit(event) { if (!session.quit()) event.preventDefault(); }
-  window.on('close', confirmQuit);
+  window.on('close', event => { if (!session.quit(true)) event.preventDefault(); });
   app.on('before-quit', confirmQuit);
   window.on('closed', () => { merch.close(); app.quit(); });
   await window.loadURL(entry);

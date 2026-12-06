@@ -21,6 +21,7 @@ export const unavailable = {
   'keys:shell': 'Shell pipelines and modifier-directory commands require desktop process APIs. Text, wildcard and regex search work here.',
   'config:open': 'Mobile settings use JSON rather than shell rc files. Use Settings to edit them.',
   'window:close': 'Use your device’s app switcher to leave YHWH. Save any edits first.',
+  'binnamon:sync': 'The Nemo desktop in the focus pane requires an X11 Binnamon session.',
   'terminal:open': 'Local Unix shells are available on desktop.',
   'terminal:close': 'Local Unix shells are available on desktop.',
   'terminal:run': 'This device uses the Initial interpreter. Bash, Zsh, and native executables require the desktop host.',

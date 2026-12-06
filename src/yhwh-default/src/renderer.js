@@ -46,6 +46,7 @@ import { levels, stripe, welcomeHeading, levelAt, freeEnergy, freeMaximum, theme
 import { createModeSongPlayer } from './mode-song-player.js';
 import { addGenesisTranslation } from '../../lib/genesis-inscription.mjs';
 import { addWelcomeBackground, genesisBackgrounds } from '../../lib/welcome-background.mjs';
+import { mountBinnamon } from './binnamon.js';
 import { primarySender, actionLetters, inboxLetter, emailLetters, personalMailLevel, previewMail, startNight, nextStartupLetter, nextEmailLetter, nextModeLetter, nextPokeLetter, nextMisdeliveredLetter, nextProfilePictureLetter, nextMidnightLetter, nextMidnight, attachmentsFor, senderFor, deliveryFor, addressLetter } from '../../lib/inbox.cjs';
 import mailAttachments from '../../lib/mode-mail-images.mjs';
 import { createProfiles } from './profiles.js';
@@ -1200,16 +1201,32 @@ async function closeTab(id = activeId) {
     tab.terminalElement.remove();
     tabs.splice(index, 1);
     recentTabs.splice(recentTabs.indexOf(id), 1);
-    if (!tabs.length) {
-      try { await newTab(tab.cwd); }
+    if (!tabs.length || (boot.binnamon && activeId === id)) {
+      try { await newWelcomeTab(tab.cwd, id); }
       catch (error) {
-        if (tab.cwd === boot.home) throw error;
-        if (!tabs.length) await newTab(boot.home);
+        if (activeId === id && tabs.length) activate(recentTabs[0]);
+        throw error;
       }
     } else if (activeId === id) activate(recentTabs[0]);
     else update();
     emit('close', { id });
   } finally { tab.closing = false; }
+}
+async function newWelcomeTab(directory, previousId) {
+  try { await newTab(directory); }
+  catch (error) {
+    if (directory === boot.home) throw error;
+    if (activeId === previousId) await newTab(boot.home);
+  }
+}
+async function showBinnamonWelcome() {
+  const tab = active();
+  if (tab && !tab.file && !tab.initialView && tab.focusView === 'document' && tab.expanded !== 'files' && tab.expanded !== 'terminal') {
+    focusCurrent(tab);
+    return;
+  }
+  try { await newWelcomeTab(tab?.cwd || boot.home, activeId); }
+  catch (error) { notice(error.message); }
 }
 async function reopenTab() {
   const state = closedTabs.pop(); if (!state) return;
@@ -3039,6 +3056,9 @@ for (const [selector, area] of [['#navigation-area', 'left'], ['#right-panels', 
   $('#merch-shortcut').innerHTML = merch.links();
   try { await openRequest(boot.initial); } catch (error) { notice(error.message); if (!tabs.length) await newTab(boot.home); }
   for (const opening of boot.pending) await openRequest(opening);
+  if (boot.binnamon) mountBinnamon({
+    sync: (...args) => call('binnamon:sync', ...args), showWelcome: showBinnamonWelcome, newTab: () => run('new-tab'),
+  });
   deliverPendingPoke();
   for (const [id, messages] of pendingTerminal) { if (tabs.some(tab => tab.id === id)) for (const message of messages) terminalMessage(message); }
   pendingTerminal.clear();

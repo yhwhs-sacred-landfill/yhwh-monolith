@@ -27,6 +27,7 @@ const session = createSession({
   clipboard: { writeText: text => native('copy', text) },
   choose: (...args) => native('choose', ...args),
   chooseSave: (...args) => native('save', ...args),
+  setFocusShape: layout => native('focusShape', layout),
   close: () => send({ type: 'close' }),
 }, { interfaceName: 'sinammon', profile: process.env.SINAMMON_PROFILE, mediaURL: (...args) => native('media', ...args) });
 
@@ -52,7 +53,7 @@ async function receive(message) {
   } else if (message.type === 'open') {
     session.open(await session.request(message.args, message.cwd));
   } else if (message.type === 'quit') {
-    if (session.quit()) send({ type: 'close' });
+    if (session.quit(true)) send({ type: 'close' });
   } else if (message.type === 'nativeReply') {
     const reply = pending.get(message.id);
     if (!reply) return;

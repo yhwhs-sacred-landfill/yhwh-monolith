@@ -11,6 +11,7 @@ const callChannels = [
   'verse:random', 'verse:commentary', 'keys:run', 'keys:shell', 'keys:save',
   'terminal:open', 'terminal:close', 'terminal:run', 'eternal:open', 'shell:prefix', 'shell:covenant',
   'name:create', 'prefix:list', 'prefix:set', 'exodus:first-root', 'song:control',
+  'binnamon:sync',
 ];
 const eventChannels = ['command', 'open', 'terminal', 'navigation', 'anchor-changed', 'directory-changed', 'error', 'song:state', 'merch:page'];
 module.exports = { callChannels, eventChannels };
