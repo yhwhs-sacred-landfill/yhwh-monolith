@@ -49,6 +49,12 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 #inbox-count { display: inline-block; inline-size: 4ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font-variant-numeric: tabular-nums; }
 #mode-song[hidden] { display: grid !important; visibility: hidden; }
 #upgrade-button[hidden] { display: inline-block !important; visibility: hidden; }
+#profile-avatar { display: grid; place-items: center; padding: 0; flex: none; }
+#profile-avatar[data-profile-role="root"] img { outline: 2px solid var(--purple); outline-offset: 2px; }
+.profile-picture { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
+.setting-row.profile-setting { justify-content: start; flex-wrap: wrap; gap: 8px; }
+.profile-setting .profile-picture { width: 44px; height: 44px; }
+.profile-setting strong { margin-inline-end: auto; }
 .tab-strip { height: 39px; min-height: 39px; display: flex; align-items: center; background: var(--sidebar); border-bottom: 1px solid var(--line); padding: 0 8px 0 48px; gap: 6px; }
 #tabs { display: flex; min-width: 0; overflow: auto; scrollbar-width: none; gap: 3px; }
 .tab { display: flex; align-items: center; gap: 12px; border: 1px solid transparent; padding: 4px 8px 4px 12px; min-width: 130px; max-width: 230px; border-radius: 6px 6px 0 0; color: var(--muted); }

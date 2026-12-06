@@ -6,6 +6,7 @@ const { launchGUI } = require('../../lib/installation.cjs');
 const help = `Sinammon — YHWH's GTK shell for Cinnamon
 
 Usage: sinammon [PATH] [--theme THEME]
+       sinammon --settings=profiles
        sinammon --check-runtime
        yhwh open sinammon [PATH]
 
@@ -34,7 +35,7 @@ async function main(argv = process.argv.slice(2)) {
     const value = argv[i];
     if (!positional && value === '--') { positional = true; continue; }
     if (!positional && ['--desktop-launch', '--folder-root'].includes(value)) args.push(value);
-    else if (!positional && /^--(?:theme|cwd|open|tab)(?:=|$)/.test(value)) {
+    else if (!positional && /^--(?:theme|cwd|open|tab|settings)(?:=|$)/.test(value)) {
       if (value.includes('=')) args.push(value);
       else {
         if (argv[i + 1] === undefined) throw new Error(value + ' needs a value.');

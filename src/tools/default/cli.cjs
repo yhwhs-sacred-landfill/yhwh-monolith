@@ -7,7 +7,7 @@ const paths = require('../../lib/paths.cjs');
 const { launchGUI } = require('../../lib/installation.cjs');
 const root = path.join(__dirname, '../../yhwh-default');
 const sessionCommands = ['get', 'set', 'ps', 'internals'];
-const builtin = ['open', 'create', 'read', 'append', 'prepend', 'list', 'search', 'move', 'rename', 'config', ...sessionCommands, 'commands', 'completion', 'help'];
+const builtin = ['open', 'create', 'read', 'append', 'prepend', 'list', 'search', 'move', 'rename', 'config', 'avatar', ...sessionCommands, 'commands', 'completion', 'help'];
 const help = `YHWH — Toward a pro-human AI apocalypse.
 
 Usage: yhwh-default [path] [--theme genesis|exodus|nietzsche|dawkins]
@@ -23,6 +23,10 @@ Usage: yhwh-default [path] [--theme genesis|exodus|nietzsche|dawkins]
   move <source> <destination>     Rename/move without overwriting another file
   rename <source> <name>          Rename within its directory
   config [path]                  Print resolved hierarchical config as JSON
+  avatar get <user|root>         Print the current profile picture path
+  avatar set <user|root> <path>  Copy a new picture into the profile
+  avatar reset <user|root>       Restore the default picture
+  --settings=profiles            Open profile picture settings
   ps                             List open windows and tabs
   get at [WINDOW [TAB]]          Print a tab’s directory anchor
   set at [WINDOW [TAB]] [DIR]    Assign @ (see yhwh set at --help)
@@ -54,7 +58,7 @@ async function start(args) {
   // value attached to its switch instead of relying on adjacent argv items.
   const attached = [];
   for (let i = 0; i < flags.length; i++) {
-    if (['--open', '--cwd', '--tab', '--theme'].includes(flags[i])) attached.push(`${flags[i]}=${flags[++i]}`);
+    if (['--open', '--cwd', '--tab', '--theme', '--settings'].includes(flags[i])) attached.push(`${flags[i]}=${flags[++i]}`);
     else attached.push(flags[i]);
   }
   // Electron's Chromium host will not start its sandbox as root on Linux.
@@ -78,6 +82,15 @@ async function main(argv = process.argv.slice(2), bin = process.env.YHWH_BIN || 
   if (command === 'completion') {
     const shell = args[0] || 'bash'; if (!['bash', 'zsh'].includes(shell)) throw new Error('Use completion bash or completion zsh.');
     process.stdout.write(await fs.readFile(paths.completion(shell), 'utf8')); return;
+  }
+  if (command === 'avatar') {
+    const { picturePath, importPicture, resetPicture } = require('../../yhwh-default/app/avatars.cjs');
+    const [action, role, filename] = args;
+    if (action === 'get' && args.length === 2) console.log(await picturePath(role));
+    else if (action === 'set' && args.length === 3) console.log(await importPicture(role, filename));
+    else if (action === 'reset' && args.length === 2) console.log(await resetPicture(role));
+    else throw new Error('Usage: yhwh-default avatar get|set|reset <user|root> [path for set]');
+    return;
   }
   const files = require('../../lib/files.cjs');
   const values = positional(args), filename = option(args, 'path') || option(args, 'file') || values[0];
@@ -129,7 +142,10 @@ async function main(argv = process.argv.slice(2), bin = process.env.YHWH_BIN || 
     try { await fs.stat(command); } catch { throw new Error(`Unknown command or path: ${command}. Run yhwh help.`); }
     desktopArgs.splice(0, 1, '--open', path.resolve(command));
   }
-  if (!desktopArgs.includes('--open') && !desktopArgs.includes('--cwd') && !desktopArgs.includes('--desktop-launch')) desktopArgs.push('--cwd', process.cwd());
+  if (!desktopArgs.includes('--open') && !desktopArgs.includes('--cwd') && !desktopArgs.includes('--desktop-launch')) {
+    if (option(desktopArgs, 'settings') === 'profiles') desktopArgs.push('--desktop-launch');
+    else desktopArgs.push('--cwd', process.cwd());
+  }
   await start(desktopArgs);
 }
 module.exports = { main, externalCommands };

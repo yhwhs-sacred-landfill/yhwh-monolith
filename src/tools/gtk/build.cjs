@@ -17,7 +17,8 @@ async function fingerprint() {
     }
   }
   for (const relative of ['src/tools/gtk/build.cjs', 'src/tools/viewer-assets.cjs', 'src/tools/web-template.cjs', 'src/package-lock.json',
-    'src/lib', 'etc/default', 'share/yhwh', 'src/yhwh-default/src', interfaceDir + '/src']) await include(relative);
+    'src/lib', 'etc/default', 'share/yhwh', 'src/yhwh-default/src', 'include/user.jpg', 'include/root.jpg',
+    interfaceDir + '/src']) await include(relative);
   hash.update(require('esbuild').version);
   hash.update(require('pdfjs-dist/package.json').version);
   return hash.digest('hex').slice(0, 24);

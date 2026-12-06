@@ -8,6 +8,7 @@ const { installPrefix } = require('../lib/installation.cjs');
 const { name, version } = require('../package.json');
 
 const layout = ['bin', 'etc', 'lib', 'share', 'src', 'usr'];
+const profilePictures = ['include/user.jpg', 'include/root.jpg'];
 const ownership = 'var/lib/yhwh/installed.json';
 const world = path.join(os.homedir(), 'world');
 const sinai = 'mnt/sinai';
@@ -104,7 +105,7 @@ async function pack() {
       'src/yhwh-mobile/ios/capacitor-cordova-ios-plugins'];
     const built = ['default/ui', 'three', 'obsidian/main.js', 'obsidian/styles.css'];
     tar('-czf', temporary, ...ignored.map(file => '--exclude=' + file), ...layout,
-      'Makefile', 'README.md', ...built.map(file => path.relative(root, output(file))));
+      'Makefile', 'README.md', ...profilePictures, ...built.map(file => path.relative(root, output(file))));
     await fs.rename(temporary, archive);
     return archive;
   } finally {
@@ -131,6 +132,8 @@ async function install(mode, prefix, launchers = []) {
     await fs.mkdir(incoming);
     if (mode === 'develop') {
       for (const name of layout) await fs.symlink(path.join(root, name), path.join(incoming, name));
+      await fs.mkdir(path.join(incoming, 'include'));
+      for (const filename of profilePictures) await fs.symlink(path.join(root, filename), path.join(incoming, filename));
     } else tar('-xzf', await pack(), '-C', incoming);
 
     const metadata = path.join(incoming, 'var/lib/yhwh');
@@ -214,6 +217,7 @@ async function sharedSources(ttyOnly) {
   if (await stat(consoleHelper)) files.set('bin/shaddai-console', consoleHelper);
   if (!ttyOnly) {
     // Keep the source layout that the launchers and the shared renderer use.
+    for (const filename of profilePictures) files.set(filename, path.join(root, filename));
     for (const name of await fs.readdir(path.join(root, 'src'))) files.set(path.join('src', name), path.join(root, 'src', name));
     for (const asset of ['default/ui', 'three', 'obsidian/main.js', 'obsidian/styles.css', 'mobile/ui']) {
       files.set(path.join('var/tmp/yhwh', asset), output(asset));

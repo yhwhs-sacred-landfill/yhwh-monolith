@@ -4,6 +4,12 @@ Toward a pro-human AI apocalypse. An Electron desktop editor with an ordinary fi
 
 Build, install and launch commands are defined in [the application guide](../../README.md).
 
+## Profile pictures
+
+Click the picture in the title bar or open **Settings → Profiles** to choose or restore the User and Root pictures. The Root picture appears when YHWH runs with operating-system administrator privileges. Binnamon opens the same settings through **System Settings → Profile Pictures**. Both interfaces share picture changes when they use the same YHWH configuration directory. A different Unix login uses its own configuration.
+
+On a Unix host, use `yhwh-default avatar get user`, `yhwh-default avatar set root /path/to/picture.jpg`, or `yhwh-default avatar reset root`. Choosing a JPEG, PNG, GIF, or WebP copies it into the configuration directory. The graphical picker resizes images over 1 MiB.
+
 ## Working in the app
 
 The app opens in a normal window. Each **app tab** owns a current directory, zero or one document, and one shell. Moving around the filesystem leaves the document open. New app tabs inherit the directory and start a fresh shell.

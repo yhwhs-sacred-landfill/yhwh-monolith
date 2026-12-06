@@ -9,6 +9,7 @@ import { planName } from '../../lib/names.mjs';
 import { parseBooks } from '../../lib/world-books.cjs';
 import { createLocalModeSongs } from './mode-songs.mjs';
 import { merchTarget } from '../../lib/merch-sites.cjs';
+import { avatarRole, avatarRoles, decodeAvatar } from '../../lib/avatar-format.mjs';
 
 export const HOME = '/';
 const homeRc = '/.bshrc';
@@ -183,6 +184,17 @@ export function createMobileBridge({
         else initial.warning = `Default directory is unavailable: ${path}`;
       }
       return { root: HOME, interface: 'mobile', home: home(), defaultDirectory, platform, samuel: samuel(), initial, pending: [], words: { ...words, ...customWords }, capabilities: { terminal: false, chat: false } };
+    },
+    async 'avatar:get'() {
+      const entries = await Promise.all(avatarRoles.map(async role => [role, await storage.loadState(`avatar-${role}`, null)]));
+      return Object.fromEntries(entries);
+    },
+    'avatar:set'(role, picture) {
+      decodeAvatar(picture);
+      return storage.saveState(`avatar-${avatarRole(role)}`, picture);
+    },
+    'avatar:reset'(role) {
+      return storage.saveState(`avatar-${avatarRole(role)}`, null);
     },
     'focus:new': (id, directory) => newFocus(id, directory),
     'focus:close': id => focuses.delete(id), 'focus:order': () => {}, navigate,
@@ -434,7 +446,7 @@ export function createMobileBridge({
     'verse:get': reference => verses.get(reference), 'verse:random': () => verses.random('Genesis'),
     'verse:commentary': (...args) => verses.saveCommentary(...args),
   };
-  const mutations = new Set(['keys:save', 'file:save', 'file:create', 'file:move', 'file:copy', 'file:trash', 'settings:save', 'words:save', 'world:enter', 'world:leave', 'editor:language-rule', 'editor:language-feedback', 'name:create', 'prefix:set', 'shell:prefix']);
+  const mutations = new Set(['keys:save', 'file:save', 'file:create', 'file:move', 'file:copy', 'file:trash', 'settings:save', 'avatar:set', 'avatar:reset', 'words:save', 'world:enter', 'world:leave', 'editor:language-rule', 'editor:language-feedback', 'name:create', 'prefix:set', 'shell:prefix']);
   return {
     // Parity tests require an explicit decision for every shared operation.
     supports: channel => Object.hasOwn(handlers, channel) || Object.hasOwn(unavailable, channel),

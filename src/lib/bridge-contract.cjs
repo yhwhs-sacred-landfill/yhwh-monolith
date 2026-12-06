@@ -6,7 +6,7 @@ const callChannels = [
   '@-get', '@-set', 'folder-menu:list', 'folder-menu:run',
   'file:move', 'file:copy', 'file:trash', 'file:external', 'file:reveal', 'clipboard:path', 'clipboard:text', 'choose',
   'editor:language-rule', 'editor:language-feedback',
-  'choose:save', 'settings:save', 'config:open', 'config:reload', 'words:save', 'plugins', 'circus',
+  'choose:save', 'settings:save', 'config:open', 'config:reload', 'avatar:get', 'avatar:set', 'avatar:reset', 'words:save', 'plugins', 'circus',
   'external', 'mail', 'merch', 'words:read', 'offering:piece', 'window:close', 'verse:catalog', 'verse:chapter', 'verse:get',
   'verse:random', 'verse:commentary', 'keys:run', 'keys:shell', 'keys:save',
   'terminal:open', 'terminal:close', 'terminal:run', 'eternal:open', 'shell:prefix', 'shell:covenant',

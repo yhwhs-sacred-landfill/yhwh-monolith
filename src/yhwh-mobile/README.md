@@ -188,6 +188,7 @@ for opening or sharing.
 | --- | --- |
 | Editor, syntax, Markdown, formatting, themes | Shared Everforest editor with Live Preview, Source and Reading. The toolbar has Auto highlighting, language overrides, and Why? for explanations. Automatic detection uses filenames and file contents. Tap a link label to edit or choose Open link at cursor to follow it. Extensionless vocabulary notes open in Reading, where a tap follows the link. A folder opened as `/` supplies the root for wiki links. |
 | Commands, tabs, settings, inbox, character copy | Shared UI; native settings and copy overrides persist privately |
+| Profile pictures | Settings → Profiles customizes the User and Root pictures on this device. Mobile uses the User picture. |
 | NSH guide | Menu → Help and shortcuts → NSH guide opens the bundled offline guide. Tap a word to follow its definition. Desktop Eternal guide opens its agent chapter. |
 | Dictionary scopes | Menu → Help and shortcuts → Dictionary scopes explains the shared vocabulary. Extensionless notes show one definition per line and label lines ending in `@ [scope]` in Reading. Source keeps the original text editable. |
 | YHWH Alarm (Ten Is Time) | Elarm and Mo Sleep live in the standalone Android alarm clock, which uses Android’s exact-alarm and lock-screen APIs. [Build and run YHWH Alarm](../ten-is-time/README.md) |

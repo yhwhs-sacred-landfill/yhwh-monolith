@@ -24,4 +24,4 @@ async function firstRoot(directory, openExternal, isElevated = elevated) {
   return true;
 }
 
-module.exports = { firstRoot };
+module.exports = { elevated, firstRoot };

@@ -48,6 +48,7 @@ import { addGenesisTranslation } from '../../lib/genesis-inscription.mjs';
 import { addWelcomeBackground, genesisBackgrounds } from '../../lib/welcome-background.mjs';
 import { primarySender, actionLetters, inboxLetter, emailLetters, personalMailLevel, previewMail, startNight, nextStartupLetter, nextEmailLetter, nextModeLetter, nextPokeLetter, nextMisdeliveredLetter, nextProfilePictureLetter, nextMidnightLetter, nextMidnight, attachmentsFor, senderFor, deliveryFor, addressLetter } from '../../lib/inbox.cjs';
 import mailAttachments from '../../lib/mode-mail-images.mjs';
+import { createProfiles } from './profiles.js';
 
 const bridge = window.yhwh;
 const interfaceZoomLevels = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -76,6 +77,7 @@ languagePicker.onchange = async () => {
 for (const button of document.querySelectorAll('#files [data-file-icon]')) button.innerHTML = fileIcons[button.dataset.fileIcon];
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const call = (channel, ...args) => bridge.call(channel, ...args);
+const profiles = createProfiles({ button: $('#profile-avatar'), call, currentRole: () => boot.profileRole || 'user', notice });
 const verseUI = createVerseUI({ call, modal, notice });
 const circusUI = createCircus(() => call('circus'));
 const tabs = [], commands = new Map(), listeners = new Map(), focusViews = new Map();
@@ -1389,8 +1391,9 @@ function settings(category = 'appearance', recent) {
   const modeSetting = inSamuelMode() ? '<p>Samuel mode is active in this sandboxed session.</p>'
     : row('Free YHWH-ness', 'Preview a voice in the workspace.', `<input type="range" name="energy" min="0" max="${freeMaximum}" value="${defaultEnergy(tab.config)}" aria-label="Free YHWH-ness">`);
   const eternalSettings = mobile ? '' : `<section data-section="eternal" hidden><h3>Eternal</h3>${fields('eternal')}<p class="muted">Changes apply to new Eternal sessions. Samuel uses Codex.${boot.samuel ? ' This host enforces read-only tools.' : ''}</p></section>`;
-  const dialog = modal('Settings', `<form id="settings-form" class="settings-layout"><nav aria-label="Settings categories"><button type="button" data-category="appearance" aria-pressed="true">Appearance</button><button type="button" data-category="files" aria-pressed="false">Files & editor</button><button type="button" data-category="hotkeys" aria-pressed="false">Hotkeys</button><button type="button" data-category="keys" aria-pressed="false">Pane sizing</button><button type="button" data-category="presence" aria-pressed="false">Presence</button>${mobile ? '' : '<button type="button" data-category="eternal" aria-pressed="false">Eternal</button>'}<button type="button" data-category="advanced" aria-pressed="false">Advanced</button></nav><div class="settings-content">
+  const dialog = modal('Settings', `<form id="settings-form" class="settings-layout"><nav aria-label="Settings categories"><button type="button" data-category="appearance" aria-pressed="true">Appearance</button><button type="button" data-category="profiles" aria-pressed="false">Profiles</button><button type="button" data-category="files" aria-pressed="false">Files & editor</button><button type="button" data-category="hotkeys" aria-pressed="false">Hotkeys</button><button type="button" data-category="keys" aria-pressed="false">Pane sizing</button><button type="button" data-category="presence" aria-pressed="false">Presence</button>${mobile ? '' : '<button type="button" data-category="eternal" aria-pressed="false">Eternal</button>'}<button type="button" data-category="advanced" aria-pressed="false">Advanced</button></nav><div class="settings-content">
     <section data-section="appearance"><h3>Appearance</h3>${row('Interface size', 'Text throughout the app, in pixels.', number('ui_font_size',14,24))}${row('Editor size', 'Give your words some room.', number('font_size',12,36))}${row('Terminal size', 'Shell text, in pixels.', number('terminal_font_size',12,28))}${boot.capabilities?.terminal === false ? '' : fields('terminal')}${window.YHWH?.three ? row('Impossible surfaces', 'Brief melting type and elastic windows. Paused while typing; respects reduced motion.', `<input type="checkbox" role="switch" name="spatial_effects" ${values.spatial_effects !== 'false' && !['0','false'].includes(values.motion) ? 'checked' : ''}>`) : ''}</section>
+    <section data-section="profiles" hidden></section>
     <section data-section="files" hidden><h3>Files & editor</h3>${fields('files')}<p class="muted">Other attachments open with your system’s preferred app.</p><p class="muted">Markdown opens in Live Preview. Use Ctrl+E for Source, Ctrl+R for Reading, or choose a view from the toolbar. The language picker controls automatic syntax highlighting.</p><p class="muted">Click a folder to unfold it. Click it again or press Enter to enter it. Switch between icons and the list in the Files toolbar.</p></section>
     <section data-section="presence" hidden><h3>Presence</h3>${modeSetting}${fields('presence')}<p><button type="button" data-command="narrative">Continue the walk →</button></p><details class="divine-aside"><summary>Land registry</summary>${word('landRegistry')}</details></section>
     <section data-section="hotkeys" class="hotkeys" hidden></section>
@@ -1436,10 +1439,15 @@ function settings(category = 'appearance', recent) {
     dialog.querySelector('[data-section="advanced"] > small').textContent = 'Bundled plugins are included automatically.';
   }
   let focusHotkeys;
+  let profilesMounted = false;
   function selectSection(name) {
     for (const section of dialog.querySelectorAll('[data-section]')) section.hidden = section.dataset.section !== name;
     for (const item of dialog.querySelectorAll('[data-category]')) item.setAttribute('aria-pressed', String(item.dataset.category === name));
-    dialog.querySelector('.settings-content > footer').hidden = name === 'hotkeys';
+    dialog.querySelector('.settings-content > footer').hidden = ['hotkeys', 'profiles'].includes(name);
+    if (name === 'profiles' && !profilesMounted) {
+      profiles.mount(dialog.querySelector('[data-section="profiles"]'));
+      profilesMounted = true;
+    }
     if (name === 'hotkeys') {
       focusHotkeys ||= mountHotkeys(dialog.querySelector('.hotkeys'), {
         active, call, refresh: refreshKeySettings, commands, escape, notice, openFile, newTab, mobile,
@@ -1455,7 +1463,7 @@ function settings(category = 'appearance', recent) {
   dialog.querySelector('[data-reload-config]').onclick = async () => { pluginKey = ''; await call('config:reload'); await refresh(); for (const item of tabs) scheduleAutosave(item); dialog.close(); notice(ui("configuration-reloaded-")); };
   dialog.querySelector('form').onsubmit = async event => {
     event.preventDefault();
-    if (!dialog.querySelector('.hotkeys').hidden) return;
+    if (dialog.querySelector('.settings-content > footer').hidden) return;
     try {
       const data = Object.fromEntries(new FormData(event.target)), scope = data._scope; delete data._scope;
       if (data.stripe_payment_link && !stripePaymentLinkPattern.test(data.stripe_payment_link)) throw new Error('Enter a Stripe Payment Link beginning with https://buy.stripe.com/.');
@@ -2163,6 +2171,7 @@ const definitions = [
   ['language', ui("file-type-syntax-highlighting"), '', languageMenu],
   ['language-why', ui('why-this-language'), '', languageWhy],
   ['settings', ui("settings"), ui("ctrl-"), settings],
+  ['profiles', 'Profile pictures', '', () => settings('profiles')],
   ['edit-config', ui("edit-user-rc"), '', async () => { const filename = await call('config:open'); $('#dialog').close(); await openFile(filename); }],
   ['open-guide', ui("open-the-full-guide"), '', async () => { $('#dialog').close(); await openFile(join(boot.root, ui("readme-md"))); }],
   ['about', ui("about-yhwh"), '', about], ['help', ui("help-and-keyboard-shortcuts"), ui("f1"), help],
@@ -2322,7 +2331,7 @@ document.addEventListener('visibilitychange', () => {
   else for (const tab of tabs) flushAutosave(tab);
 });
 window.addEventListener('blur', () => { for (const tab of tabs) flushAutosave(tab); });
-window.addEventListener('focus', () => { resumeMail(); checkExodus(); });
+window.addEventListener('focus', () => { resumeMail(); checkExodus(); if (boot) profiles.refresh().catch(error => notice(error.message)); });
 scheduleMidnightMail();
 function inbox() { focusView('inbox'); }
 function mailSettings() {
@@ -2553,6 +2562,7 @@ bridge.on('error', notice);
 bridge.on('command', run);
 bridge.on('open', opening => openRequest(opening).catch(error => notice(error.message)));
 async function openRequest(opening) {
+  if (opening.profiles && tabs.length) { settings('profiles'); return; }
   if (opening.warning) notice(opening.warning);
   let tab = tabs.find(item => item.id === opening.tab);
   if (tab) activate(tab.id);
@@ -2563,6 +2573,7 @@ async function openRequest(opening) {
   } else if (info.directory) { if (tab) await navigate(info.path, tab); else tab = await newTab(info.path); }
   else { tab ||= await newTab(parent(info.path)); await openFile(info.path, tab); }
   if (opening.theme) { temporaryEnergy = themeEnergy(opening.theme); applyConfig(active().config); }
+  if (opening.profiles) settings('profiles');
 }
 
 function followLink({ href, wiki, newTab: separateTab, anchor }) {
@@ -3018,6 +3029,8 @@ for (const [selector, area] of [['#navigation-area', 'left'], ['#right-panels', 
 
 (async () => {
   boot = await call('bootstrap'); words = boot.words; $('#higher-help').textContent = words.helpButton;
+  profiles.render();
+  profiles.refresh().catch(error => notice(error.message));
   if (boot.song) songPlayer.update(boot.song);
   if (boot.interface !== 'mobile') addCommand({ id: 'chat-history', name: 'Saved conversations', run: showChatPanel });
   if (boot.terminalAppearance?.theme.background) {

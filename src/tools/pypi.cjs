@@ -10,7 +10,7 @@ const releaseFiles = [
   'bin', 'etc', 'lib', 'share', 'usr/share/man', 'src/lib', 'src/tools', 'src/package.json',
   'src/yhwh-default', 'src/yhwh-three', 'src/yhwh-sinammon', 'src/yhwh-mobile',
   'src/yhwh-obsidian', 'src/company', 'var/declarative', 'mnt/we',
-  'mnt/roots/mnt/horeb', 'mnt/sinai/mnt/sinai',
+  'mnt/roots/mnt/horeb', 'mnt/sinai/mnt/sinai', 'include/user.jpg', 'include/root.jpg',
 ];
 const shellCompletions = ['lib/bash/completions/yhwh.bash', 'lib/zsh/completions/yhwh.zsh'];
 

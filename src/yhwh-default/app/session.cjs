@@ -22,7 +22,8 @@ const { openWindow } = require('../../lib/tab-sessions.cjs');
 const folderMenu = require('./folder-menu.cjs');
 const { createName } = require('../../lib/names.cjs');
 const { listPrefixes, setPrefix } = require('../../lib/prefixes.cjs');
-const { firstRoot } = require('./exodus.cjs');
+const { elevated, firstRoot } = require('./exodus.cjs');
+const { pictures, setPicture, resetPicture } = require('./avatars.cjs');
 const { ghosttyAppearance } = require('./terminal-appearance.cjs');
 const { createModeSongs } = require('./mode-songs.cjs');
 
@@ -86,7 +87,8 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
         filename = home;
       }
     }
-    return { path: path.resolve(cwd, filename || cwd), tab: flag(argv, '--tab'), theme: flag(argv, '--theme'), warning, ...(argv.includes('--folder-root') && { folderRoot: true }) };
+    const profiles = flag(argv, '--settings') === 'profiles';
+    return { path: path.resolve(cwd, filename || cwd), tab: flag(argv, '--tab'), theme: flag(argv, '--theme'), warning, profiles, ...(argv.includes('--folder-root') && { folderRoot: true }) };
   }
 
   async function configFor(target) {
@@ -364,8 +366,11 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     catch (error) { process.stderr.write(`yhwh: ${error.message}\n`); }
     handle('bootstrap', async () => {
       loaded = true;
-      return { root, interface: interfaceName, samuel, uid: process.geteuid?.(), effectsURL: three ? pathToFileURL(require('../../lib/paths.cjs').output('three/renderer.js')).href : null, initial, defaultDirectory: configured, pending: pendingOpens.splice(0), words: JSON.parse(await fs.readFile(require('../../lib/paths.cjs').etc('default', 'words.json'), 'utf8')), home: os.homedir(), platform: process.platform, terminalAppearance, song: modeSongs.state() };
+      return { root, interface: interfaceName, samuel, uid: process.geteuid?.(), profileRole: await elevated() ? 'root' : 'user', effectsURL: three ? pathToFileURL(require('../../lib/paths.cjs').output('three/renderer.js')).href : null, initial, defaultDirectory: configured, pending: pendingOpens.splice(0), words: JSON.parse(await fs.readFile(require('../../lib/paths.cjs').etc('default', 'words.json'), 'utf8')), home: os.homedir(), platform: process.platform, terminalAppearance, song: modeSongs.state() };
     });
+    handle('avatar:get', pictures);
+    handle('avatar:set', setPicture);
+    handle('avatar:reset', resetPicture);
     handle('song:control', modeSongs.control);
     handle('exodus:first-root', () => !samuel && firstRoot(userDirectory(), url => shell.openExternal(url)));
     handle('shell:covenant', () => require('../../lib/cvnt.cjs').open());
