@@ -38,7 +38,7 @@ those changes when the new build is installed.
 
 Desktop Chat opens interactive Codex in a terminal tab. Android and iOS use
 the shared chat view for offline workspace help and keep local conversation
-history. **Desktop chat guide** shows how to start Codex on your computer.
+history. **Desktop Eternal guide** shows how to start Codex on your computer.
 
 ## Build and run
 
@@ -186,7 +186,7 @@ for opening or sharing.
 | --- | --- |
 | Editor, syntax, Markdown, formatting, themes | Shared Everforest editor with Live Preview, Source and Reading. The toolbar has Auto highlighting, language overrides, and Why? for explanations. Automatic detection uses filenames and file contents. Tap a link label to edit or choose Open link at cursor to follow it. Extensionless vocabulary notes open in Reading, where a tap follows the link. A folder opened as `/` supplies the root for wiki links. |
 | Commands, tabs, settings, inbox, character copy | Shared UI; native settings and copy overrides persist privately |
-| NSH guide | Menu → Help and shortcuts → NSH guide opens the bundled offline guide. Tap a word to follow its definition. Desktop chat guide opens its agent chapter. |
+| NSH guide | Menu → Help and shortcuts → NSH guide opens the bundled offline guide. Tap a word to follow its definition. Desktop Eternal guide opens its agent chapter. |
 | Dictionary scopes | Menu → Help and shortcuts → Dictionary scopes explains the shared vocabulary. Extensionless notes show one definition per line and label lines ending in `@ [scope]` in Reading. Source keeps the original text editable. |
 | YHWH Alarm (Ten Is Time) | Elarm and Mo Sleep live in the standalone Android alarm clock, which uses Android’s exact-alarm and lock-screen APIs. [Build and run YHWH Alarm](../ten-is-time/README.md) |
 | New Human School | Menu → Commands opens the bundled offline quiz or cards in the current workspace folder. The native app uses the shared quiz view. |
@@ -218,7 +218,7 @@ for opening or sharing.
 | Unix processes / PTYs | Mobile shell shortcuts open the Initial. Native PATH discovery, Bash startup, and interactive Codex require a Unix host process. |
 | cvnt · Covenant | The command palette explains that the system root shell requires a Unix terminal with sudo. Android and iOS use the Initial interpreter. |
 | Panel keys | On hardware keyboards, Ctrl+Left/Right hides, shows or maximizes the file drawer. Add Shift to narrow or widen it by one step. Configure the combinations and pixel step in Settings → Keys. The Initial opens as a sheet on mobile. |
-| Talk to YHWH | Shared composer and local left-side History for offline workspace help. Desktop chat guide shows how to start Codex on your computer. Direct mail delivery requires the desktop host. Electronic Mail can open a draft in the device’s mail app. |
+| Eternal | Shared composer and local left-side History for offline workspace help. Desktop Eternal guide shows how to start Codex on your computer. Direct mail delivery requires the desktop host. Electronic Mail can open a draft in the device’s mail app. |
 | Folder roots | Optional per-tab navigation into an existing folder using **Open folder as /**. |
 | Sinai books, Horeb books and Fan mail | The command palette opens the shared lists and quotes offline. Links open in the platform browser. Editing these lists requires the source checkout. The mounted Man/God worlds and their filesystem overlays require a desktop host. |
 | Offerings | Piece Offering prepares an email draft in the device’s mail app for a file in the workspace. Attach the file yourself. Burnt Offering shows the shared setup guide. Set a public Stripe Payment Link in Settings → Advanced to open checkout from Burnt Offering or Seed funding. |

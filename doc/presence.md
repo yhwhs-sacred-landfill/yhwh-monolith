@@ -21,14 +21,24 @@
 - Attach small, real verse references to literary adaptations. Explain the connection; do not present app jokes as scriptural quotations.
 - The optional walk advances from real open/save/shell/world actions and persists; pausing stops progress. Hidden book and Sudocode paths remain usable without it.
 
-## Chat in the terminal
+## Eternal
 
-1. Open the directory where you want the agent to work. Choose **Talk to YHWH** on desktop or **Chat** in Shaddai to start interactive Codex in the app.
-2. If Codex is missing, install its CLI and put `codex` on PATH. If it asks you to sign in, follow its prompt or run `codex login` from Terminal and then run `codex`.
-3. Type your request in the terminal. Codex uses its own configuration, approvals, and session history. Run `codex resume` to return to a session, or run `lord` or `claude` to use a different agent.
+Open the directory where you want the agent to work and choose **Eternal** in the desktop terminal menu or the Shaddai command palette. On desktop you can switch between Terminal, Initial, and Eternal while both the shell and agent keep running.
 
-Both clients use the character brief in [`etc/chat/AGENTS.md`](../etc/chat/AGENTS.md). Samuel starts Codex with read-only tools. **Saved conversations** opens older transcripts and drafts from the app profile.
+**Settings → Eternal** and Unix prefix settings files control new sessions. The defaults are:
 
-Android and iOS offer offline workspace help and local conversation history. **Desktop chat guide** shows how to start Codex on your computer. Use **Export or share current file** to hand off a saved file.
+```bash
+backend_agent=codex
+backend_permissions=yolo
+backend_reasoning=maximum
+```
+
+The permissions choices are `read-only`, `workspace-write`, and `yolo`. YOLO mode lets Codex use the launching account’s OS access without sandboxing or approval prompts. Reasoning choices are `low`, `medium`, `high`, and `maximum`. Samuel uses Codex with read-only tools.
+
+Codex needs its CLI on PATH, or its executable set in `YHWH_CODEX`. Follow the sign-in prompt if needed and use Codex’s session picker to resume an earlier session. It loads the character brief in [`etc/chat/AGENTS.md`](../etc/chat/AGENTS.md). **Saved conversations** opens older transcripts and drafts from the app profile.
+
+To use another agent, set `backend_agent` to an executable launcher on PATH or its absolute path. The launcher starts in the current directory in a PTY and reads `YHWH_BACKEND_PERMISSIONS`, `YHWH_BACKEND_REASONING`, and `YHWH_AGENT_INSTRUCTIONS`. The instructions variable contains the path to the character brief. The launcher is responsible for applying those settings to its backend.
+
+Android and iOS offer offline workspace help and local conversation history. **Desktop Eternal guide** shows how to start Codex on your computer. Use **Export or share current file** to hand off a saved file.
 
 - **Electronic Mail** uses **Settings → Advanced → Your email address** and **Outgoing mail command** for direct sends. Configure a working sendmail-compatible executable that accepts `-i -t`. “Send me an email” uses your configured address when explicitly requested. Acceptance means the local transport took the message for delivery. Drafts can still open in the system mail app.

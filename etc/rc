@@ -4,6 +4,9 @@
     energy=100
     font_size=16
     show_hidden=false
+    backend_agent=codex
+    backend_permissions=yolo
+    backend_reasoning=maximum
     settings_fields='theme,energy,font_size,show_hidden,bg,stylesheet,plugins,layout'
     plugins='[]'
     layout='{"files":"left","terminal":"bottom"}'

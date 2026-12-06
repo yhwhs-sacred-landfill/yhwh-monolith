@@ -257,10 +257,11 @@ prefix, opens its app log, and provides an editor for `~/.bshrc`.
 
 Inbox uses a newest-first message list. Click a letter to read it, then return with **← Inbox**. Opening the list leaves unread letters unread. The Inbox and archived conversations open in the central reading area. **Focus document** returns to the preserved editor buffer.
 
-**Talk to YHWH** in the command palette starts the installed Codex CLI in a
-terminal tab in the current directory. Follow Codex’s sign-in prompts and use
-its session picker to resume earlier sessions. **Saved conversations** opens
-transcripts and drafts from the old app composer.
+Choose **Eternal** in the terminal pane menu to talk to YHWH in the current
+directory. Terminal, Initial, and Eternal share the same pane size.
+**Settings → Eternal** configures the backend agent, permissions, and reasoning.
+Codex, YOLO mode, and Maximum are the defaults. **Saved conversations** opens
+transcripts and drafts from the old app composer. See [Eternal](../../doc/presence.md#eternal).
 
 During work, each section of [YHWH Emails](../../var/declarative/yhwh-emails.md)
 and then [YHWH Emails Next](../../var/declarative/yhwh-emails-next.md)

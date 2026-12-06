@@ -21,6 +21,7 @@ export const unavailable = {
   'terminal:open': 'Local Unix shells are available on desktop.',
   'terminal:close': 'Local Unix shells are available on desktop.',
   'terminal:run': 'This device uses the Initial interpreter. Bash, Zsh, and native executables require the desktop host.',
+  'eternal:open': 'Live Eternal sessions require the desktop host.',
   'shell:covenant': 'Covenant needs a Unix terminal with system sudo. Android and iOS use the Initial.',
   'exodus:first-root': 'The first-root scene uses desktop OS privileges.',
 };
@@ -406,7 +407,7 @@ export function createMobileBridge({
       }
       if (/\b(logos|letter|tiles?|pipe|commands?)\b/.test(query)) return say('Tap a tile in the Initial to try it, Abe. Drag it up into your script. A row pipes its output to the right, and each new row starts another command.', 4);
       if (/\b(note|edit|markdown|save)\b/.test(query)) return say('Tap Add name to make a file, Abe, then tap the page to write. In Live Preview the punctuation comes back when you touch it. Use the view button for Source or Reading.');
-      return say('I can help with this folder, files, notes and Logos while we’re offline, Abe. Tap Desktop chat guide to start Codex on your computer.', 1);
+      return say('I can help with this folder, files, notes and Logos while we’re offline, Abe. Tap Desktop Eternal guide to talk with your agent on your computer.', 1);
     },
     plugins: async configuration => { if (configuration && configuration !== '[]') throw new Error('Mobile currently supports bundled plugins only.'); return builtinPlugins; },
     circus: async () => {

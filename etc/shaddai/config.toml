@@ -38,7 +38,7 @@ steps = ["lat9w-12.psfu.gz", "lat9w-14.psfu.gz", "Lat2-Terminus16.psfu.gz", "lat
 directories = ["/usr/share/kbd/consolefonts", "/usr/share/consolefonts", "/usr/lib/kbd/consolefonts", "/etc/kbd/consolefonts", "/run/current-system/sw/share/consolefonts"]
 
 [agent]
-# Chat uses the installed interactive Codex CLI.
+# Executable override for the Codex backend in Eternal.
 codex = "codex"
 mail = true
 mail_interval = 600

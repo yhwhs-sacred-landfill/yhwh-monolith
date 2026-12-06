@@ -13,7 +13,7 @@ const locations = { Initials: '~/.initialrc', Words: '~/bin', Atomics: '/bin', B
 const gridDraftKey = 'yhwh:initial:grid';
 
 export function installInitial(app, options) {
-  const { mobile, platform, call, promptPath, displayPath } = options;
+  const { mobile, platform, call, promptPath, displayPath, switchToUnix } = options;
   let dialog, liveTimer, docked = false;
   const scratch = { source: '' };
   try { scratch.source = localStorage.getItem(draftKey) || ''; } catch {}
@@ -141,7 +141,6 @@ export function installInitial(app, options) {
     },
   });
   const embedded = document.querySelector('#terminal-initial');
-  const terminal = document.querySelector('#terminals');
   const selector = document.querySelector('#terminal-interface');
 
   async function shelf(mode) {
@@ -176,14 +175,14 @@ export function installInitial(app, options) {
   app.on('shell-commands', scheduleShellCommands);
   window.addEventListener('focus', scheduleShellCommands);
   workbench.shell.querySelector('[data-search]').addEventListener('input', scheduleShellCommands);
-  for (const event of ['navigate', 'tab', 'anchor']) app.on(event, () => {
+  for (const event of ['navigate', 'focus', 'anchor']) app.on(event, () => {
     shellCommands = [];
     if (docked && !mobile) refreshShellCommands().catch(showError);
   });
   async function runShell(source) {
     if (!source.trim()) throw new Error('Enter a command to run in the tab shell.');
     return launchFull(async () => {
-      selectTerminal(false);
+      switchToUnix();
       const tab = app.active();
       await app.focusTerminal(tab);
       await call('terminal:run', tab.id, source);
@@ -248,24 +247,14 @@ export function installInitial(app, options) {
     } });
   }
 
-  function selectTerminal(initial) {
-    if (!embedded) return;
-    docked = initial;
-    terminal.hidden = initial;
-    embedded.hidden = !initial;
-    selector.value = initial ? 'initial' : 'terminal';
-  }
-  selector?.addEventListener('change', guarded(async () => {
-    selectTerminal(selector.value === 'initial');
-    if (!docked) { await app.run('focus-terminal'); return; }
-    try {
-      await shelf('dock');
-      if (docked) workbench.focus();
-    } catch (error) {
-      selectTerminal(false);
-      throw error;
+  function setDocked(value) {
+    if (docked === value) return;
+    docked = value;
+    if (docked) {
+      embedded.append(workbench.shell);
+      if (dialog?.open) dialog.close();
     }
-  }));
+  }
 
   function launchFull(action) {
     if (dialog?.open) dialog.close();
@@ -296,7 +285,7 @@ export function installInitial(app, options) {
       builtin: async command => {
         const invoke = () => command.run();
         if (command.id === 'open-file' || command.id === 'focus-files') return showDirectory(host.cwd());
-        if (['settings', 'add-name', 'places', 'about', 'help', 'nsh-guide', 'dictionary-help', 'chat-help', 'about-us', 'palette', 'choose-view-mode', 'verses', 'hotkeys', 'file-menu', ...(mobile ? ['chat', 'mobile-create', 'mobile-connect', 'mobile-actions', 'mobile-tabs'] : [])].includes(command.id)) {
+        if (['settings', 'add-name', 'places', 'about', 'help', 'nsh-guide', 'dictionary-help', 'eternal-help', 'about-us', 'palette', 'choose-view-mode', 'verses', 'hotkeys', 'file-menu', ...(mobile ? ['eternal', 'mobile-create', 'mobile-connect', 'mobile-actions', 'mobile-tabs'] : [])].includes(command.id)) {
           displayed = true;
           const panel = renderOutput({ text: command.name }, { title: command.id });
           appendAction(panel, 'Reopen here', () => inInitialPreview(preview, invoke));
@@ -907,7 +896,7 @@ export function installInitial(app, options) {
   }
 
   app.addCommand({ id: 'initial', name: 'Initial', run: shelf });
-  if (!mobile) app.addCommand({ id: 'terminal-interface', name: 'Choose Terminal or Initial', run: async () => {
+  if (!mobile) app.addCommand({ id: 'terminal-interface', name: 'Choose Terminal, Initial, or Eternal', run: async () => {
     await app.run('focus-terminal');
     requestAnimationFrame(() => {
       selector.focus();
@@ -918,7 +907,7 @@ export function installInitial(app, options) {
   app.addCommand({ id: 'initial-draw', name: 'Draw a Letter', run: () => draw() });
   app.addCommand({ id: 'initial-new', name: 'New Letter', inPalette: false, run: async () => { await library.reload(); aliasEditor(); } });
   app.addCommand({ id: 'initial-rc', name: 'Initial · edit aliases file', run: openRC });
-  return { ...library, open: shelf, draw: () => draw(), switchToUnix: () => selectTerminal(false), focusTerminal() {
+  return { ...library, open: shelf, draw: () => draw(), switchToUnix, setDocked, focusTerminal() {
     if (!docked || !embedded?.contains(workbench.shell)) return false;
     workbench.focus(); return true;
   } };

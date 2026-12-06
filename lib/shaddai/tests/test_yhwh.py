@@ -384,14 +384,14 @@ class YhwhTTYTests(unittest.TestCase):
         tty.send(F10)
         tty.wait_exit()
 
-    def test_chat_launches_interactive_codex_in_the_current_folder(self):
+    def test_eternal_launches_interactive_codex_in_the_current_folder(self):
         argv = self.work.parent / "argv"
         input_file = self.work.parent / "codex-input"
         codex = put(self.work.parent / "codex test", f"""#!/bin/sh
 set -eu
 test -t 0 && test -t 1 && test -t 2
 test -z "${{YHWH_TAB_ANCHOR-}}${{YHWH_TTY_SOCKET-}}${{YHWH_APP_CONTROL-}}${{YHWH_APP_MAILBOX-}}${{YHWH_MAILBOX-}}"
-printf '%s\\0' "$@" > {shlex.quote(str(argv))}
+printf '%s\\0' "$@" >> {shlex.quote(str(argv))}
 printf 'Codex in %s\\n' "$PWD"
 IFS= read -r line
 printf '%s' "$line" > {shlex.quote(str(input_file))}
@@ -408,13 +408,28 @@ printf 'Codex received input\\n'
         tty.shows("Command (help for keys)")
         tty.send(b"cd sub folder\r")
         tty.shows("↗  sub folder")
-        self.command(tty, "Chat")
+        self.command(tty, "Eternal")
         tty.shows(f"Codex in {work}")
         instructions = (REPO / "etc/chat/AGENTS.md").read_text(encoding="utf-8")
-        self.assertEqual(argv.read_bytes().decode().split("\0")[:-1], [
+        launched_argv = argv.read_bytes()
+        self.assertEqual(launched_argv.decode().split("\0")[:-1], [
             "-c", "developer_instructions=" + json.dumps(instructions, ensure_ascii=False),
+            "-c", 'model_reasoning_effort="max"',
             "--sandbox", "read-only", "--ask-for-approval", "never",
         ])
+        def terminal_row():
+            return next(i for i, line in enumerate(tty.screen.display) if " Initial " in line and " Eternal " in line)
+
+        original_row = terminal_row()
+        tty.send(b"\x1b[1;6A")
+        tty.wait_for(lambda lines: terminal_row() == original_row - 1)
+        tty.send(b"\x1b3")
+        tty.shows("Shell 1")
+        self.assertEqual(terminal_row(), original_row - 1)
+        self.command(tty, "Eternal")
+        tty.shows(f"Codex in {work}")
+        self.assertEqual(terminal_row(), original_row - 1)
+        self.assertEqual(argv.read_bytes(), launched_argv)
         tty.send(b"\x10Hello Codex\r")
         tty.shows("Codex received input")
         self.assertEqual(input_file.read_bytes(), b"\x10Hello Codex")
@@ -423,7 +438,7 @@ printf 'Codex received input\\n'
         tty.send(b"\x1b1")
         tty.send(b":")
         tty.shows("Command (help for keys)")
-        tty.send(b"chat\r")
+        tty.send(b"eternal\r")
         tty.shows(f"Codex in {work}")
         tty.send(F10)
         tty.wait_exit()

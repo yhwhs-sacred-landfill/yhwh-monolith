@@ -56,7 +56,7 @@ function title({ messages, draft, files }) {
 export function mountChat(element, { active, address, level, energy, mobile, archive, call, notice }) {
   element.innerHTML = `<div class="chat-header">
     <button type="button" data-history-toggle aria-expanded="false" aria-controls="yhwh-chat-history">History</button>
-    <button type="button" data-new-chat>＋ New chat</button>
+    <button type="button" data-new-chat>＋ New conversation</button>
     <button type="button" data-command="chat-close" aria-label="Close conversation" title="Close conversation">×</button>
   </div>
   <div class="chat-layout">
@@ -68,7 +68,7 @@ export function mountChat(element, { active, address, level, energy, mobile, arc
         <div class="chat-files" aria-label="Attached files" hidden></div>
         <textarea aria-label="Message YHWH" rows="2" maxlength="${limits.maxMessageLength}" aria-describedby="chat-hint"></textarea>
         <div class="chat-controls">
-          ${mobile ? '<button type="button" data-command="mobile-connect">Desktop chat guide</button>'
+          ${mobile ? '<button type="button" data-command="mobile-connect">Desktop Eternal guide</button>'
             : '<input type="file" multiple hidden><button type="button" data-attach title="Attach up to eight files totaling 20 MiB">＋ Attach files</button>'}
           <small class="muted" id="chat-hint">${mobile ? 'Offline workspace help' : 'Enter to send · Shift+Enter for a new line'}</small>
           <button type="submit" class="primary" disabled>Send</button>

@@ -234,11 +234,11 @@ async function editWords(key) {
   };
 }
 
-async function newTab(directory = active()?.cwd || boot.home, chat = false) {
+async function newTab(directory = active()?.cwd || boot.home) {
   const id = randomUUID();
   startingTerminals.add(id);
   let state;
-  try { state = await call('focus:new', id, directory, chat); }
+  try { state = await call('focus:new', id, directory); }
   catch (error) { startingTerminals.delete(id); pendingTerminal.delete(id); throw error; }
   const tab = { id, ...state, file: null, markdownEditMode: 'live', focusView: 'document', focusPath: [], focusRevision: 0, selected: new Set(), folders: new Map(), filesView: 'list', history: [state.cwd], historyIndex: 0, showFiles: state.config.values.file_manager !== 'false', showTerminal: state.config.values.terminal === 'true', expanded: '', panelSizes: {} };
   tab.document = document.createElement('section'); tab.document.className = 'document-content'; tab.document.tabIndex = -1; tab.document.dataset.tab = id;
@@ -247,25 +247,18 @@ async function newTab(directory = active()?.cwd || boot.home, chat = false) {
   $('#terminals').append(tab.terminalElement);
   tab.terminals = [];
   if (tab.worldName === 'folder') tab.showFiles = true;
-  if (chat) {
-    tab.customTitle = 'Chat';
-    tab.chatTerminal = true;
-    tab.focusPath = ['terminal'];
-    tab.showTerminal = true;
-    tab.expanded = 'terminal';
-    window.YHWH?.initial?.switchToUnix();
-  }
+  tab.terminalMode = 'terminal';
   if (boot.capabilities?.terminal !== false) createTerminal(tab, id);
   tabs.push(tab); welcome(tab); activate(id);
-  if (chat || tab.showTerminal && state.config.values.shell_first === 'true') focusTerminal(tab);
+  if (tab.showTerminal && state.config.values.shell_first === 'true') focusTerminal(tab);
   for (const message of pendingTerminal.get(id) || []) terminalMessage(message);
   pendingTerminal.delete(id);
   startingTerminals.delete(id);
   emit('tab', tab); return tab;
 }
-function createTerminal(tab, id = randomUUID()) {
+function createTerminal(tab, id, container = tab.terminalElement) {
   const element = document.createElement('div'); element.className = 'terminal-session';
-  tab.terminalElement.append(element);
+  container.append(element);
   const appearance = boot.terminalAppearance;
   const terminal = new Terminal({
     cursorBlink: true, fontFamily: ui("-dejavu-sans-mono-monospace"), scrollback: 5000,
@@ -274,10 +267,12 @@ function createTerminal(tab, id = randomUUID()) {
     theme: { background: '#131317', foreground: '#d4d0da', cursor: '#b7a1ef', selectionBackground: '#5c447977', ...appearance?.theme },
   });
   const fit = new FitAddon(); terminal.loadAddon(fit); terminal.open(element);
-  const session = { id, terminal, fit, element, cwd: tab.cwd };
+  const session = { id, terminal, fit, element, cwd: tab.cwd, container };
   terminal.onData(data => bridge.terminal('write', { id, data }));
-  tab.terminals.push(session);
-  tab.terminalId = id; tab.terminal = terminal; tab.fit = fit;
+  if (container === tab.terminalElement) {
+    tab.terminals.push(session);
+    tab.terminalId = id; tab.terminal = terminal; tab.fit = fit;
+  }
   return session;
 }
 async function newTerminal(tab = active()) {
@@ -296,31 +291,110 @@ async function startTerminal(tab) {
   for (const message of pendingTerminal.get(id) || []) terminalMessage(message);
   pendingTerminal.delete(id);
   startingTerminals.delete(id);
-  tab.showTerminal = tab.terminals.length > 0; tab.expanded = '';
-  if (active() === tab) { update(); focusTerminal(tab); }
   return session;
+}
+function paneSession(tab) {
+  return tab.terminalMode === 'eternal' ? tab.eternalSession : tab.terminals[0];
+}
+function renderTerminalPane(tab) {
+  const allowEternal = currentLevel(tab).energy >= 80;
+  $('#terminal-interface option[value="eternal"]').disabled = !allowEternal;
+  if (!allowEternal && tab.terminalMode === 'eternal') tab.terminalMode = 'terminal';
+  const mode = tab.terminalMode;
+  $('#terminal-interface').value = mode;
+  $('#terminals').hidden = mode !== 'terminal';
+  $('#terminal-initial').hidden = mode !== 'initial';
+  $('#terminal-eternal').hidden = mode !== 'eternal';
+  $('#shell-state').hidden = mode === 'eternal';
+  window.YHWH?.initial?.setDocked(mode === 'initial');
+  const controls = $('.eternal-controls');
+  controls.hidden = Boolean(tab.eternalSession && !tab.eternalSession.exited && !tab.eternalStart);
+  controls.querySelector('button').hidden = Boolean(tab.eternalStart);
+  $('#eternal-status').textContent = tab.eternalStart ? 'Opening Eternal…' : tab.eternalError || (tab.eternalSession?.exited ? 'Session ended.' : '');
+  const cwd = mode === 'eternal' ? tab.eternalSession?.cwd || tab.cwd : tab.cwd;
+  $('#terminal-cwd').textContent = promptPath(cwd, tab);
+  $('#terminal-cwd').title = cwd;
+}
+function setTerminalMode(mode, tab = active()) {
+  tab.terminalMode = mode;
+  if (tab === active()) renderTerminalPane(tab);
+}
+$('#terminal-interface').onchange = async event => {
+  const tab = active(), mode = event.currentTarget.value, revision = tab.focusRevision;
+  setTerminalMode(mode, tab);
+  try {
+    if (mode === 'initial') await window.YHWH.initial.open('dock');
+    else if (mode === 'eternal' && !tab.eternalSession && !tab.eternalError) await openEternal(tab);
+    else if (mode === 'terminal' && !tab.terminals.length) await newTerminal(tab);
+    if (tab.terminalMode === mode && tab.focusRevision === revision) focusTerminal(tab);
+  } catch (error) { notice(error.message); }
+};
+function openEternal(tab = active()) {
+  if (tab.eternalSession && !tab.eternalSession.exited) return;
+  if (!tab.eternalStart) {
+    tab.eternalStart = startEternal(tab).finally(() => {
+      tab.eternalStart = null;
+      if (tab === active()) { renderTerminalPane(tab); fitTerminal(); }
+    });
+    if (tab === active()) renderTerminalPane(tab);
+  }
+  return tab.eternalStart;
+}
+addCommand({ id: 'eternal-start', name: 'Start a new Eternal session', inPalette: false, run: async () => {
+  const tab = active();
+  if (tab.terminalMode !== 'eternal') return;
+  await openEternal(tab);
+  if (tab.terminalMode === 'eternal') focusTerminal(tab);
+} });
+async function startEternal(tab) {
+  const id = randomUUID();
+  const cwd = tab.cwd;
+  startingTerminals.add(id);
+  tab.eternalError = null;
+  try {
+    await call('eternal:open', tab.id, id);
+    if (!tabs.includes(tab)) return;
+    if (tab.eternalSession) {
+      tab.eternalSession.terminal.dispose();
+      tab.eternalSession.container.remove();
+    }
+    const container = document.createElement('div');
+    container.className = 'terminal-instance';
+    container.hidden = tab !== active();
+    $('#eternal-sessions').append(container);
+    tab.eternalSession = createTerminal(tab, id, container);
+    tab.eternalSession.cwd = cwd;
+    for (const message of pendingTerminal.get(id) || []) terminalMessage(message);
+  } catch (error) {
+    tab.eternalError = error.message.replace(/^Error invoking remote method 'eternal:open': Error: /, '');
+  } finally {
+    pendingTerminal.delete(id);
+    startingTerminals.delete(id);
+  }
 }
 function focusTerminal(tab = active()) {
   const revision = tab.focusRevision;
   requestAnimationFrame(() => {
     if (active() !== tab || tab.focusRevision !== revision || !visible($('#terminal-panel')) || document.querySelector('dialog[open]')) return;
     if (window.YHWH?.initial?.focusTerminal()) return;
-    fitTerminal(); tab.terminal?.focus();
+    fitTerminal();
+    const session = paneSession(tab);
+    if (session && !session.exited) session.terminal.focus();
+    else if (tab.terminalMode === 'eternal') $('.eternal-controls button').focus();
   });
 }
 async function revealTerminal(tab = active()) {
-  if (!tab.terminals.length) await newTerminal(tab);
-  tab.showTerminal = tab.terminals.length > 0; update(); fitTerminal(); focusTerminal(tab);
+  if (tab.terminalMode === 'terminal' && !tab.terminals.length) await newTerminal(tab);
+  tab.showTerminal = true; update(); fitTerminal(); focusTerminal(tab);
 }
 async function closeTerminal(id = active()?.terminalId, exited = false) {
   const tab = tabs.find(item => item.terminals.some(session => session.id === id)); if (!tab) return;
   const index = tab.terminals.findIndex(item => item.id === id), session = tab.terminals[index];
-  if (tab.chatTerminal) return closeTab(tab.id);
   if (!exited) await call('terminal:close', tab.id, id);
   const restore = active() === tab && panePath(tab, document.activeElement)[0]?.name === 'terminal';
   session.terminal.dispose(); session.element.remove(); tab.terminals.splice(index, 1);
   tab.terminalId = null; tab.terminal = null; tab.fit = null;
-  if ($('#terminals').hidden && active() === tab) return;
+  if (tab.terminalMode !== 'terminal') return;
   tab.showTerminal = false; if (tab.expanded === 'terminal') tab.expanded = '';
   if (active() === tab) { update(); if (restore) restoreFocus(tab); }
 }
@@ -346,7 +420,6 @@ function welcome(tab, level = currentLevel(tab)) {
   tab.document.innerHTML = ui('welcome-screen', escape(welcomeHeading), intro,
     `<div class="level-copy">${copy}${levelPoem(level.welcomePoem)}${greeting}${aside}${levelPoem(level.poem)}${welcomeLink}${closingQuote}</div>`);
   addWelcomeBackground(tab.document, level.id, tab.welcomeGenesisBackground);
-  tab.document.querySelector('.welcome-bottom').hidden = level.energy < 80;
 }
 function activate(id) {
   const tab = tabs.find(item => item.id === id);
@@ -360,7 +433,10 @@ function activate(id) {
   }
   activeId = id;
   promote(recentTabs, id);
-  for (const tab of tabs) { tab.document.hidden = tab.id !== id; tab.terminalElement.hidden = tab.id !== id; }
+  for (const tab of tabs) {
+    tab.document.hidden = tab.terminalElement.hidden = tab.id !== id;
+    if (tab.eternalSession) tab.eternalSession.container.hidden = tab.id !== id;
+  }
   $('#file-filter').value = tab.filesFilter || '';
   update();
   if (previous !== tab) $('#file-list').scrollTop = tab.filesScroll || 0;
@@ -579,7 +655,7 @@ async function moveSplit({ panel, step, incremental }) {
   if (next === current) return;
   const wasFocused = element.contains(document.activeElement);
   if (needsDock && (files || next > 0)) movePanel(panel, dock);
-  if (!files && next > 0 && !tab.terminals.length) await newTerminal(tab);
+  if (!files && next > 0 && tab.terminalMode === 'terminal' && !tab.terminals.length) await newTerminal(tab);
   if (next === 2) tab.expanded = panel;
   else if (tab.expanded === panel || (!files && step > 0)) tab.expanded = '';
   tab[visibility] = next > 0;
@@ -602,11 +678,12 @@ function update() {
   if (chatPanel) chatPanel.element.hidden = view !== 'chat';
   for (const item of tabs) if (item.pluginView)
     item.pluginView.element.hidden = item !== tab || view !== item.pluginView.id;
-  for (const button of document.querySelectorAll('.ribbon [data-command]')) button.setAttribute('aria-pressed', String(button.dataset.command === ({ document: 'focus-document', margins: 'margins', inbox: 'inbox', chat: 'chat' })[view]));
+  for (const button of document.querySelectorAll('.ribbon [data-command]')) button.setAttribute('aria-pressed', String(button.dataset.command === ({ document: 'focus-document', margins: 'margins', inbox: 'inbox' })[view]));
   $('#navigation-area').hidden = !tab.showFiles && tab.expanded !== 'files';
   const terminalPanel = $('#terminal-panel');
   const terminalWasHidden = terminalPanel.hidden;
   terminalPanel.hidden = !tab.showTerminal && tab.expanded !== 'terminal';
+  renderTerminalPane(tab);
   if (terminalWasHidden && !terminalPanel.hidden) { progressWalk('shell'); receive('inspect'); }
   if (terminalWasHidden && !terminalPanel.hidden) requestAnimationFrame(() => {
     if (active() === tab && !terminalPanel.hidden) fitTerminal();
@@ -682,13 +759,18 @@ function applyConfig(config) {
   for (const [property, value] of Object.entries({ '--editor-size': `${Number(values.font_size) || 18}px`, '--ui-size': `${Math.max(14, Math.min(24, Number(values.ui_font_size) || 16))}px`, '--line-width': values.line_width || '820px' })) style.setProperty(property, value);
   if (values.editor_font) style.setProperty('--editor-font', values.editor_font);
   else style.removeProperty('--editor-font');
-  for (const tab of tabs) for (const session of tab.terminals) session.terminal.options.fontSize = terminalFontSize(tab.config);
+  for (const tab of tabs) {
+    const fontSize = terminalFontSize(tab.config);
+    for (const session of tab.terminals) session.terminal.options.fontSize = fontSize;
+    if (tab.eternalSession) tab.eternalSession.terminal.options.fontSize = fontSize;
+  }
   const samuel = inSamuelMode();
   const level = levelAt(currentEnergy(config), samuel);
   const levelChanged = document.body.dataset.level !== level.id;
   document.body.dataset.level = level.id;
   const isDawkins = level.id === 'dawkins', isNietzsche = level.id === 'nietzsche';
   if (levelChanged) {
+    renderTerminalPane(active());
     const songButton = $('#mode-song');
     songButton.hidden = !level.song;
     if (level.song) {
@@ -698,10 +780,8 @@ function applyConfig(config) {
       addCommand({ id: 'play-mode-song', name: title, run: playModeSong });
     } else commands.delete('play-mode-song');
     const canChat = level.energy >= 80;
-    const ribbon = $('.ribbon [data-command="chat"]');
-    if (ribbon) ribbon.hidden = !canChat;
-    if (canChat) addCommand({ id: 'chat', name: 'Talk to YHWH', run: showChat });
-    else commands.delete('chat');
+    if (canChat && boot.interface === 'mobile') addCommand({ id: 'eternal', name: 'Eternal', run: showChatPanel });
+    else commands.delete('eternal');
     if (canChat && boot.interface !== 'mobile') {
       addCommand({ id: 'chat-history', name: 'Saved conversations', run: showChatPanel });
     } else {
@@ -750,16 +830,18 @@ function footerKey(level) {
   return level.id === 'dawkins' || level.id === 'nietzsche' ? level.id : 'footer';
 }
 function fitTerminal() {
-  const tab = active(); if (!tab || $('#terminal-panel').hidden || $('#terminals').hidden) return;
-  const session = tab.terminals.find(item => item.id === tab.terminalId); if (!session) return;
+  const tab = active(); if (!tab || $('#terminal-panel').hidden || tab.terminalMode === 'initial') return;
+  const session = paneSession(tab); if (!session) return;
   // A panel can be hidden by an ancestor (for example expanded Files). Fitting
   // that zero-size box sends a 2x1 resize to the running shell.
-  const box = tab.terminalElement.getBoundingClientRect();
+  const box = session.element.getBoundingClientRect();
   if (box.width < 40 || box.height < 30) return;
   try {
-    tab.fit.fit();
-    const size = `${tab.terminal.cols}x${tab.terminal.rows}`;
-    if (session.shellSize !== size) { bridge.terminal('resize', { id: session.id, cols: tab.terminal.cols, rows: tab.terminal.rows }); session.shellSize = size; }
+    session.fit.fit();
+    const { cols, rows } = session.terminal, size = `${cols}x${rows}`;
+    if (!session.exited && session.shellSize !== size) {
+      bridge.terminal('resize', { id: session.id, cols, rows }); session.shellSize = size;
+    }
   } catch {}
 }
 async function refresh(tab = active()) {
@@ -770,7 +852,7 @@ async function refresh(tab = active()) {
     try { folder.entries = await call('directory:list', tab.id, path); }
     catch { if (tab.folders.get(path) === folder) tab.folders.delete(path); }
   }));
-  if (tab.id === activeId) { renderFiles(); applyConfig(tab.config); deliverPendingPoke(); }
+  if (tab.id === activeId) { renderFiles(); renderTerminalPane(tab); applyConfig(tab.config); deliverPendingPoke(); }
   emit('refresh', tab);
 }
 async function navigate(directory, tab = active(), history = true, focusFiles = false) {
@@ -814,8 +896,6 @@ function renderShellDirectories(tab) {
     button.title = directory;
     button.setAttribute('aria-description', symbol);
   }
-  $('#terminal-cwd').textContent = promptPath(tab.cwd, tab);
-  $('#terminal-cwd').title = tab.cwd;
 }
 async function confirmAnchor(tab, directory) {
   return tab.config.values.ask_at !== 'true' || directory === tab.anchor ||
@@ -994,13 +1074,13 @@ async function closeTab(id = activeId) {
     if (!await mayReplace(tab)) return;
     await call('focus:close', id);
     const index = tabs.indexOf(tab);
-    if (!tab.chatTerminal || tab.file) {
-      closedTabs.push({ cwd: tab.cwd, file: tab.file?.path, focusView: focusViews.has(tab.focusView) ? 'document' : tab.focusView, showFiles: tab.showFiles, showTerminal: tab.showTerminal, index });
-      if (closedTabs.length > 30) closedTabs.shift();
-    }
+    closedTabs.push({ cwd: tab.cwd, file: tab.file?.path, focusView: focusViews.has(tab.focusView) ? 'document' : tab.focusView, showFiles: tab.showFiles, showTerminal: tab.showTerminal, index });
+    if (closedTabs.length > 30) closedTabs.shift();
     clearDocument(tab);
     disposeFocusView(tab);
     for (const session of tab.terminals) session.terminal.dispose();
+    tab.eternalSession?.terminal.dispose();
+    tab.eternalSession?.container.remove();
     tab.document.remove();
     tab.terminalElement.remove();
     tabs.splice(index, 1);
@@ -1191,12 +1271,14 @@ function settings() {
     const control = spec.type === 'boolean' ? toggle(key)
       : spec.choices ? `<select name="${key}">${Object.entries(spec.choices).map(([value, name]) =>
         `<option value="${value}" ${values[key] === value ? 'selected' : ''}>${name}</option>`).join('')}</select>`
+      : spec.type === 'text' ? `<input name="${key}" value="${escape(values[key] || '')}" autocomplete="off" spellcheck="false">`
       : number(key, spec.min, spec.max);
     return row(spec.label, spec.description, control);
   }).join('');
   const modeSetting = inSamuelMode() ? '<p>Samuel mode is active in this sandboxed session.</p>'
     : row('Free YHWH-ness', 'Choose Dawkins, Nietzsche, Genesis, or Exodus.', `<input type="range" name="energy" min="0" max="${freeMaximum}" value="${freeEnergy(values)}" aria-label="Free YHWH-ness">`);
-  const dialog = modal('Settings', `<form id="settings-form" class="settings-layout"><nav aria-label="Settings categories"><button type="button" data-category="appearance" aria-pressed="true">Appearance</button><button type="button" data-category="files" aria-pressed="false">Files & editor</button><button type="button" data-category="keys" aria-pressed="false">Keys</button><button type="button" data-category="presence" aria-pressed="false">Presence</button><button type="button" data-category="advanced" aria-pressed="false">Advanced</button></nav><div class="settings-content">
+  const eternalSettings = mobile ? '' : `<section data-section="eternal" hidden><h3>Eternal</h3>${fields('eternal')}<p class="muted">Changes apply to new Eternal sessions.${inSamuelMode() ? ' Samuel uses Codex with read-only tools.' : ''}</p></section>`;
+  const dialog = modal('Settings', `<form id="settings-form" class="settings-layout"><nav aria-label="Settings categories"><button type="button" data-category="appearance" aria-pressed="true">Appearance</button><button type="button" data-category="files" aria-pressed="false">Files & editor</button><button type="button" data-category="keys" aria-pressed="false">Keys</button><button type="button" data-category="presence" aria-pressed="false">Presence</button>${mobile ? '' : '<button type="button" data-category="eternal" aria-pressed="false">Eternal</button>'}<button type="button" data-category="advanced" aria-pressed="false">Advanced</button></nav><div class="settings-content">
     <section data-section="appearance"><h3>Appearance</h3>${row('Interface size', 'Text throughout the app, in pixels.', number('ui_font_size',14,24))}${row('Editor size', 'Give your words some room.', number('font_size',12,36))}${row('Terminal size', 'Shell text, in pixels.', number('terminal_font_size',12,28))}${boot.capabilities?.terminal === false ? '' : fields('terminal')}${window.YHWH?.three ? row('Impossible surfaces', 'Brief melting type and elastic windows. Paused while typing; respects reduced motion.', `<input type="checkbox" role="switch" name="spatial_effects" ${values.spatial_effects !== 'false' && !['0','false'].includes(values.motion) ? 'checked' : ''}>`) : ''}</section>
     <section data-section="files" hidden><h3>Files & editor</h3>${fields('files')}<p class="muted">Other attachments open with your system’s preferred app.</p><p class="muted">Markdown opens in Live Preview. Use Ctrl+E for Source, Ctrl+R for Reading, or choose a view from the toolbar. The language picker controls automatic syntax highlighting.</p><p class="muted">Click a folder to unfold it. Click it again or press Enter to enter it. Use Ctrl+1 for icons and Ctrl+2 for the list when Files has focus.</p></section>
     <section data-section="presence" hidden><h3>Presence</h3>${modeSetting}${fields('presence')}<p><button type="button" data-command="narrative">Continue the walk →</button></p><details class="divine-aside"><summary>Land registry</summary>${word('landRegistry')}</details></section>
@@ -1204,6 +1286,7 @@ function settings() {
       ${fields('keys')}
       ${keyControls.map(([id, spec]) => row(spec.label, spec.incremental ? 'Adjust the split a little.' : 'Step between hidden, split and maximized.', `<input name="key_${id}" value="${escape((values['key_' + id] || spec.key).replaceAll('/', '+'))}" autocomplete="off" spellcheck="false">`)).join('')}
     </section>
+    ${eternalSettings}
     <section data-section="advanced" hidden><h3>Advanced</h3><p class="muted">Ordinary shell configuration. Bring your own tools.</p>${row('Background', 'Image path', `<input name="bg" value="${escape(values.bg || '')}">`)}${row('Stylesheet', 'CSS path', `<input name="stylesheet" value="${escape(values.stylesheet || '')}">`)}${row('Plugins', 'Directory paths as a JSON array', `<input name="plugins" value="${escape(values.plugins || '[]')}">`)}${boot.interface === 'mobile' ? '' :
       row('Your email address', 'The sender address and where YHWH sends mail to you.', `<input type="email" name="mail_self" value="${escape(values.mail_self || '')}">`) +
       row('Outgoing mail command', 'A configured sendmail-compatible executable, such as /usr/sbin/sendmail.', `<input name="mail_transport" value="${escape(values.mail_transport || '')}">`)}<p><button type="button" data-edit-config>Edit rc file</button><button type="button" data-reload-config>Reload</button></p><small>${escape(tab.config.userDirectory)}/rc</small>${tab.config.warnings.map(w => `<p class="warning">${escape(w)}</p>`).join('')}</section>
@@ -1271,6 +1354,10 @@ function settings() {
       for (const group of Object.values(workspaceSettings)) for (const [key, spec] of Object.entries(group)) {
         const control = event.target.elements[key];
         if (spec.type === 'boolean' && control) data[key] = String(control.checked);
+      }
+      if ('backend_agent' in data) {
+        data.backend_agent = data.backend_agent.trim();
+        if (!data.backend_agent) throw new Error('Enter a backend agent executable.');
       }
       if (event.target.elements.spatial_effects) { data.spatial_effects = String(event.target.elements.spatial_effects.checked); data.motion = event.target.elements.spatial_effects.checked ? '1' : '0'; }
       const selectedEnergy = Number(data.energy);
@@ -1850,8 +1937,14 @@ const definitions = [
   ...Array.from({ length: 9 }, (_, index) => [`tab-${index + 1}`, index === 8 ? 'Last tab' : `Tab ${index + 1}`, `Ctrl+${index + 1}`, () => { const tab = tabs[index === 8 ? tabs.length - 1 : index]; if (tab) activate(tab.id); }]),
   ['hotkeys', 'Keyboard bindings', 'F12 / Alt+? / Ctrl+Alt+Shift+K', () => showHotkeys({ modal, active, call, refresh, commands, escape, notice, openFile, newTab, mobile: boot.interface === 'mobile', panelBindings: inheritedPanelBindings })],
   ['reload-keys', 'Reload configuration and keys', '', async () => { await call('config:reload'); await refresh(); notice('Configuration and keys reloaded.'); }],
-  ['terminal-copy', 'Copy terminal selection', 'Ctrl+Shift+C', () => navigator.clipboard.writeText(active().terminal.getSelection())],
-  ['terminal-paste', 'Paste into terminal', 'Ctrl+Shift+V', async () => bridge.terminal('write', { id: active().terminalId, data: await (bridge.readClipboard ? bridge.readClipboard() : navigator.clipboard.readText()) })],
+  ['terminal-copy', 'Copy terminal selection', 'Ctrl+Shift+C', () => {
+    const session = paneSession(active());
+    if (session) return navigator.clipboard.writeText(session.terminal.getSelection());
+  }],
+  ['terminal-paste', 'Paste into terminal', 'Ctrl+Shift+V', async () => {
+    const session = paneSession(active());
+    if (session && !session.exited) bridge.terminal('write', { id: session.id, data: await (bridge.readClipboard ? bridge.readClipboard() : navigator.clipboard.readText()) });
+  }],
   ['next-tab', ui("next-tab"), ui("ctrl-tab-ctrl-pagedown"), () => activate(tabs[(tabs.indexOf(active()) + 1) % tabs.length].id)],
   ['previous-tab', ui("previous-tab"), ui("ctrl-shift-tab-ctrl-pageup"), () => activate(tabs[(tabs.indexOf(active()) + tabs.length - 1) % tabs.length].id)],
   ['add-name', 'Add name', 'Ctrl+N', () => names.add()],
@@ -1880,10 +1973,10 @@ const definitions = [
     if (!tab.showTerminal) await revealTerminal(tab);
     else { tab.showTerminal = false; update(); if (restore) restoreFocus(tab); }
   }],
-  ['close-terminal', 'Close terminal', '', () => closeTerminal()],
+  ['close-terminal', 'Close terminal', '', () => closePaneSession()],
   ['expand-terminal', ui("expand-terminal"), ui("ctrl-shift-b"), async () => { const tab = active(), expanded = tab.expanded; movePanel('terminal', 'bottom'); await revealTerminal(tab); tab.expanded = expanded === 'terminal' ? '' : 'terminal'; update(); fitTerminal(); focusTerminal(tab); }],
   ['terminal-bottom', 'Dock terminal below document', '', async () => { movePanel('terminal', 'bottom'); active().expanded = ''; await revealTerminal(); }],
-  ['toggle-navigation', ui("toggle-files-and-terminal-together"), ui("ctrl-shift-d"), async () => { const tab = active(); const show = !(tab.showFiles || tab.showTerminal); if (show && boot.capabilities?.terminal !== false && !tab.terminals.length) await newTerminal(tab); tab.showFiles = show; tab.showTerminal = show && boot.capabilities?.terminal !== false; tab.expanded = ''; update(); if (tab.showTerminal) focusTerminal(tab); else focusCurrent(tab); requestAnimationFrame(fitTerminal); }],
+  ['toggle-navigation', ui("toggle-files-and-terminal-together"), ui("ctrl-shift-d"), async () => { const tab = active(); const show = !(tab.showFiles || tab.showTerminal); if (show && boot.capabilities?.terminal !== false && tab.terminalMode === 'terminal' && !tab.terminals.length) await newTerminal(tab); tab.showFiles = show; tab.showTerminal = show && boot.capabilities?.terminal !== false; tab.expanded = ''; update(); if (tab.showTerminal) focusTerminal(tab); else focusCurrent(tab); requestAnimationFrame(fitTerminal); }],
   ['focus-editor', ui("focus-editor"), 'Ctrl+Alt+1', () => { active().expanded = ''; focusView('document'); requestAnimationFrame(fitTerminal); }],
   ['focus-files', ui("focus-file-manager"), 'Ctrl+Alt+2', () => { active().showFiles = true; active().expanded = ''; update(); $('#file-list').focus(); }],
   ['focus-terminal', ui("focus-terminal"), 'Ctrl+Alt+3', () => {
@@ -1909,9 +2002,11 @@ const definitions = [
   ['forward', ui("forward"), ui("alt-right"), () => moveDirectoryHistory(1)],
   ['location', 'Edit location / clear focused terminal', ui("ctrl-l"), () => {
     const tab = active();
-    if (visible($('#terminal-panel')) && tab.terminalId) {
-      tab.terminal?.clear();
-      bridge.terminal('write', { id: tab.terminalId, data: '\x0c' });
+    if (visible($('#terminal-panel'))) {
+      const session = paneSession(tab);
+      if (!session || session.exited) return;
+      if (tab.terminalMode !== 'eternal') session.terminal.clear();
+      bridge.terminal('write', { id: session.id, data: '\x0c' });
       return;
     }
     tab.showFiles = true; tab.expanded = ''; update(); $('#location').focus(); $('#location').select();
@@ -1942,7 +2037,7 @@ const definitions = [
   ['about', ui("about-yhwh"), '', about], ['help', ui("help-and-keyboard-shortcuts"), ui("f1"), help],
   ['nsh-guide', 'NSH guide', '', () => nshGuide()],
   ['dictionary-help', 'Dictionary scopes', '', () => modal('Dictionary scopes', renderMarkdown(dictionaryHelp))],
-  ['chat-help', 'Chat in the terminal · help', '', chatHelp],
+  ['eternal-help', 'Eternal · help', '', eternalHelp],
   ['about-us', 'About Us', '', aboutUs], ['our-team', 'About Us › Our Team', '', ourTeam], ['roadmap', 'About Us › Roadmap', '', roadmap],
   ['seed-funding', 'Seed funding · give YHWH money', '', seedFunding],
   ['offerings', ui("offerings"), '', offerings], ['burnt', ui("burnt-offering-setup-guide"), '', burnt], ['piece', ui("piece-offering"), '', piece],
@@ -2219,23 +2314,9 @@ function progressWalk(id) {
   if (!(presence.enabled || active()?.config.values.narrative === 'true')) return;
   if (walk.find(item => !presence.steps.includes(item.id))?.id === id) { presence.steps.push(id); savePresence(); }
 }
-let chatPanel, chatView, openingChat;
-function chatHelp() {
+let chatPanel, chatView;
+function eternalHelp() {
   nshGuide('Talk with an agent');
-}
-function showChat() {
-  if (currentLevel().energy < 80) return;
-  if (boot.interface === 'mobile') return showChatPanel();
-  const tab = active();
-  if (tab.chatTerminal && !tab.terminals[0]?.exited) {
-    tab.expanded = 'terminal';
-    window.YHWH?.initial?.switchToUnix();
-    return revealTerminal(tab);
-  }
-  return openingChat ||= (async () => {
-    if (tab.chatTerminal) await closeTab(tab.id);
-    return newTab(tab.cwd, true);
-  })().finally(() => { openingChat = null; });
 }
 async function showChatPanel() {
   if (active().focusView === 'chat') { focusView('document', true); return; }
@@ -2269,19 +2350,34 @@ listeners.set('navigate', new Set([() => { receive('seed'); renderChat(); if (ac
 listeners.set('focus', new Set([() => { renderChat(); updateInboxBadge(); }]));
 
 const pendingTerminal = new Map(), startingTerminals = new Set();
+async function closePaneSession(tab = active()) {
+  if (tab.terminalMode !== 'eternal') return closeTerminal(tab.terminalId);
+  const session = tab.eternalSession;
+  if (!session || session.exited) return;
+  await call('terminal:close', tab.id, session.id);
+  endEternal(tab, session);
+}
+function endEternal(tab, session, code = 0) {
+  session.exited = true;
+  session.terminal.options.disableStdin = true;
+  if (code) tab.eternalError = `Session exited (${code}).`;
+  if (tab === active()) {
+    const wasFocused = session.element.contains(document.activeElement);
+    renderTerminalPane(tab);
+    if (wasFocused) focusTerminal(tab);
+  }
+}
 function terminalMessage(message) {
-  const tab = tabs.find(item => item.terminals.some(session => session.id === message.id));
+  const tab = tabs.find(item => item.eternalSession?.id === message.id || item.terminals.some(session => session.id === message.id));
   if (!tab) { if (startingTerminals.has(message.id)) { if (!pendingTerminal.has(message.id)) pendingTerminal.set(message.id, []); pendingTerminal.get(message.id).push(message); } else if (message.type === 'error') notice(message.message); return; }
-  const session = tab.terminals.find(item => item.id === message.id);
+  const eternal = tab.eternalSession?.id === message.id;
+  const session = eternal ? tab.eternalSession : tab.terminals.find(item => item.id === message.id);
   if (message.type === 'data') session.terminal.write(message.data);
-  if (message.type === 'prompt' && tab === active()) emit('shell-commands', tab);
+  if (message.type === 'prompt' && !eternal && tab === active()) emit('shell-commands', tab);
   if (message.type === 'cwd') session.cwd = message.cwd;
   if (message.type === 'exit') {
-    if (tab.chatTerminal && message.code !== 0) {
-      session.exited = true;
-      session.terminal.options.disableStdin = true;
-      session.terminal.write(`\r\nCodex exited (${message.code}). Choose Talk to YHWH to try again.\r\n`);
-    } else closeTerminal(message.id, true).catch(error => notice(error.message));
+    if (eternal) endEternal(tab, session, message.code);
+    else closeTerminal(message.id, true).catch(error => notice(error.message));
   }
   if (message.type === 'error') { notice(message.message); session.terminal.write(`\r\n${message.message}\r\n`); }
 }
@@ -2584,7 +2680,7 @@ document.addEventListener('wheel', rememberPane, { passive: true });
 
 function ownsNativeKey(event) {
   const target = event.target;
-  if (target.closest('#terminals, .initial-workbench')) return true;
+  if (target.closest('#terminals, #eternal-sessions, .initial-workbench')) return true;
   if (target.closest('input, textarea, select, [contenteditable="true"]'))
     return !/^F\d+$/.test(event.key);
   if (['Enter', ' '].includes(event.key) && target.closest('button, summary, a[href], [role="button"]')) return true;
@@ -2596,8 +2692,7 @@ function ownsNativeKey(event) {
 }
 function keysBlocked(event) {
   const menu = $('#directory-menu'), tab = active();
-  return !tab || (tab.chatTerminal && tab.terminalElement.contains(event.target))
-    || event.defaultPrevented || event.isComposing || !!document.querySelector('dialog[open]')
+  return !tab || event.defaultPrevented || event.isComposing || !!document.querySelector('dialog[open]')
     || (event.key === 'Tab' && !(event.ctrlKey || event.metaKey))
     || (typeof menu.showPopover === 'function' && menu.matches(':popover-open'));
 }
@@ -2620,6 +2715,7 @@ document.addEventListener('keydown', event => {
   const binding = bindingFor(tab.config, combo, context);
   const field = event.target.closest('input, textarea, select');
   if (binding && binding.kind !== 'disabled') {
+    if (event.target.closest('#eternal-sessions') && binding.kind !== 'panel' && !['terminal-copy', 'terminal-paste'].includes(binding.command)) return;
     const native = ownsNativeKey(event);
     if (binding.command === 'hotkeys' && combo === 'shift/slash' && native) return;
     if (binding.command === 'location' && field) return;
@@ -2671,7 +2767,8 @@ window.addEventListener('blur', () => document.body.classList.remove('mod-follow
 function resizer(selector, panel, position) {
   $(selector).onpointerdown = event => {
     const tab = active(), handle = event.currentTarget;
-    if (tab.expanded === panel) return;
+    if (event.button !== 0 || tab.expanded === panel) return;
+    event.preventDefault();
     const { element, minimum, maximum, property, axis } = panelSize(panel);
     const start = position(event), initial = element.getBoundingClientRect()[axis];
     handle.setPointerCapture(event.pointerId);
@@ -2696,7 +2793,9 @@ for (const [selector, area] of [['#navigation-area', 'left'], ['#right-panels', 
 
 (async () => {
   boot = await call('bootstrap'); words = boot.words; $('#higher-help').textContent = words.helpButton;
-  if (boot.terminalAppearance?.theme.background) $('#terminals').style.backgroundColor = boot.terminalAppearance.theme.background;
+  if (boot.terminalAppearance?.theme.background) {
+    $('#terminals').style.backgroundColor = $('#terminal-eternal').style.backgroundColor = boot.terminalAppearance.theme.background;
+  }
   installNHS(pluginAPI());
   $('#merch-shortcut').innerHTML = merch.links();
   try { await openRequest(boot.initial); } catch (error) { notice(error.message); if (!tabs.length) await newTab(boot.home); }
@@ -2713,7 +2812,7 @@ for (const [selector, area] of [['#navigation-area', 'left'], ['#right-panels', 
     Object.assign(boot, { home, samuel });
     update();
   };
-  window.YHWH.initial = installInitial(window.YHWH, { get home() { return boot.home; }, mobile, platform: boot.platform, call, promptPath, displayPath });
+  window.YHWH.initial = installInitial(window.YHWH, { get home() { return boot.home; }, mobile, platform: boot.platform, call, promptPath, displayPath, switchToUnix: () => setTerminalMode('terminal') });
   installLogos(window.YHWH, { mobile: boot.interface === 'mobile', call, modal, openBin: async (tab, directory) => {
     if (!withinPath(directory, tab.worldRoot || tab.systemRoot)) tab = await newTab(directory);
     tab.showFiles = true;

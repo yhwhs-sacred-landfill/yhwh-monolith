@@ -11,7 +11,7 @@ const { resolveConfig, configLocations, userDirectory, saveSettings, ancestors, 
 const keys = require('../../lib/keys.cjs');
 const { mail } = require('./mail.cjs');
 const { pieceOfferingDraft } = require('../../lib/mail-message.cjs');
-const { codexCommand } = require('./chat.cjs');
+const { eternalCommand } = require('../../lib/eternal.cjs');
 const { isSamuelRuntime } = require('../../lib/runtime-mode.cjs');
 const { userPrefix, initPrefix, installPath } = require('../../lib/user-prefix.cjs');
 const { installPaths } = require('../../lib/installation.cjs');
@@ -163,7 +163,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     focus.cwd = directory;
     publishTabs();
     await watchDirectory(focus);
-    if (!fromShell && focus.terminalId && !focus.codex) {
+    if (!fromShell && focus.terminalId) {
       host.send({ type: 'cd', id: focus.terminalId, cwd: await worlds.physical(focus, directory) });
     }
     const config = await configFor(directory);
@@ -202,10 +202,11 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     return path.join(await worlds.physical(focus, path.dirname(filename)), path.basename(filename));
   }
 
-  async function startTerminal(focus, id) {
-    if (typeof id !== 'string' || terminals.has(id)) throw new Error('Invalid terminal.');
-    const config = await configFor(focus.cwd);
-    const cwd = await worlds.physical(focus);
+  async function startTerminal(focus, id, eternal = false) {
+    if (typeof id !== 'string' || !id || terminals.has(id)) throw new Error('Invalid terminal.');
+    const { cwd: directory, worldRoot, worldName } = focus;
+    const config = await configFor(directory);
+    const cwd = await worlds.physical({ cwd: directory, worldRoot, worldName });
     const env = {
       ...config.environment, YHWH_USER_PREFIX: userPrefix(), YHWH_TAB: focus.id,
       YHWH_WINDOW: windowSession?.id, YHWH_TAB_ANCHOR: focus.anchor.filename,
@@ -213,12 +214,24 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       YHWH_INTERFACE: interfaceName, YHWH_THREE_DATA_DIR: three ? profile : '',
       PATH: [path.join(paths.root, 'bin'), config.environment.PATH || process.env.PATH].join(path.delimiter),
     };
-    const program = focus.codex ? { ...await codexCommand(cwd, env, samuel), readOnly: samuel } : undefined;
+    const { backend_agent: agent, backend_permissions: permissions, backend_reasoning: reasoning } = config.values;
+    const program = eternal ? await eternalCommand(cwd, env, {
+      agent, permissions, reasoning, readOnly: samuel,
+    }) : undefined;
     if (focuses.get(focus.id) !== focus) throw new Error('Closed tab.');
     if (terminals.has(id)) throw new Error('Invalid terminal.');
-    if ([...terminals.values()].includes(focus.id)) throw new Error(focus.codex ? 'This app tab already has a Codex session.' : 'This app tab already has a shell.');
-    terminals.set(id, focus.id); focus.terminalId = id;
-    host.send({ type: 'start', id, cwd, env, program });
+    const slot = eternal ? 'eternalId' : 'terminalId';
+    if (focus[slot]) throw new Error(eternal ? 'This tab already has an Eternal session.' : 'This tab already has a shell.');
+    terminals.set(id, focus.id);
+    focus[slot] = id;
+    host.send({ type: 'start', id, cwd, env: program?.env ? { ...env, ...program.env } : env,
+      program: program && { file: program.file, args: program.args, readOnly: samuel || permissions === 'read-only' } });
+  }
+
+  function forgetTerminal(id, focus) {
+    terminals.delete(id);
+    if (focus?.terminalId === id) focus.terminalId = null;
+    if (focus?.eternalId === id) focus.eternalId = null;
   }
 
   async function shellState(focus) {
@@ -336,7 +349,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     host.on('message', async message => {
       send('terminal', message);
       const focus = focuses.get(terminals.get(message.id));
-      if (message.type === 'exit') { terminals.delete(message.id); if (focus?.terminalId === message.id) focus.terminalId = null; }
+      if (message.type === 'exit') forgetTerminal(message.id, focus);
       if (message.type === 'cwd' && focus?.terminalId === message.id) {
         const { cwd } = message;
         if (focus.worldName === 'folder' && worlds.directory(focus, cwd) !== cwd) return;
@@ -352,10 +365,9 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     });
     handle('exodus:first-root', () => firstRoot(userDirectory(), url => shell.openExternal(url)));
     handle('shell:covenant', () => require('../../lib/cvnt.cjs').open());
-    async function newFocus(id, directory, codex = false) {
+    async function newFocus(id, directory) {
       if (typeof id !== 'string' || focuses.has(id)) throw new Error(ui("invalid-tab-"));
-      if (typeof codex !== 'boolean') throw new Error('Invalid terminal type.');
-      const focus = { id, cwd: path.resolve(directory), codex };
+      const focus = { id, cwd: path.resolve(directory) };
       focuses.set(id, focus);
       try {
         const result = await navigate(id, focus.cwd, true);
@@ -417,16 +429,19 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       const focus = focuses.get(id); if (!focus) throw new Error('Closed tab.');
       await startTerminal(focus, terminalId);
     });
+    handle('eternal:open', async (id, terminalId) => {
+      const focus = focuses.get(id); if (!focus) throw new Error('Closed tab.');
+      await startTerminal(focus, terminalId, true);
+    });
     handle('terminal:close', (id, terminalId) => {
       if (terminals.get(terminalId) !== id) return;
-      terminals.delete(terminalId); host.send({ type: 'close', id: terminalId });
-      if (focuses.get(id)?.terminalId === terminalId) focuses.get(id).terminalId = null;
+      forgetTerminal(terminalId, focuses.get(id));
+      host.send({ type: 'close', id: terminalId });
     });
     handle('shell:prefix', (id, action) => shellPrefix(focuses.get(id), action));
     handle('terminal:run', async (id, source) => {
       const focus = focuses.get(id);
       if (!focus?.terminalId) throw new Error('Open this tab’s shell first.');
-      if (focus.codex) throw new Error('Open a shell tab to run a shell command.');
       if (typeof source !== 'string' || !source.trim() || source.includes('\0') || Buffer.byteLength(source) > 16000) throw new Error('Enter a shell command up to 16 KB.');
       host.send({ type: 'run', id: focus.terminalId, source });
     });
@@ -466,7 +481,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       const config = await configFor(cwd);
       return worlds.list({ ...focus, cwd }, config.values.show_hidden === 'true');
     });
-    handle('chat', () => { throw new Error('Choose Talk to YHWH to open Codex in the terminal.'); });
+    handle('chat', () => { throw new Error('Choose Eternal from the terminal pane menu to start a conversation.'); });
     handle('file:read', async filename => {
       const logical = path.resolve(filename);
       // The target supplies relative links and language detection; the tab keeps the path the user opened.

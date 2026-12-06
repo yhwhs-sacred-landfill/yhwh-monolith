@@ -164,8 +164,9 @@ module.exports=async function initialUI(page,artifacts) {
   assert.equal(await page.evaluate(()=>window.YHWH.active().cwd),'/initial-live-test');
   await page.evaluate(()=>window.YHWH.initial.run('chroot --leave'));
   await page.evaluate(()=>window.YHWH.run('mobile-connect'));
-  assert.match(await page.locator('#mobile-dialog').textContent(), /codex login/);
-  assert.match(await page.locator('#mobile-dialog').textContent(), /offline workspace help/);
+  assert.match(await page.locator('#mobile-dialog').textContent(), /choose Eternal in the Terminal/);
+  assert.match(await page.locator('#mobile-dialog').textContent(), /codex-login/);
+  assert.match(await page.locator('#mobile-dialog').textContent(), /offline-workspace-help/);
   await page.screenshot({path:path.join(artifacts,'initial-connect.png')});
   await page.locator('#mobile-dialog header button').click();
   // Recreate bridge and WebView: aliases, gestures and ordinary ~/bin files survive.

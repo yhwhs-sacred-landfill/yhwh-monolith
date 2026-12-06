@@ -45,6 +45,10 @@ async function main([action, ...args]) {
     return detect(filename, Buffer.from(readFileSync(0, 'utf8')), config.values, rules.join('\n'));
   }
   if (action === 'initial') return (await import('../lib/terminal-initial.mjs')).initial(JSON.parse(readFileSync(0, 'utf8')));
+  if (action === 'eternal') {
+    const { cwd, env, options } = JSON.parse(readFileSync(0, 'utf8'));
+    return require('../lib/eternal.cjs').eternalCommand(cwd, env, options);
+  }
   if (action === 'key:run') {
     const input = readFileSync(0, 'utf8');
     return keys.program(args[0], [], { cwd: process.cwd(), env: process.env, input });

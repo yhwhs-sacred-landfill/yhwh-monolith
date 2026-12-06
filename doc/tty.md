@@ -115,11 +115,13 @@ read the welcome passages, or try the Pro and Elite previews. The terminal
 reader links to the original Nietzsche Family Circus. The palette uses the
 same level copy and Stripe guide as the desktop.
 
-Choose **Chat** in the command palette or type `:chat` from Files to run
-interactive Codex in the Terminal pane in your current folder. Codex handles
-sign-in, approvals, and its own keyboard shortcuts. F6 maximizes the pane and
-Alt+W closes Chat. **Saved conversations** opens older Shaddai transcripts from
-the current folder.
+Choose **Eternal** in the Terminal header or command palette, or type
+`:eternal` from Files. It opens the configured backend in the current folder.
+Choose **Terminal** or press Alt+3 to return to the shell while Eternal keeps
+running. F6 maximizes the pane and Alt+W closes the session.
+**Settings → Eternal** sets the backend agent, permissions, and reasoning.
+The defaults are Codex, YOLO mode, and Maximum. Samuel uses read-only Codex.
+**Saved conversations** opens older Shaddai transcripts from the current folder.
 
 Shaddai has its own [package and install guide](../lib/shaddai/README.md).
 The package also provides the `el-shaddai` launcher.

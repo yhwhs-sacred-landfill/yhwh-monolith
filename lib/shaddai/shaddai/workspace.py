@@ -181,6 +181,7 @@ class Tab:
     identifier: str = field(default_factory=lambda: uuid4().hex)
     shells: list[Shell] = field(default_factory=list)
     programs: dict[str, Shell] = field(default_factory=dict)
+    terminal_mode: str = "terminal"
     shell_index: int = 0
     pending_save: asyncio.TimerHandle | None = None
     save_paused: bool = False
@@ -276,7 +277,7 @@ class Workspace:
         self.terminal = TerminalControl(lambda: self.shell, lambda: self.focus("terminal"),
                                         lambda: self.layout.current_control is self.terminal, mouse_enabled)
         self.program_controls = {
-            pane: TerminalControl(lambda pane=pane: self.tab.programs.get(pane), partial(self.focus, pane),
+            pane: TerminalControl(lambda pane=pane: self.pane_program(pane), partial(self.focus, pane),
                                   lambda pane=pane: self.layout.current_control is self.program_controls[pane], mouse_enabled)
             for pane in PANES
         }
@@ -304,8 +305,15 @@ class Workspace:
     def shell_index(self, index):
         self.tab.shell_index = index
 
+    @staticmethod
+    def program_slot(pane, tab):
+        return tab.terminal_mode if pane == "terminal" else pane
+
+    def pane_program(self, pane):
+        return self.tab.programs.get(self.program_slot(pane, self.tab))
+
     def control(self, pane):
-        if pane in self.tab.programs:
+        if self.pane_program(pane):
             return self.program_controls[pane]
         if pane == "editor" and self.reading:
             return self.reader.control
@@ -331,7 +339,7 @@ class Workspace:
         def with_program(pane, normal, **size):
             program = HSplit([bar(partial(self.program_bar, pane)),
                               Window(self.program_controls[pane], style="class:terminal", wrap_lines=False)], **size)
-            return DynamicContainer(lambda: program if pane in self.tab.programs else normal)
+            return DynamicContainer(lambda: program if self.pane_program(pane) else normal)
 
         def file_columns():
             return Dimension.exact(self.file_width())
@@ -478,8 +486,8 @@ class Workspace:
                 self.add_shell(self.browser.cwd)
             self.shell.fit(*self.terminal.size, app.invalidate)
         for pane, control in self.program_controls.items():
-            if control.size:
-                self.tab.programs[pane].fit(*control.size, app.invalidate)
+            if control.size and (shell := self.pane_program(pane)):
+                shell.fit(*control.size, app.invalidate)
 
     def publish_tab_session(self):
         rows = []
@@ -673,11 +681,19 @@ class Workspace:
                 parts.append(("class:muted", f"  {label(parent)}"))
         return parts
 
-    def shell_bar(self):
-        parts = [("class:heading", " Terminal ")]
+    def terminal_modes(self):
+        mode = self.tab.terminal_mode
+        parts = [("class:heading" if mode == "terminal" else "", " Terminal ", clickable(self.show_terminal))]
         if self.config.yhwh.bridge:
-            parts.extend([("", " Initial ", clickable(partial(self.attempt, self.initial_prompt))),
-                          ("", " Add name ", clickable(self.add_name))])
+            parts.append(("", " Initial ", clickable(partial(self.attempt, self.initial_prompt))))
+        parts.append(("class:heading" if mode == "eternal" else "", " Eternal ",
+                      clickable(partial(self.attempt, self.eternal_terminal))))
+        return parts
+
+    def shell_bar(self):
+        parts = self.terminal_modes()
+        if self.config.yhwh.bridge:
+            parts.append(("", " Add name ", clickable(self.add_name)))
         for index, shell in enumerate(self.shells):
             style = "class:active" if shell is self.shell else ""
             mark = " (exited)" if shell.exited else ""
@@ -691,13 +707,16 @@ class Workspace:
         return parts
 
     def program_bar(self, pane):
-        shell = self.tab.programs[pane]
+        shell = self.pane_program(pane)
         code = f" · Exit {shell.returncode}" if shell.returncode is not None else ""
-        return [
-            ("class:heading", " × ", clickable(partial(self.close_program, pane))),
-            ("class:active" if self.pane == pane else "", f" {label(shell.program)}{code} ",
-             clickable(partial(self.focus, pane))),
-        ]
+        parts = self.terminal_modes() if pane == "terminal" else []
+        parts.append(("class:heading", " × ", clickable(partial(self.close_program, pane))))
+        if self.program_slot(pane, self.tab) != "eternal":
+            parts.append(("class:active" if self.pane == pane else "", f" {label(shell.program)}{code} ",
+                          clickable(partial(self.focus, pane))))
+        elif code:
+            parts.append(("", code))
+        return parts
 
     @staticmethod
     def tab_position(fragments):
@@ -717,12 +736,12 @@ class Workspace:
             return " " + label(self.message)
         if self.quoted:
             return " Next key goes directly to the pane"
-        if program := self.tab.programs.get(self.pane):
+        if program := self.pane_program(self.pane):
             if program.exited:
                 result = f"Exit {program.returncode}   " if program.returncode is not None else ""
                 details = f"{result}Enter Back   q Back"
-            elif program is self.codex_program:
-                return " Alt+W Close Chat   F6 Maximize or restore   F10 Quit Shaddai"
+            elif self.pane == "terminal" and self.tab.terminal_mode == "eternal":
+                return " Alt+W Close Eternal   F6 Maximize or restore   F10 Quit Shaddai"
             else:
                 details = f"{self.hint('close_shell') or '×'} Close program   Alt+1/2/3 Switch pane"
         elif self.reading and self.pane == "editor":
@@ -801,6 +820,10 @@ class Workspace:
         else:
             self.focus("terminal")
 
+    def show_terminal(self):
+        self.tab.terminal_mode = "terminal"
+        self.focus("terminal")
+
     def restore_pane(self):
         for pane in (*self.tab.pane_path, "editor", "files", "terminal"):
             if self.visible(pane):
@@ -816,7 +839,7 @@ class Workspace:
 
     def clear_terminal(self):
         if self.visible("terminal"):
-            if shell := self.tab.programs.get("terminal") or self.shell:
+            if shell := self.pane_program("terminal") or self.shell:
                 shell.write("\x0c")
         else:
             self.browser.location()
@@ -1294,14 +1317,14 @@ class Workspace:
 
     def new_shell(self):
         self.add_shell(self.browser.cwd)
-        self.focus("terminal")
+        self.show_terminal()
 
     def switch_shell(self, index):
         self.shell_index = index % len(self.shells)
         shell = self.shell
         if shell.hooked:
             self.shell_directory(self.tab, shell, shell.cwd)
-        self.focus("terminal")
+        self.show_terminal()
 
     def close_shell(self):
         if self.shell:
@@ -1311,7 +1334,7 @@ class Workspace:
             self.toggle_terminal()
 
     def close_pane_session(self):
-        if self.pane in self.tab.programs:
+        if self.pane_program(self.pane):
             self.close_program()
         else:
             self.close_shell()
@@ -1327,27 +1350,34 @@ class Workspace:
         self.open_program([command, "-ic", source], env, title or source, pane=pane,
                           startup=startup, interactive=interactive)
 
-    def open_program(self, argv, env, title, *, pane=None, startup=None, interactive=()):
+    def open_program(self, argv, env, title, *, pane=None, startup=None, interactive=(), eternal=False):
         pane, tab = pane or self.pane, self.tab
-        if previous := tab.programs.get(pane):
+        slot = "eternal" if eternal else pane
+        if previous := tab.programs.get(slot):
             if not previous.exited:
                 raise ValueError(f"Close the running program with {self.hint('close_shell') or '×'} first.")
             previous.close()
 
         def finished(shell):
-            if shell.returncode == 0 and shell.terminal.used_alternate and tab.programs.get(pane) is shell:
-                self.close_program(pane, tab)
+            if shell.returncode == 0 and shell.terminal.used_alternate and tab.programs.get(slot) is shell:
+                self.close_program(pane, tab, slot=slot)
 
-        tab.programs[pane] = Shell(0, argv[0], self.browser.physical(self.browser.cwd),
-                                   self.config["terminal"]["scrollback"], environment=env, startup=startup,
-                                   interactive=interactive, argv=argv, program=title, on_exit=finished)
+        tab.programs[slot] = Shell(0, argv[0], self.browser.physical(self.browser.cwd),
+                                  self.config["terminal"]["scrollback"], environment=env, startup=startup,
+                                  interactive=interactive, argv=argv, program=title, on_exit=finished)
+        if pane == "terminal":
+            tab.terminal_mode = slot
         self.focus(pane)
 
-    def close_program(self, pane=None, tab=None):
+    def close_program(self, pane=None, tab=None, *, slot=None):
         pane, tab = pane or self.pane, tab or self.tab
-        if shell := tab.programs.pop(pane, None):
+        active_slot = self.program_slot(pane, tab)
+        slot = slot or active_slot
+        if shell := tab.programs.pop(slot, None):
             shell.close()
-        if tab is self.tab:
+        if slot == "eternal" and slot == active_slot:
+            tab.terminal_mode = "terminal"
+        if tab is self.tab and slot == active_slot:
             self.browser.refresh()
             control = self.program_controls[pane]
             if self.return_focus is control:
@@ -1502,7 +1532,8 @@ class Workspace:
                   ":cd PATH   Change folder", ":open PATH   Open a file",
                   ":add-name   Create a place or thing", ":places   Browse or enable prefixes",
                   ":run COMMAND   Run a program in Files", ":!COMMAND   Run in the live shell",
-                  ":chat   Open interactive Codex here",
+                  ":eternal   Open Eternal here",
+                  ":terminal   Return to the shell",
                   ":play FILE [FILE ...]   Play a list of videos", ":demo   Open the pixel demos",
                   "", "Panes and tabs"]
         for action, description, _, _ in self.commands:
@@ -2189,6 +2220,8 @@ class Workspace:
                     label: partial(self.apply_shared_setting, key, value) for value, label in choices.items()})
             if spec.get("type") == "boolean":
                 return partial(self.shared_setting, key, spec["label"], VALUES[key], ("true", "false"))
+            if spec.get("type") == "text":
+                return partial(self.shared_setting, key, spec["label"], VALUES[key])
             def validate(value):
                 if not value.isdecimal() or not spec["min"] <= int(value) <= spec["max"]:
                     raise ValueError(f'Enter a whole number from {spec["min"]} to {spec["max"]}.')
@@ -2244,6 +2277,7 @@ class Workspace:
                 **self.common_settings("terminal"),
                 "--prefix": self.prefix_menu,
             }),
+            "Eternal": lambda: self.pick("Eternal", self.common_settings("eternal")),
             "Presence": lambda: self.pick("Presence", {
                 "Amount of YHWH (0–100)": partial(self.shared_setting, "energy", "Amount of YHWH", "100"),
                 **self.common_settings("presence"),
@@ -2522,35 +2556,67 @@ class Workspace:
         self.show(verse["reference"], "\n\n".join((verse["english"], verse["original"], self.services.commentary(verse))),
                   back=partial(self.verse_list, verse["book"], verse["chapter"]))
 
-    @property
-    def codex_program(self):
-        program = self.tab.programs.get("terminal")
-        return program if program and program.program == "Codex" else None
-
-    def codex_terminal(self):
-        if (program := self.codex_program) and not program.exited:
+    def eternal_terminal(self):
+        if (program := self.tab.programs.get("eternal")) and not program.exited:
+            self.tab.terminal_mode = "eternal"
             self.focus("terminal")
             return
+        cwd = self.browser.physical(self.browser.cwd)
         _, env, _, _ = self.shell_settings()
-        command = env.get("YHWH_CODEX") or self.config["agent"]["codex"]
-        if os.path.dirname(command):
-            command = str(self.browser.physical(self.browser.cwd) / Path(command).expanduser())
-        if not (executable := shutil.which(command, path=env.get("PATH"))):
-            self.show("Chat", "Install the Codex CLI on your PATH, then open Chat again.")
-            return
-
-        argv = [executable]
-        try:
-            instructions = (runtime_root() / "etc/chat/AGENTS.md").read_text(encoding="utf-8")
-            argv.extend(["-c", "developer_instructions=" + json.dumps(instructions, ensure_ascii=False)])
-        except (OSError, UnicodeError):
-            pass
-        if self.services.samuel:
-            argv.extend(["--sandbox", "read-only", "--ask-for-approval", "never"])
+        values = self.config.yhwh.values
+        options = {key: values.get(f"backend_{key}", VALUES[f"backend_{key}"])
+                   for key in ("agent", "permissions", "reasoning")}
+        options["readOnly"] = self.services.samuel
+        launch_env = {"PATH": env.get("PATH", os.defpath),
+                      "YHWH_CODEX": os.path.expanduser(env.get("YHWH_CODEX") or self.config["agent"]["codex"])}
+        if bridge := self.config.yhwh.bridge:
+            request = json.dumps({"cwd": str(cwd), "env": launch_env, "options": options}).encode()
+            command = call(bridge, "eternal", data=request)
+        else:
+            command = self.standalone_eternal_command(cwd, launch_env, options)
+        env.update(command.get("env", {}))
+        if options["readOnly"]:
             for key in ("YHWH_APP_CONTROL", "YHWH_APP_MAILBOX", "YHWH_MAILBOX", "YHWH_TTY_SOCKET", "YHWH_WINDOW",
                         "YHWH_TAB", "YHWH_TAB_ANCHOR", "YHWH_CWAT", "YHWH_NAVIGATION_FILE"):
                 env.pop(key, None)
-        self.open_program(argv, env, "Codex", pane="terminal")
+        self.open_program([command["file"], *command["args"]], env, "Eternal", pane="terminal", eternal=True)
+
+    @staticmethod
+    def standalone_eternal_command(cwd, env, options):
+        """Keep the Eternal launcher available in the Python-only package."""
+        agent, permissions, reasoning = (options[key] for key in ("agent", "permissions", "reasoning"))
+        if options["readOnly"]:
+            agent, permissions = "codex", "read-only"
+        access = {
+            "read-only": ["--sandbox", "read-only", "--ask-for-approval", "never"],
+            "workspace-write": ["--sandbox", "workspace-write", "--ask-for-approval", "on-request"],
+            "yolo": ["--dangerously-bypass-approvals-and-sandbox"],
+        }
+        if permissions not in access:
+            raise ValueError("Invalid backend permissions.")
+        if reasoning not in ("low", "medium", "high", "maximum"):
+            raise ValueError("Invalid backend reasoning.")
+        name = env["YHWH_CODEX"] if agent == "codex" else agent
+        search = os.pathsep.join(str(cwd / entry) for entry in env["PATH"].split(os.pathsep))
+        executable = shutil.which(str(cwd / name) if os.path.dirname(name) else name, path=search)
+        if not executable:
+            raise ValueError(f"Install the Eternal backend {name} on PATH or set Backend agent to its executable path.")
+        instruction_file = runtime_root() / "etc/chat/AGENTS.md"
+        if agent != "codex":
+            return {"file": executable, "args": [], "env": {
+                "YHWH_BACKEND_PERMISSIONS": permissions, "YHWH_BACKEND_REASONING": reasoning,
+                "YHWH_AGENT_INSTRUCTIONS": str(instruction_file),
+            }}
+        args = []
+        try:
+            instructions = instruction_file.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            instructions = ""
+        if instructions.strip():
+            args.extend(["-c", "developer_instructions=" + json.dumps(instructions, ensure_ascii=False)])
+        effort = "max" if reasoning == "maximum" else reasoning
+        args.extend(["-c", "model_reasoning_effort=" + json.dumps(effort), *access[permissions]])
+        return {"file": executable, "args": args}
 
     def saved_conversations(self):
         directory = self.browser.physical(self.browser.cwd)
@@ -2559,7 +2625,7 @@ class Workspace:
                             for item in state.get("messages", []))
         if draft := state.get("draft"):
             text += f"\n\n## Draft\n{draft}"
-        self.show("Saved conversations", text or "No archived messages in this directory. Use Chat for Codex sessions.")
+        self.show("Saved conversations", text or "No archived messages in this directory. Open Eternal for a live session.")
 
     def workflow(self, name):
         if not self.config.library.command:
@@ -2569,7 +2635,7 @@ class Workspace:
     def run_shell(self, source):
         if "terminal" in self.tab.programs:
             raise ValueError("Close the Terminal program before sending a command to its shell.")
-        self.focus("terminal")
+        self.show_terminal()
         if self.shell and self.shell.exited:
             self.close_shell()
             self.focus("terminal")
@@ -2590,7 +2656,7 @@ class Workspace:
 
         def invoke(source=None):
             request = {"home": str(Path.home()), "cwd": str(self.browser.cwd), "root": str(self.shell_root) if self.shell_root != Path("/") else None,
-                       "anchor": str(self.tab.anchor), "commands": [command for command in self.key_actions() if command != "initial"]}
+                       "anchor": str(self.tab.anchor), "commands": [command for command in self.key_actions() if command not in ("initial", "chat")]}
             if source is not None:
                 request["source"] = source
             return call(bridge, "initial", data=json.dumps(request).encode())
@@ -2654,8 +2720,10 @@ class Workspace:
                 self.palette()
             elif command == "settings" and not argument:
                 self.settings()
-            elif command == "chat" and not argument:
-                self.codex_terminal()
+            elif command in ("eternal", "chat") and not argument:
+                self.eternal_terminal()
+            elif command == "terminal" and not argument:
+                self.show_terminal()
             elif command == "initial":
                 self.initial_prompt()
             elif command in ("q", "quit") and not argument:
@@ -2707,7 +2775,8 @@ class Workspace:
             "dictionary-help": self.dictionary_help,
             "palette": self.palette, "settings": self.settings, "refresh": self.refresh,
             "initial": self.initial_prompt, "language": self.choose_language,
-            "add-name": self.add_name, "places": self.places_menu, "chat": self.codex_terminal,
+            "add-name": self.add_name, "places": self.places_menu, "eternal": self.eternal_terminal,
+            "chat": self.eternal_terminal,
             "save": self.save, "save-as": partial(self.save, as_new=True), "view-mode": self.view_mode,
             "markdown-source": self.markdown_source, "follow-editor-link": self.follow_cursor_link,
             "new-tab": self.new_tab, "close-tab": self.close_document, "reopen-tab": self.reopen_tab,
@@ -2859,6 +2928,7 @@ class Workspace:
             ("focus_files", "Focus files", lambda: self.focus("files"), True),
             ("focus_editor", "Focus document", lambda: self.focus("editor"), True),
             ("focus_terminal", "Focus terminal", lambda: self.focus("terminal"), True),
+            (None, "Terminal · shell", self.show_terminal, True),
             (None, "cvnt · Covenant · Open a root shell", lambda: self.tty_command(self.yhwh_command("cvnt")), True),
             ("focus_next", "Focus next pane", self.cycle_focus, True),
             ("focus_previous", "Focus previous pane", partial(self.cycle_focus, -1), True),
@@ -2899,7 +2969,7 @@ class Workspace:
             (None, "Play YHWH song", self.play_mode_song, True),
             (None, "Piece offering · compose email", self.piece_offering, True),
             (None, "Seed funding", self.seed_funding, True),
-            (None, "Chat", self.codex_terminal, True),
+            (None, "Eternal", self.eternal_terminal, True),
             (None, "Saved conversations", self.saved_conversations, True),
             (None, "Browse We The Nameless", self.verses, True),
             (None, "About YHWH", self.about, True),
@@ -2944,7 +3014,7 @@ class Workspace:
         answering = Condition(lambda: self.answer_action is not None)
         terminal = Condition(lambda: self.layout.current_control is self.terminal)
         program = Condition(lambda: self.layout.current_control is self.program_controls[self.pane])
-        codex = program & Condition(lambda: self.pane == "terminal" and self.codex_program is not None)
+        eternal = program & Condition(lambda: self.pane == "terminal" and self.tab.terminal_mode == "eternal")
         in_pty = terminal | program
         helping = Condition(lambda: self.help_return is not None)
         capturing = Condition(lambda: self.capturing_key)
@@ -3004,12 +3074,12 @@ class Workspace:
             self.zoom = None
 
         def scroll(event):
-            if shell := self.tab.programs.get(self.pane) if program() else self.shell:
+            if shell := self.pane_program(self.pane) if program() else self.shell:
                 shell.scroll(event.key_sequence[-1].key == Keys.ShiftPageUp)
 
         def send(event):
             self.quoted = False
-            if shell := self.tab.programs.get(self.pane) if program() else self.shell:
+            if shell := self.pane_program(self.pane) if program() else self.shell:
                 key = event.key_sequence[-1].key
                 if shell.program and shell.exited and key in ("q", Keys.ControlM):
                     self.close_program()
@@ -3039,8 +3109,8 @@ class Workspace:
         for key in single_keys:
             keys.add(key, filter=in_pty)(send)
         keys.add("escape", Keys.Any, filter=in_pty)(send)
-        keys.add("s-pageup", filter=in_pty & ~codex & ~Condition(lambda: self.quoted))(scroll)
-        keys.add("s-pagedown", filter=in_pty & ~codex & ~Condition(lambda: self.quoted))(scroll)
+        keys.add("s-pageup", filter=in_pty & ~eternal & ~Condition(lambda: self.quoted))(scroll)
+        keys.add("s-pagedown", filter=in_pty & ~eternal & ~Condition(lambda: self.quoted))(scroll)
         keys.add(Keys.Any, filter=in_pty & Condition(lambda: self.quoted), eager=True)(send)
         for key in single_keys[1:]:
             keys.add(key, filter=in_pty & Condition(lambda: self.quoted), eager=True)(send)
@@ -3067,7 +3137,7 @@ class Workspace:
 
         def default_key(combination, active, handler):
             active &= ~reserved.get(tuple(combination), Condition(lambda: False))
-            keys.add(*combination, filter=active & ~codex)(handler)
+            keys.add(*combination, filter=active & ~eternal)(handler)
 
         def bind(action, handler, available_in_shell=False):
             active = ~Condition(lambda: self.quoted)
@@ -3148,11 +3218,14 @@ class Workspace:
                     message = (f"{command} is unavailable in Shaddai." if command else
                                f"{binding.path} needs a graphical JavaScript host or an executable key file.")
                     handler = partial(setattr, self, "message", message)
-                active = contexts[context] & ~codex & ~answering & ~Condition(lambda: self.quoted)
+                active = contexts[context] & ~answering & ~Condition(lambda: self.quoted)
+                panel = binding.kind == "panel"
+                if not panel:
+                    active &= ~eternal
                 if command not in ("help", "quit"):
                     active &= ~helping
                 if command not in pty_commands:
-                    active &= ~program
+                    active &= (~program | eternal) if panel else ~program
                 if binding.path.name != ".bshrc" and binding.name in emacs_keys:
                     active &= ~emacs
                 if binding.name == "shift/slash" and context in {"editor", "markdown", "terminal"}:
@@ -3165,10 +3238,12 @@ class Workspace:
                         fallback &= ~browsing
                     keys.add(*combination, filter=fallback)(lambda event, handler=handler: self.attempt(handler))
 
-        # Keep workspace escape and display controls while Codex owns its input.
-        keys.add("escape", "w", filter=codex)(lambda event: self.close_program())
-        keys.add("f6", filter=codex)(lambda event: self.maximize("terminal"))
-        keys.add("f10", filter=codex)(lambda event: self.quit())
+        # Preserve the workspace controls while the backend owns its input.
+        keys.add("escape", "w", filter=eternal)(lambda event: self.close_program())
+        keys.add("escape", "3", filter=eternal)(lambda event: self.show_terminal())
+        keys.add("escape", "p", filter=eternal)(lambda event: self.palette())
+        keys.add("f6", filter=eternal)(lambda event: self.maximize("terminal"))
+        keys.add("f10", filter=eternal)(lambda event: self.quit())
 
         def cut_line(event):
             buffer = self.tab.editor.buffer

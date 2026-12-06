@@ -358,7 +358,7 @@ async function main() {
         await page.screenshot({ path: path.join(deviceArtifacts, 'failure.png') }); throw error;
       }
       await require('../../test/initial-ui.cjs')(page, deviceArtifacts);
-      await page.evaluate(() => window.YHWH.run('chat'));
+      await page.evaluate(() => window.YHWH.run('eternal'));
       const help = page.locator('[data-panel=yhwh-chat]');
       await help.getByRole('textbox', { name: 'Message YHWH' }).fill('Where am I?');
       await help.getByRole('button', { name: 'Send', exact: true }).click();
@@ -367,11 +367,11 @@ async function main() {
       await require('../../test/levels-ui.cjs')(page, path.join(deviceArtifacts, 'yue.png'));
       await page.reload(); await page.waitForFunction(() => window.YHWH?.commands.has('mobile-tabs'));
       assert.equal(await page.locator('body').getAttribute('data-level'), 'yue');
-      await page.evaluate(() => window.YHWH.run('chat'));
+      await page.evaluate(() => window.YHWH.run('eternal'));
       await help.getByRole('button', { name: 'History', exact: true }).click();
       await help.getByRole('navigation', { name: 'Chat history' }).getByRole('button', { name: 'Where am I?' }).click();
       await help.getByRole('log').getByText(/You’re in \/, Abe/).waitFor();
-      await help.getByRole('button', { name: /New chat/ }).click();
+      await help.getByRole('button', { name: /New conversation/ }).click();
       await help.getByRole('log').getByText(/^Josh\. Ask where you are/).waitFor();
       await help.getByRole('textbox', { name: 'Message YHWH' }).fill('Do you remember Jericho?');
       await help.getByRole('button', { name: 'Send', exact: true }).click();

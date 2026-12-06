@@ -18,7 +18,7 @@ module.exports = async function checkLevels(page, screenshot) {
       '#files', '#file-filter', '.document-toolbar', '.document-toolbar > div', '#documents',
       '.document-content:not([hidden]) .welcome .logo-signature', '.document-content:not([hidden]) .welcome h1',
       '.document-content:not([hidden]) .welcome-intro', '.document-content:not([hidden]) .welcome-actions',
-      '.document-content:not([hidden]) .level-copy', '.document-content:not([hidden]) .welcome-bottom', '#divine-footnote',
+      '.document-content:not([hidden]) .level-copy', '#divine-footnote',
     ];
     return Object.fromEntries(selectors.map(selector => {
       const element = document.querySelector(selector), { x, y, width, height } = element.getBoundingClientRect();

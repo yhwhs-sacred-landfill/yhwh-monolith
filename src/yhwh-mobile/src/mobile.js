@@ -195,7 +195,7 @@ export function installMobile(app, storage) {
   function menu(title, entries) {
     const dialog = sheet(title), content = dialog.querySelector('.mobile-sheet-content');
     for (const [label, id] of entries) {
-      if (id === 'chat' && !app.commands.has(id)) continue;
+      if (id === 'eternal' && !app.commands.has(id)) continue;
       const button = document.createElement('button');
       button.textContent = label;
       button.onclick = () => { dialog.close(); app.run(id); };
@@ -207,7 +207,7 @@ export function installMobile(app, storage) {
     const locations = android ? [[sharedLabel(), 'mobile-shared-storage'], ['App files', 'mobile-app-files']]
       : ios ? [['Open folder…', 'mobile-open-folder']] : [];
     const leave = app.active().worldRoot ? [['Leave folder root', 'leave-world']] : [];
-    menu('YHWH', [...locations, ['Places', 'places'], ['Find a file', 'open-file'], ['Talk to YHWH', 'chat'], ['Shell directories (~ . @ /)', 'shell-directory-help'], ...leave, ['Commands', 'palette'], ['Settings', 'settings'], ['Help and shortcuts', 'help'], ['Keyboard bindings', 'hotkeys'], ['In the margins', 'margins'], ['Inbox', 'inbox'], ['Import files…', 'mobile-import'], ['Export or share file…', 'mobile-share'], ['Files and backups', 'mobile-guide']]).append(merchShortcut);
+    menu('YHWH', [...locations, ['Places', 'places'], ['Find a file', 'open-file'], ['Eternal', 'eternal'], ['Shell directories (~ . @ /)', 'shell-directory-help'], ...leave, ['Commands', 'palette'], ['Settings', 'settings'], ['Help and shortcuts', 'help'], ['Keyboard bindings', 'hotkeys'], ['In the margins', 'margins'], ['Inbox', 'inbox'], ['Import files…', 'mobile-import'], ['Export or share file…', 'mobile-share'], ['Files and backups', 'mobile-guide']]).append(merchShortcut);
   });
   command('mobile-guide', 'Mobile files and backups', () => {
     const location = android
@@ -224,8 +224,8 @@ export function installMobile(app, storage) {
   for (const id of ['edit-fan-mail', 'edit-sinai', 'edit-horeb', 'edit-help-copy']) {
     command(id, 'Edit application source copy (desktop)', () => app.notice('Edit the application source in the desktop checkout, then rebuild the apps.'));
   }
-  command('mobile-connect', 'Desktop chat guide', () => {
-    const dialog = sheet('Talk to YHWH on your computer');
+  command('mobile-connect', 'Desktop Eternal guide', () => {
+    const dialog = sheet('Eternal on your computer');
     const content = dialog.querySelector('.mobile-sheet-content');
     const guide = document.createElement('div');
     content.append(guide);
@@ -236,7 +236,7 @@ export function installMobile(app, storage) {
     share.onclick = () => { dialog.close(); app.run('mobile-share'); };
     content.append(share);
   });
-  command('chat-help', 'Chat in the terminal · help', () => app.run('mobile-connect'));
+  command('eternal-help', 'Eternal · help', () => app.run('mobile-connect'));
   command('leave-world', 'Leave folder root', async () => {
     const tab = app.active(); Object.assign(tab, await window.yhwh.call('world:leave', tab.id));
     tab.history = [tab.cwd]; tab.historyIndex = 0; await app.navigate(tab.cwd);

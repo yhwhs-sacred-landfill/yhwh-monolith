@@ -36,7 +36,6 @@
       <button data-command="inbox" title="Inbox" aria-label="Open Inbox">✉</button>
       <button data-command="focus-document" title="Document" aria-label="Focus document">▱</button>
       <div class="ribbon-spacer"></div>
-      <button data-command="chat" title="Talk to YHWH" aria-label="Talk to YHWH">𐤉</button>
       <button data-command="settings" title="Settings (Ctrl+,)" aria-label="Settings">☷</button>
     </nav>
     <div id="navigation-area" class="navigation-area">
@@ -91,8 +90,13 @@
       </div>
       <section id="terminal-panel" class="terminal-panel workspace-leaf" aria-label="Terminal" hidden>
         <div class="resize-handle terminal-resize" role="separator" aria-label="Resize terminal"></div>
-        <header class="pane-header"><span><select id="terminal-interface" aria-label="Choose terminal interface"><option value="terminal">Terminal</option><option value="initial">Initial</option></select> <small id="terminal-cwd"></small></span><div><span class="sync-label" id="shell-state">↔ Files</span><button data-command="add-name">Add name</button><button data-command="places">Places</button><button data-command="terminal-bottom" title="Dock terminal below document">Dock below</button><button data-command="expand-terminal" title="Expand terminal (Ctrl+Shift+B)" aria-label="Expand terminal">⛶</button><button data-command="toggle-terminal" title="Hide terminal" aria-label="Hide terminal">×</button></div></header>
-        <div id="terminals"></div><div id="terminal-initial" hidden></div>
+        <header class="pane-header"><span><select id="terminal-interface" aria-label="Choose terminal interface"><option value="terminal">Terminal</option><option value="initial">Initial</option><option value="eternal">Eternal</option></select> <small id="terminal-cwd"></small></span><div><span class="sync-label" id="shell-state">↔ Files</span><button data-command="add-name">Add name</button><button data-command="places">Places</button><button data-command="terminal-bottom" title="Dock terminal below document">Dock below</button><button data-command="expand-terminal" title="Expand terminal (Ctrl+Shift+B)" aria-label="Expand terminal">⛶</button><button data-command="toggle-terminal" title="Hide terminal" aria-label="Hide terminal">×</button></div></header>
+        <div id="terminals"></div>
+        <div id="terminal-initial" hidden></div>
+        <div id="terminal-eternal" hidden>
+          <div class="eternal-controls" hidden><span id="eternal-status" role="status"></span><button type="button" data-command="eternal-start">Start a new session</button></div>
+          <div id="eternal-sessions"></div>
+        </div>
       </section>
     </main>
     <aside id="right-panels" class="right-panels"></aside>
