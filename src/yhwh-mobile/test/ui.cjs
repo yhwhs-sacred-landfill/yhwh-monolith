@@ -87,12 +87,9 @@ async function main() {
       const playlistButton = page.getByRole('button', { name: 'YHWH songs', exact: true });
       await playlistButton.tap();
       await page.locator('#center-panels').getByRole('list', { name: 'Playlist' }).getByRole('button', { name: 'Astounding' }).tap();
-      await page.waitForFunction(() => Number(document.querySelector('#mode-song-position').max) > 120);
-      await page.getByRole('button', { name: 'Open current song video' }).tap();
       await page.waitForFunction(() => document.querySelector('#center-panels video[aria-label=Astounding]')?.duration > 120);
       await page.locator('.song-video-view').getByRole('button', { name: '← Back' }).tap();
       await playlistButton.tap();
-      await page.evaluate(() => window.YHWH.run('stop-mode-songs'));
       assert.equal(context.pages().length, 1);
       assert.equal(await page.evaluate(() => window.YHWH.tabs.length), 1);
       await page.locator('#mobile-nav').getByRole('button', { name: 'logos', exact: true }).tap();

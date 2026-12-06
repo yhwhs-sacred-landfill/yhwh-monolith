@@ -2149,8 +2149,10 @@ addFocusView({ id: 'yhwh-songs', title: 'YHWH songs', mount(host, { close }) {
   host.classList.add('song-picker-view');
   songViewHeader(host, 'YHWH songs', close);
   const playlist = modeSongPlaylist(currentLevel().id);
-  const first = mountSongPicker(host, playlist.length ? playlist : songs,
-    track => songPlayer.select(track.id).catch(error => notice(error.message)), { current: songPlayer.track()?.id });
+  const first = mountSongPicker(host, playlist.length ? playlist : songs, track => {
+    if (track.asset) openSongVideo(track);
+    else songPlayer.select(track.id).catch(error => notice(error.message));
+  }, { current: songPlayer.track()?.id });
   first?.setAttribute('data-song-start', '');
 } });
 addFocusView({ id: 'yhwh-song-video', title: 'YHWH song video', mount(host, { track, close }) {
