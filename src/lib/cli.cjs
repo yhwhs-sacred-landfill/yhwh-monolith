@@ -213,8 +213,9 @@ async function main(args=process.argv.slice(2)) {
       interfaces, prompts: prompts.commands,
       commands: commandNames(),
       tabs: async () => {
-        const windows = await require('./tab-sessions.cjs').windows();
-        return windows.flatMap((window, i) => window.tabs.map((_tab, j) => ({ window: i + 1, tab: j + 1 })));
+        const { windows, tabPosition } = require('./tab-sessions.cjs');
+        const sessions = await windows();
+        return sessions.flatMap((window, i) => window.tabs.map((tab, j) => ({ window: i + 1, tab: tabPosition(tab, j) })));
       },
     });
     for (const [kind, value] of suggestions) {

@@ -1,5 +1,6 @@
 const { _electron: electron } = require('playwright');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -24,6 +25,7 @@ async function main() {
   const qde = process.env.YHWH_TEST_QDE;
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'yhwh-desktop-tabs-'));
   const bridge = path.join(temp, 'bridge');
+  const runtime = path.join(temp, 'runtime');
   const windowsFile = path.join(bridge, 'windows.json');
   const actionsFile = path.join(bridge, 'actions.json');
   const layoutFile = path.join(bridge, 'layout.json');
@@ -40,11 +42,12 @@ async function main() {
   let app;
   try {
     await fs.mkdir(bridge);
+    await fs.mkdir(runtime, { mode: 0o700 });
     await publish({});
     const env = {
       ...process.env, HOME: temp, YHWH_CONFIG_HOME: path.join(temp, 'config'),
       YHWH_SYSTEM_CONFIG: path.join(temp, 'system'), YHWH_DATA_DIR: path.join(temp, 'profile'),
-      YHWH_BINNAMON_BRIDGE_DIR: bridge, YHWH_NO_SHELL_RC: '1',
+      YHWH_BINNAMON_BRIDGE_DIR: bridge, YHWH_NO_SHELL_RC: '1', XDG_RUNTIME_DIR: runtime,
     };
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.YHWH_NATIVE_TERMINAL_DIR;
@@ -119,6 +122,9 @@ async function main() {
     assert.deepEqual(await order(), ['mpv', ...workspace, 'vlc']);
     assert.equal(await tab('vlc').getAttribute('aria-selected'), 'true');
     await waitForJSON(layoutFile, layout => layout.tabOrder?.[0]?.id === 'mpv');
+    const yhwh = (...args) => execFileSync(path.resolve(__dirname, '../../../bin/yhwh'), args, { env, encoding: 'utf8' }).trim();
+    assert.deepEqual(yhwh('ps').split('\n').slice(1).map(row => row.split('\t')[1]), ['2', '3', '4', '5', '6']);
+    assert.equal(yhwh('get', 'at', '1', '2'), temp);
 
     await dragTo('mpv', 'vlc', .72);
     await expectDrop('vlc', 'after');

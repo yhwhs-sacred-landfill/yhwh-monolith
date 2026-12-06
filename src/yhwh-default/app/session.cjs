@@ -66,14 +66,15 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
   const focuses = new Map();
   let windowSession, activeTab;
   let tabOrder = [];
+  let nativeTabs = new Set();
 
   function publishTabs() {
     if (!windowSession) return;
-    const order = new Set([...tabOrder, ...focuses.keys()]);
-    const rows = [...order].flatMap(id => {
+    const order = new Set([...tabOrder.filter(id => focuses.has(id) || nativeTabs.has(id)), ...focuses.keys()]);
+    const rows = [...order].flatMap((id, index) => {
       const focus = focuses.get(id);
       return focus?.anchor ? [{
-        id, cwd: focus.cwd, anchor: focus.anchor.filename,
+        id, cwd: focus.cwd, anchor: focus.anchor.filename, position: index + 1,
       }] : [];
     });
     try { windowSession.update(rows, activeTab); }
@@ -422,8 +423,9 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       } catch (error) { focus.anchor?.close(); focus.watcher?.close(); clearTimeout(focus.watchTimer); focuses.delete(id); publishTabs(); throw error; }
     }
     handle('focus:new', newFocus);
-    handle('focus:order', (order, active) => {
-      tabOrder = order.filter(id => focuses.has(id));
+    handle('focus:order', (order, active, nativeIds = []) => {
+      nativeTabs = new Set(nativeIds);
+      tabOrder = order;
       activeTab = focuses.has(active) ? active : undefined;
       publishTabs();
     });

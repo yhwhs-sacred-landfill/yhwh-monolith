@@ -574,7 +574,7 @@ function activate(id) {
     if (tab.focusRevision === revision && externalTab === null) restoreFocus(tab);
   });
 }
-let reportedTabOrder, renderedTabs;
+let reportedTabOrder, renderedTabs, shownSelectedTab;
 const visibleTabIds = () => stripOrder.filter(id => id !== 'desktop' || nativeTabs.has(id));
 const tabTitle = tab => tab.customTitle || focusViews.get(tab.focusView)?.title || ({ margins: 'In the margins', inbox: 'Inbox', chat: 'Conversation' })[tab.focusView] || tab.file?.name || basename(tab.cwd);
 
@@ -589,19 +589,19 @@ function tabTitles() {
     if (id === 'desktop') stripOrder.splice(stripOrder.findLastIndex(id => workspaceTabs.has(id)) + 1, 0, id);
     else stripOrder.push(id);
   }
+  const order = visibleTabIds();
   if (boot.interface !== 'mobile') {
-    const order = tabs.map(tab => tab.id);
     const signature = [activeId, ...order].join(':');
     if (signature !== reportedTabOrder) {
       reportedTabOrder = signature;
-      call('focus:order', order, activeId).catch(error => notice(error.message));
+      call('focus:order', order, activeId, [...nativeTabs.keys()]).catch(error => notice(error.message));
     }
   }
   const list = $('#tabs');
-  const order = visibleTabIds();
+  const selectedId = externalTab ?? activeId;
   if (sharedDesktopTabs) list.dataset.tabOrder = JSON.stringify(order.map(id => ({ id, native: nativeTabs.has(id) })));
   const html = order.map(id => {
-    const tab = workspaceTabs.get(id), selected = (externalTab ?? activeId) === id;
+    const tab = workspaceTabs.get(id), selected = selectedId === id;
     if (tab) {
       const title = escape(tabTitle(tab));
       return ui('--3', selected, id, escape(displayPath(tab.file?.path || tab.cwd, tab)), tab.dirty ? '● ' : '', title, id, title);
@@ -617,6 +617,10 @@ function tabTitles() {
       const element = list.querySelector(`[data-tab-id="${CSS.escape(focusedId)}"]`);
       (focused.matches('button') ? element?.querySelector('button') : element)?.focus({ preventScroll: true });
     }
+  }
+  if (selectedId !== shownSelectedTab && !list.classList.contains('tab-dragging')) {
+    list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    shownSelectedTab = selectedId;
   }
   const current = active();
   const shortcuts = current ? workspaceShortcuts(current.config) : new Map();

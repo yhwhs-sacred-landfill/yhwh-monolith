@@ -49,6 +49,7 @@ function liveProcess(pid) {
 }
 
 const absolute = value => typeof value === 'string' && path.isAbsolute(value);
+const tabPosition = (tab, index) => Number.isSafeInteger(tab.position) && tab.position > 0 ? tab.position : index + 1;
 
 async function windows() {
   const directory = registry();
@@ -69,4 +70,4 @@ async function windows() {
   return records.filter(Boolean);
 }
 
-module.exports = { openWindow, windows };
+module.exports = { openWindow, tabPosition, windows };

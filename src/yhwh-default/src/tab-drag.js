@@ -5,7 +5,7 @@ export function tabDestination(from, gap) {
 
 export function installTabDrag(list, { move, vertical = false, handle = '[data-tab-id]' }) {
   const doc = list.ownerDocument, win = doc.defaultView;
-  let gesture, marker, source, preview, frame, suppressClick;
+  let gesture, marker, source, preview, frame, suppressClick = false;
 
   function mark(element, side) {
     if (marker === element && marker?.dataset.tabDrop === side) return;
@@ -51,15 +51,23 @@ export function installTabDrag(list, { move, vertical = false, handle = '[data-t
     const bounds = preview.getBoundingClientRect();
     const scale = bounds.height / preview.offsetHeight || 1;
     const x = Math.max(6, Math.min(point.clientX + 12, win.innerWidth - bounds.width - 6));
-    const above = point.pointerType === 'touch' || point.clientY + bounds.height + 20 > win.innerHeight;
+    // Embedded desktop windows can cover the workspace below the tab strip.
+    const above = (!vertical && point.clientY > bounds.height + 18) || point.pointerType === 'touch'
+      || point.clientY + bounds.height + 20 > win.innerHeight;
     const y = above ? Math.max(6, point.clientY - bounds.height - 18) : point.clientY + 12;
     preview.style.transform = `translate(${x / scale}px, ${y / scale}px)`;
     preview.classList.toggle('tab-drag-outside', gap === -1);
 
-    const property = vertical ? 'scrollTop' : 'scrollLeft';
-    const position = list[property];
-    list[property] += scroll;
-    if (list[property] !== position) frame = win.requestAnimationFrame(paint);
+    if (scroll) {
+      const property = vertical ? 'scrollTop' : 'scrollLeft';
+      const position = list[property];
+      list[property] += scroll;
+      if (list[property] !== position) schedulePaint();
+    }
+  }
+
+  function schedulePaint() {
+    if (gesture?.point && frame === undefined) frame = win.requestAnimationFrame(paint);
   }
 
   function finish() {
@@ -76,19 +84,19 @@ export function installTabDrag(list, { move, vertical = false, handle = '[data-t
     preview?.remove();
     preview = undefined;
     list.classList.remove('tab-dragging');
-    if (point) suppressClick = pointerId;
+    if (point) suppressClick = true;
   }
 
   list.classList.add('tab-reorder-list');
   if (vertical) list.classList.add('tab-reorder-vertical');
   list.addEventListener('click', event => {
-    if (suppressClick === undefined || !event.detail) return;
-    suppressClick = undefined;
+    if (!suppressClick || !event.detail) return;
+    suppressClick = false;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
   list.addEventListener('pointerdown', event => {
-    suppressClick = undefined;
+    suppressClick = false;
     if (gesture || !event.isPrimary || event.button !== 0) return;
     const grip = event.target.closest(handle), item = grip?.closest('[data-tab-id]');
     if (!item || item.parentElement !== list || list.children.length < 2) return;
@@ -111,10 +119,14 @@ export function installTabDrag(list, { move, vertical = false, handle = '[data-t
         preview.setAttribute('aria-hidden', 'true');
         preview.textContent = item.dataset.dragLabel;
         (list.closest('dialog') || doc.body).append(preview);
+        const observer = new MutationObserver(schedulePaint);
+        observer.observe(list, { childList: true });
+        events.signal.addEventListener('abort', () => observer.disconnect());
+        list.addEventListener('scroll', schedulePaint, { signal: events.signal });
       }
       gesture.point = event;
       event.preventDefault();
-      if (frame === undefined) frame = win.requestAnimationFrame(paint);
+      schedulePaint();
     }, options);
     win.addEventListener('pointerup', event => {
       if (event.pointerId !== pointerId) return;

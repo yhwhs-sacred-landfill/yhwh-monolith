@@ -59,7 +59,7 @@ function targetTabs(windows, windowNumber, tabNumber, all) {
   const tab = tabNumber === undefined
     ? window?.tabs.find(item => windowNumber === undefined && item.anchor === invokingAnchor) ||
       window?.tabs.find(item => item.id === window.active) || window?.tabs[0]
-    : window?.tabs[Number(tabNumber) - 1];
+    : window?.tabs.find((item, index) => sessions.tabPosition(item, index) === Number(tabNumber));
   if (tabNumber !== undefined && !tab) throw new Error(`No tab ${tabNumber} in window ${windowNumber}. Run 'yhwh ps' to list open tabs.`);
   return tab ? [tab] : [];
 }
@@ -130,7 +130,7 @@ async function list(args) {
     char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
   const windows = await sessions.windows();
   const rows = await Promise.all(windows.flatMap((window, i) => window.tabs.map(async (tab, j) => {
-    try { return [i + 1, j + 1, cell(await read(tab.anchor)), cell(tab.cwd)].join('\t'); }
+    try { return [i + 1, sessions.tabPosition(tab, j), cell(await read(tab.anchor)), cell(tab.cwd)].join('\t'); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   })));
   console.log(['window\ttab\t@\tcwd', ...rows.filter(Boolean)].join('\n'));
