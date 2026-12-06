@@ -218,8 +218,11 @@ Ctrl+Shift+backtick toggles the terminal, just like Ctrl+backtick. Each app
 tab has one shell; exiting it hides the panel, and reopening starts a fresh
 shell. Ctrl+Shift+W remains Quit.
 Ctrl+1–9 and Alt+1–9 select tabs by position from Files, the editor, Terminal,
-Initial, and Eternal. Pressing a number with no tab leaves the selection
-where it is. The Files toolbar and command palette switch between icon and list view.
+Initial, and Eternal. In Binnamon and QDE, the numbers follow the full tab
+bar, including native applications and Binnamon's Desktop tab when it is
+visible. The shortcuts also work while a native application has focus.
+Pressing a number with no tab leaves the selection where it is.
+The Files toolbar and command palette switch between icon and list view.
 Ctrl+Shift+PageUp / PageDown move the active tab. Middle-click closes a tab.
 Dragging reorders tabs. Closing the selected tab activates its right neighbor,
 or its left neighbor at the end of the bar. Closing a background tab retains

@@ -2228,7 +2228,7 @@ const definitions = [
   ['reopen-tab', 'Reopen closed tab', 'Ctrl+Shift+T', reopenTab],
   ['move-tab-left', 'Move tab left', 'Ctrl+Shift+PageUp', () => moveTab(-1)],
   ['move-tab-right', 'Move tab right', 'Ctrl+Shift+PageDown', () => moveTab(1)],
-  ...Array.from({ length: 9 }, (_, index) => [`tab-${index + 1}`, `Switch to tab ${index + 1}`, '', () => { const tab = tabs[index]; if (tab) activate(tab.id); }]),
+  ...Array.from({ length: 9 }, (_, index) => [`tab-${index + 1}`, `Switch to tab ${index + 1}`, '', () => $('.tab-strip').querySelectorAll('[role="tab"]')[index]?.click()]),
   ['hotkeys', 'Hotkeys', '', () => settings('hotkeys')],
   ['shortcut-guide', 'Show shortcuts', '?', shortcutGuide],
   ['recent-shortcuts', 'Help rebinding recently triggered key combos', '', recentShortcuts],
@@ -2824,6 +2824,15 @@ $('#tabs').addEventListener('yhwh:activate-last-workspace-tab', () => {
   const tab = tabs.at(-1);
   if (tab) activate(tab.id);
 });
+$('#tabs').addEventListener('yhwh:desktop-tab-key', event => {
+  const chord = /^(ctrl|alt)\/([1-9])$/.exec(event.detail);
+  if (!chord) return;
+  const [, modifier, key] = chord;
+  const target = document.hasFocus() ? document.activeElement : event.currentTarget;
+  target.dispatchEvent(new KeyboardEvent('keydown', {
+    key, code: `Digit${key}`, ctrlKey: modifier === 'ctrl', altKey: modifier === 'alt', bubbles: true, cancelable: true,
+  }));
+});
 $('#tabs').addEventListener('dragstart', event => {
   const tab = event.target.closest('[data-tab]'); if (!tab) return;
   event.dataTransfer.setData('application/x-yhwh-tab', tab.dataset.tab);
@@ -3066,7 +3075,7 @@ function rememberShortcut(event, context, action, fallback, when = '') {
 // User bindings and workspace navigation are resolved against the actual
 // target. A focused viewer gets its playback keys before workspace defaults.
 document.addEventListener('keydown', event => {
-  document.body.classList.toggle('mod-follow', event.ctrlKey || event.metaKey);
+  if (event.isTrusted) document.body.classList.toggle('mod-follow', event.ctrlKey || event.metaKey);
   const overlay = document.querySelector('dialog[open]');
   const initialSheet = overlay?.matches('.initial-shell-dialog');
   if (keysBlocked(event, initialSheet ? null : overlay)) return;

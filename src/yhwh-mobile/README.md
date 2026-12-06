@@ -188,7 +188,7 @@ for opening or sharing.
 
 | Feature | Android and iOS behavior |
 | --- | --- |
-| Tabs | Close the selected tab from the tab sheet or with a keyboard shortcut to select its right neighbor. The rightmost tab falls back to its left neighbor. Closing a background tab keeps the selection, and closing the last tab opens Welcome. |
+| Tabs | Ctrl+1–9 and Alt+1–9 follow the order in the tab sheet when the hardware keyboard delivers those chords. The sheet lists YHWH workspace tabs. Other apps open through the system. Close the selected tab from the tab sheet or with a keyboard shortcut to select its right neighbor. The rightmost tab falls back to its left neighbor. Closing a background tab keeps the selection, and closing the last tab opens Welcome. |
 | Editor, syntax, Markdown, formatting, themes | Shared Everforest editor with Live Preview, Source and Reading. The toolbar has Auto highlighting, language overrides, and Why? for explanations. Automatic detection uses filenames and file contents. Tap a link label to edit or choose Open link at cursor to follow it. Extensionless vocabulary notes open in Reading, where a tap follows the link. A folder opened as `/` supplies the root for wiki links. |
 | Commands, tabs, settings, inbox, character copy | Shared UI; native settings and copy overrides persist privately |
 | Profile pictures | Settings → Profiles customizes the User and Root pictures on this device. Mobile uses the User picture. |

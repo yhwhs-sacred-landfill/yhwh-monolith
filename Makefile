@@ -66,7 +66,7 @@ check: verify-deps
 	$(NODE) src/tools/build.cjs
 	$(MAKE) test
 	$(NODE) src/yhwh-mobile/test/ui.cjs
-	$(NODE) src/tools/default/headless.cjs src/yhwh-default/test/ui.cjs src/yhwh-default/test/keys-ui.cjs src/yhwh-three/test/ui.cjs src/yhwh-default/test/initial-ui.cjs
+	$(NODE) src/tools/default/headless.cjs src/yhwh-default/test/ui.cjs src/yhwh-default/test/keys-ui.cjs src/yhwh-default/test/desktop-tabs-ui.cjs src/yhwh-three/test/ui.cjs src/yhwh-default/test/initial-ui.cjs
 test: verify-deps
 	$(NODE) --test src/test/*.test.cjs
 	$(NODE) --test src/yhwh-default/test/*.test.cjs
@@ -81,6 +81,7 @@ endif
 test-ui: build
 	$(NODE) src/yhwh-default/test/ui.cjs
 	$(NODE) src/yhwh-default/test/keys-ui.cjs
+	$(NODE) src/yhwh-default/test/desktop-tabs-ui.cjs
 	$(NODE) src/yhwh-three/test/ui.cjs
 three-build: deps
 	$(NODE) src/tools/build.cjs three

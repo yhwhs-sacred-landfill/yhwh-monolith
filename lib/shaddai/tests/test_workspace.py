@@ -509,6 +509,14 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.send(b"\x1bf")
         tty.send(b"j\r")
         self.assert_embedded_video(path, tty)
+        tty.send(b"\x14")  # Open another tab while mpv is running.
+        tty.shows("Ln 1, Col 1")
+        tty.send(b"\x1b[49;5u")  # Ctrl+1 from CSI-u.
+        tty.shows("Space Play/Pause")
+        tty.send(b"\x1b2")  # Alt+2 from mpv's pane.
+        tty.shows("Ln 1, Col 1")
+        tty.send(b"\x1b1")
+        tty.shows("Space Play/Pause")
         tty.send(b"\x1b[1;2C?")
         tty.shows("Keyboard help")
         tty.send(b"Help rebinding recently triggered key combos\r")

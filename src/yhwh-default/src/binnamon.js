@@ -13,6 +13,7 @@ export function mountBinnamon({ sync, showWelcome, newTab }) {
   let state = { active: null, desktop: false };
   let signature;
   let requestSerial;
+  let tabKeySerial = 0;
   let dialogOpen = false;
 
   appTabs.addEventListener('yhwh:activate-first-native-tab', () => {
@@ -20,9 +21,9 @@ export function mountBinnamon({ sync, showWelcome, newTab }) {
     if (first && state.active === null && !state.desktop) actions.push({ action: 'activate', id: first.id });
   });
   document.addEventListener('click', event => {
-    if ((state.active !== null || state.desktop) && !tabList.contains(event.target)
-      && !event.target.closest('#tabs [data-close-tab]'))
-      actions.push({ action: 'home' });
+    if (tabList.contains(event.target) || event.target.closest('#tabs [data-close-tab]')) return;
+    if (state.active !== null || state.desktop || event.target.closest('#tabs [data-tab]'))
+      actions.push({ action: 'home', ifNative: document.hasFocus() });
   }, true);
 
   function makeTab(title, selected, activate, closeTab) {
@@ -60,8 +61,9 @@ export function mountBinnamon({ sync, showWelcome, newTab }) {
 
   async function update() {
     try {
-      const { x, y, width, height } = focusArea.getBoundingClientRect();
-      const layout = { x, y, width, height, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight, desktopShape: true };
+      const pane = focusArea.getClientRects().length ? focusArea : workspace;
+      const { x, y, width, height } = pane.getBoundingClientRect();
+      const layout = { x, y, width, height, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight, desktopShape: true, tabKeySerial };
       const report = await sync(layout, actions[0]);
       if (report.sent) actions.shift();
       state = report.state;
@@ -88,6 +90,11 @@ export function mountBinnamon({ sync, showWelcome, newTab }) {
         else if (state.request.command === 'new-tab') newTab();
         else if (state.request.command === 'last-tab' && state.active === null && !state.desktop)
           appTabs.dispatchEvent(new Event('yhwh:activate-last-workspace-tab'));
+      }
+      for (const { serial, combo } of state.tabKeys || []) {
+        if (serial <= tabKeySerial) continue;
+        tabKeySerial = serial;
+        appTabs.dispatchEvent(new CustomEvent('yhwh:desktop-tab-key', { detail: combo }));
       }
     } catch (error) { console.error('Binnamon:', error.message); }
     setTimeout(update, 100);
