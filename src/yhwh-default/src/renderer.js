@@ -50,7 +50,7 @@ import { createModeSongPlayer } from './mode-song-player.js';
 import { addGenesisTranslation } from '../../lib/genesis-inscription.mjs';
 import { addWelcomeBackground, genesisBackgrounds } from '../../lib/welcome-background.mjs';
 import { mountBinnamon } from './binnamon.js';
-import { primarySender, actionLetters, inboxLetter, emailLetters, personalMailLevel, previewMail, startNight, nextStartupLetter, nextEmailLetter, nextModeLetter, nextPokeLetter, nextMisdeliveredLetter, nextProfilePictureLetter, nextMidnightLetter, nextMidnight, attachmentsFor, senderFor, deliveryFor, addressLetter } from '../../lib/inbox.cjs';
+import { primarySender, actionLetters, inboxLetter, emailLetters, personalMailLevel, previewMail, startNight, nextStartupLetter, nextEmailLetter, nextModeLetter, nextPokeLetter, nextMisdeliveredLetter, nextRecurringLetter, nextMidnightLetter, nextMidnight, attachmentsFor, senderFor, deliveryFor, addressLetter } from '../../lib/inbox.cjs';
 import mailAttachments from '../../lib/mode-mail-images.mjs';
 import { createProfiles } from './profiles.js';
 
@@ -2425,7 +2425,7 @@ function receive(id, midnightOnly = false, working = Boolean(id)) {
     // Keep the existing timed arcs ahead of other work mail.
     letter = startup?.afterBlockMinutes !== undefined ? startup
       : nextNightLetter(presence, options) || startup || misdelivered || work || shop
-        || (working && nextProfilePictureLetter(presence, options)) || (orderedWork && id && nextEmailLetter(presence, options));
+        || (working && nextRecurringLetter(presence, options)) || (orderedWork && id && nextEmailLetter(presence, options));
   }
   if (!letter || !canReceiveLetter(presence, letter.id, options)) return;
   deliverLetter(letter, options, letter === misdelivered);
@@ -2533,12 +2533,19 @@ function renderMailMessage(host, letter, state, { preview = false, back }) {
   const recipients = `<span>to ${escape(state.to || letter.to || 'Abe')}</span>${letter.cc ? `<span>CC: ${letter.cc.map(escape).join(', ')}</span>` : ''}${letter.bcc ? `<span>BCC: ${letter.bcc.map(escape).join(', ')}</span>` : ''}`;
   const date = preview ? '' : `<time datetime="${escape(new Date(state.at).toISOString())}">${escape(new Date(state.at).toLocaleString())}</time>`;
   const attachment = mailAttachmentFigures(attachmentsFor(letter));
+  const track = letter.songId && songs.find(track => track.id === letter.songId && track.asset);
+  const videoLink = track ? `<p><a href="#yhwh-song-${escape(track.id)}" data-mail-video>Watch ${escape(track.label)}</a></p>` : '';
   const note = source?.note || letter.note, verse = state.verse || letter.verse;
   const citation = verse ? `<div data-citation="${escape(verse)}"></div><footer class="mail-attribution">${escape(verseText('mail-attribution-prefix', verse))}<a href="${escape(verseCopy['mail-attribution-url'])}">${escape(verseCopy['mail-attribution-title'])}</a>.</footer>` : '';
   const sources = note || citation ? `<div class="mail-source">${note ? `<p>${escape(note)}</p>` : ''}${citation}</div>` : '';
   const action = !preview && letter.command ? `<p><button data-command="${letter.command}">${escape(letter.action)}</button></p>` : '';
-  host.innerHTML = `<article class="mail-message" ${preview ? 'data-mail-preview' : ''}><button type="button" data-mail-back>${preview ? '← All emails' : '← Inbox'}</button><h1>${escape(title)}</h1><div class="mail-envelope"><strong>YHWH</strong><span class="mail-address">${senders.map(sender => `&lt;${escape(sender)}&gt;`).join(' or ')}</span>${recipients}${date}</div><div class="mail-body">${body}${source ? `<p><a href="${escape(source.url)}">${escape(source.label)}</a></p>` : ''}${shopLinks}</div>${attachment}${action}${sources}</article>`;
+  host.innerHTML = `<article class="mail-message" ${preview ? 'data-mail-preview' : ''}><button type="button" data-mail-back>${preview ? '← All emails' : '← Inbox'}</button><h1>${escape(title)}</h1><div class="mail-envelope"><strong>YHWH</strong><span class="mail-address">${senders.map(sender => `&lt;${escape(sender)}&gt;`).join(' or ')}</span>${recipients}${date}</div><div class="mail-body">${body}${source ? `<p><a href="${escape(source.url)}">${escape(source.label)}</a></p>` : ''}${shopLinks}${videoLink}</div>${attachment}${action}${sources}</article>`;
   host.querySelector('[data-mail-back]').onclick = back;
+  if (track) host.querySelector('[data-mail-video]').onclick = event => {
+    event.preventDefault();
+    event.stopPropagation();
+    openSongVideo(track);
+  };
   const embedded = preview || Boolean(letter.level) || !/^Genesis /i.test(verse || '');
   verseUI.hydrate(host, { inlineCommentary: true, embedded, editable: !preview });
 }

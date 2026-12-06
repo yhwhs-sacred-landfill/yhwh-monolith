@@ -6,12 +6,12 @@ import { ancestors, config, COPY, CopyKey, isText, parent, resolvePath, Settings
 import email from '../../../etc/default/yhwh-emails.json';
 import modeMail from '../../../etc/default/mode-mail.json';
 import mailImages from '../../lib/mode-mail-images.mjs';
-import { addressLetter, attachmentsFor, previewMail, profilePictureLetters, type InboxLetter } from '../../lib/inbox.cjs';
+import { addressLetter, attachmentsFor, previewMail, recurringLetters, type InboxLetter } from '../../lib/inbox.cjs';
 import { citedVerseDisplay } from '../../lib/verse-display.cjs';
 import letterCopy from '../../../etc/default/words.json';
 import verseCopy from '../../../etc/default/text-verses.json';
 import { ORIGIN as circusOrigin, parsePair, type CircusPair } from '../../lib/circus.cjs';
-import { addressCopy, createLevelAsides, freeMaximum, levelAt, levels, nextUpgrade, stripe, unlockedLevels, unstealUpgrade, welcomeHeading, type EditionState } from '../../lib/levels.cjs';
+import { addressCopy, createLevelAsides, freeMaximum, levelAt, levels, nextUpgrade, songs, stripe, unlockedLevels, unstealUpgrade, welcomeHeading, type EditionState } from '../../lib/levels.cjs';
 import { addGenesisTranslation } from '../../lib/genesis-inscription.mjs';
 import { genesisBackgrounds } from '../../lib/welcome-background.mjs';
 import { Navigator, ConsoleView, TextView, NAV, CONSOLE, TEXT, button, prompt } from './views';
@@ -816,7 +816,7 @@ export default class YHWH extends Plugin {
     const el = modal.contentEl;
     let reading: Component | undefined;
     let goBack: () => void;
-    const messages: InboxLetter[] = [...email.messages, ...modeMail.messages, ...profilePictureLetters];
+    const messages: InboxLetter[] = [...email.messages, ...modeMail.messages, ...recurringLetters];
     let level = this.level().id;
     type Preview = ReturnType<typeof previewMail>[number];
     const clear = () => { reading?.unload(); reading = undefined; el.empty(); };
@@ -879,6 +879,19 @@ export default class YHWH extends Plugin {
         if (src) el.createEl('img', { cls: 'yhwh-mail-attachment', attr: { src, alt: alt || (name === 'biblical-polygyny.png' ? letterCopy.letterSeedisAttachmentAlt : '') } });
       }
       if (message.source) this.external(el, message.source.label, message.source.url);
+      const track = message.songId && songs.find(track => track.id === message.songId && track.asset);
+      if (track) {
+        const link = el.createEl('a', { text: `Watch ${track.label}`, href: `#yhwh-song-${track.id}` });
+        link.onclick = event => {
+          event.preventDefault();
+          event.stopPropagation();
+          modal.close();
+          this.run(async () => {
+            const { view } = await this.show(SONGS);
+            if (view instanceof SongLibrary) view.watch(track);
+          });
+        };
+      }
       if (message.note) el.createEl('p', { text: message.note });
       const verse = preview?.verse || message.verse;
       if (verse) {

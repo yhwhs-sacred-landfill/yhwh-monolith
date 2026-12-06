@@ -775,6 +775,8 @@ class Workspace:
             ("class:heading", f" {label(self.reader_title)} "),
             ("", " Back ", clickable(self.close_reader)),
             ("", " Links ", clickable(self.follow_link)),
+            *(("class:media", f" {label(name)} ", clickable(partial(self.attempt, action)))
+              for name, action in self.reader_links.items() if callable(action)),
         ]
 
     def file_bar(self):
@@ -2940,6 +2942,11 @@ class Workspace:
         for attachment in letter.get("attachments", []):
             filename = self.config.library.shared_file("assets/mail") / attachment["name"]
             text += f"\n\n{attachment['alt']}\n{filename}"
+        links = {}
+        if song_id := letter.get("songId"):
+            track = next((track for track in self.services.song_playlist() if track["id"] == song_id), None)
+            if track:
+                links[f"Watch {track['label']}"] = partial(self.play_song, track)
         passages = [text]
         if note := letter.get("note"):
             passages.append(note)
@@ -2951,9 +2958,10 @@ class Workspace:
             prefix = copy["mail-attribution-prefix"].replace("{{0}}", citation)
             passages.append(f"{prefix}{book}.")
             text = "\n\n".join(filter(None, passages))
-            self.show(title, text, {**web_links(text), book: copy["mail-attribution-url"]}, back=back)
+            self.show(title, text, {**web_links(text), **links, book: copy["mail-attribution-url"]}, back=back)
         else:
-            self.show(title, "\n\n".join(passages), back=back)
+            text = "\n\n".join(passages)
+            self.show(title, text, {**web_links(text), **links}, back=back)
 
     def fan_mail(self):
         rows = self.config.library.json("default/fan-mail.json")

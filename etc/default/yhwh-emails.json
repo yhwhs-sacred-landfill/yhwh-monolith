@@ -68,6 +68,17 @@
       ]
     }
   ],
+  "astounding": {
+    "intervalMinutes": 15,
+    "letter": {
+      "id": "astounding",
+      "level": "genesis",
+      "to": "Abe",
+      "title": "Astounding",
+      "textKey": "letterAstounding",
+      "songId": "spread-sheet-music"
+    }
+  },
   "profilePictures": {
     "intervalMinutes": 30,
     "letter": {

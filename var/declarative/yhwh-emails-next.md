@@ -167,3 +167,11 @@ YHWH sends Abe a picture letter during work in Genesis. The first is eligible 30
 Look I dont like pictures, its the damn second commandment even though everyone translates it wrong, but I see a guy sometimes and I think yeah thats me, heres one.
 
 The [rotation](../../etc/default/yhwh-emails.json) goes from Ryuk to the Hormone Monster, drunk Rick, Ryuk again, and George Carlin, then repeats. It uses images from the [shared mail profile pictures](../../share/yhwh/assets/mail/profile-pictures), including a still from the [Rick GIF](../../mnt/sinai/home/yhwh/media/memes/rick-forever-and-ever-2.gif) and a labeled [AI illustration of late-era Carlin](../../share/yhwh/assets/mail/profile-pictures/george-carlin-illustration.jpg). The body is editable in [words.json](../../etc/default/words.json).
+
+## Astounding · Abe
+
+YHWH sends this letter during work in Genesis. It first becomes eligible 15 minutes after the first Inbox arrival and recurs every 15 minutes at the earliest. Each arrival keeps its own read state. The Inbox switch, sender block, and five-minute mail spacing apply.
+
+Abe look, this is what people are doing at other companies Abe. WE CAN TAKE OVER THE WHOLE ME-DAMN COSMOS ABE I SWEAR TO ME!
+
+**Watch Astounding** opens the bundled video in the app's main focus pane.

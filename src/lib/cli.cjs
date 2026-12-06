@@ -176,8 +176,8 @@ async function main(args=process.argv.slice(2)) {
       return 0;
     }
     if (rest.length > 1) throw new Error('Usage: yhwh inbox [MESSAGE-ID]');
-    const { primarySender, emailLetters, modeLetters, attachmentsFor } = require('./inbox.cjs');
-    const correspondence = [...emailLetters, ...modeLetters];
+    const { primarySender, emailLetters, modeLetters, recurringLetters, attachmentsFor } = require('./inbox.cjs');
+    const correspondence = [...emailLetters, ...modeLetters, ...recurringLetters];
     if (!rest.length) {
       for (const letter of correspondence) console.log(`${letter.id}\t${letter.title}`);
       return 0;
@@ -187,6 +187,13 @@ async function main(args=process.argv.slice(2)) {
     const words = JSON.parse(fs.readFileSync(paths.etc('default', 'words.json'), 'utf8'));
     console.log(`From: YHWH <${primarySender}>\n${letter.to ? `To: ${letter.to}\n` : ''}Subject: ${letter.title}\n\n${words[letter.textKey]}`);
     if (letter.source && letter.level) console.log(`${letter.source.label} · ${letter.source.url}`);
+    if (letter.songId) {
+      const track = require('./levels.cjs').songs.find(track => track.id === letter.songId && track.asset);
+      if (track) {
+        const filename = paths.share('assets', 'songs', track.asset).replaceAll("'", "'\"'\"'");
+        console.log(`Watch ${track.label} · yhwh open '${filename}'`);
+      }
+    }
     for (const attachment of attachmentsFor(letter)) console.log(paths.share('assets', 'mail', attachment.name));
     if (letter.verse) console.log(letter.verse);
     return 0;

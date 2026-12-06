@@ -128,6 +128,14 @@ class Services:
         return {letter["id"]: config["letter"] | letter for letter in config.get("messages", [])}
 
     @cached_property
+    def recurring_mail(self):
+        series = [(self.profile_picture_mail, self.profile_picture_letters)]
+        if config := self.authored_mail.get("astounding"):
+            letter = config["letter"]
+            series.append((config, {letter["id"]: letter}))
+        return series
+
+    @cached_property
     def mode_mail(self):
         try:
             return self.config.library.json("default/mode-mail.json")
@@ -141,7 +149,8 @@ class Services:
     @cached_property
     def letters(self):
         work = self.config.library.json("default/action-letters.json") if self.config.library.etc else {}
-        return work | self.email_letters | {letter["id"]: letter for letter in self.mode_letters} | self.profile_picture_letters
+        recurring = {key: letter for _, series in self.recurring_mail for key, letter in series.items()}
+        return work | self.email_letters | {letter["id"]: letter for letter in self.mode_letters} | recurring
 
     def inbox_letter(self, key):
         return self.letters.get(key.partition(":")[0])
@@ -295,8 +304,9 @@ class Services:
         choices = self.pending_letters(level["id"], level["energy"], work)
         if self.misdelivery_for(level["id"]):
             choices += tuple(letter["id"] for letter in self.mode_letters if letter.get("mayMisdeliver"))
-        if level["id"] == self.profile_picture_mail.get("letter", {}).get("level"):
-            choices += tuple(self.profile_picture_letters)
+        for config, templates in self.recurring_mail:
+            if level["id"] == config.get("letter", {}).get("level"):
+                choices += tuple(templates)
         return tuple(dict.fromkeys(choices))
 
     def mail_enabled(self):
@@ -357,19 +367,23 @@ class Services:
         self.update("inbox", update)
         return message, due
 
-    def next_profile_picture(self, letters, level_id, now):
-        templates = self.profile_picture_letters
-        config = self.profile_picture_mail
-        if not templates or level_id != config["letter"]["level"]:
-            return
-        previous = next((key for key in reversed(letters)
-                         if key.startswith("profile-picture-") and key.partition(":")[2].isdigit()), None)
-        earliest = next(iter(letters.values()), {})
-        since = letters.get(previous, earliest).get("at")
-        if since is None or now - since < config["intervalMinutes"] * 60:
-            return
-        sequence = int(previous.partition(":")[2]) + 1 if previous else 0
-        return f"{tuple(templates)[sequence % len(templates)]}:{sequence}"
+    def next_recurring_letter(self, letters, level_id, now):
+        due_letters = []
+        for config, templates in self.recurring_mail:
+            if not templates or level_id != config["letter"]["level"]:
+                continue
+            previous = next((key for key in reversed(letters)
+                             if key.partition(":")[0] in templates and key.partition(":")[2].isdigit()), None)
+            since = letters.get(previous, next(iter(letters.values()), {})).get("at")
+            if since is None:
+                continue
+            due = since + config["intervalMinutes"] * 60
+            if now >= due:
+                sequence = int(previous.partition(":")[2]) + 1 if previous else 0
+                key = f"{tuple(templates)[sequence % len(templates)]}:{sequence}"
+                due_letters.append((due, key))
+        if due_letters:
+            return min(due_letters, key=lambda entry: entry[0])[1]
 
     def delivery(self, key):
         if not self.mail_enabled():
@@ -403,7 +417,7 @@ class Services:
                         state["last_misdelivery"] = now
             if candidate is None:
                 candidate = (key if key in pending and key not in letters
-                             else self.next_profile_picture(letters, level_id, now))
+                             else self.next_recurring_letter(letters, level_id, now))
             if candidate is None and state.get("poke_due_at") is None:
                 candidate = next((letter_id for letter_id in pending if letter_id not in letters), None)
             if candidate is None:

@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { primarySender, alternateSenders, letters, inboxLetters, emailLetters, midnightLetter, previewMail, nextMidnightLetter, nextMidnight, startNight, nextStartupLetter, nextEmailLetter, nextPokeLetter, senderFor } = require('../lib/inbox.cjs');
+const { primarySender, alternateSenders, letters, inboxLetters, emailLetters, inboxLetter, profilePictureLetters, midnightLetter, previewMail, nextMidnightLetter, nextMidnight, startNight, nextStartupLetter, nextEmailLetter, nextPokeLetter, nextRecurringLetter, senderFor } = require('../lib/inbox.cjs');
 const { canReceiveLetter, letterInterval } = require('../lib/presence.cjs');
 const words = require('../../etc/default/words.json');
 const at = (hour, minute = 0, day = 15) => new Date(2026, 10, day, hour, minute).getTime();
@@ -128,39 +128,50 @@ test('a poke advances the active letter series through the ordinary cooldown', (
   assert.equal(nextPokeLetter({ ...state, letters: emailLetters }, genesis), undefined);
 });
 
-test('Abe’s profile pictures recur across restarts, with individual receipts and the usual mail controls', async () => {
-  const { inboxLetter, profilePictureLetters, nextProfilePictureLetter } = require('../lib/inbox.cjs');
+test('Abe’s video and profile pictures recur independently across restarts', async () => {
   const { access } = require('node:fs/promises');
   const { share } = require('../lib/paths.cjs');
-  const interval = 30 * 60000;
+  const interval = 15 * 60000;
   const first = at(12);
   const genesis = { level: 'genesis', theme: 'genesis', now: first + interval };
   let state = { letters: [{ id: 'house', at: first, read: true }], lastLetter: first };
-  assert.equal(nextProfilePictureLetter({ letters: [] }, genesis), undefined);
-  assert.equal(nextProfilePictureLetter(state, { ...genesis, now: genesis.now - 1 }), undefined);
-  assert.equal(nextProfilePictureLetter(state, { ...genesis, inbox: false }), undefined);
-  assert.equal(nextProfilePictureLetter({ ...state, blockedYhwh: true }, genesis), undefined);
-  assert.equal(nextProfilePictureLetter({ ...state, lastLetter: genesis.now - letterInterval + 1 }, genesis), undefined);
+  assert.equal(nextRecurringLetter({ letters: [] }, genesis), undefined);
+  assert.equal(nextRecurringLetter(state, { ...genesis, now: genesis.now - 1 }), undefined);
+  assert.equal(nextRecurringLetter(state, { ...genesis, inbox: false }), undefined);
+  assert.equal(nextRecurringLetter({ ...state, blockedYhwh: true }, genesis), undefined);
+  assert.equal(nextRecurringLetter({ ...state, lastLetter: genesis.now - letterInterval + 1 }, genesis), undefined);
+  const video = nextRecurringLetter(state, genesis);
+  assert.equal(video.id, 'astounding:0');
+  assert.equal(video.songId, 'spread-sheet-music');
+  assert.equal(words[video.textKey], 'Abe look, this is what people are doing at other companies Abe. WE CAN TAKE OVER THE WHOLE ME-DAMN COSMOS ABE I SWEAR TO ME!');
+  assert.equal(previewMail('genesis').find(({ letter }) => letter.id === 'astounding').letter, inboxLetter(video.id));
+  await access(share('assets', 'songs', 'spread-sheet-music.mp4'));
   for (const level of ['dawkins', 'nietzsche', 'samuel', 'exodus', 'yue']) {
-    assert.equal(nextProfilePictureLetter(state, { ...genesis, level, theme: level }), undefined);
-    assert.ok(!previewMail(level).some(({ letter }) => profilePictureLetters.includes(letter)));
+    assert.equal(nextRecurringLetter(state, { ...genesis, level, theme: level }), undefined);
+    assert.ok(!previewMail(level).some(({ letter }) => letter.id === 'astounding' || profilePictureLetters.includes(letter)));
   }
-  for (const [sequence, template] of [...profilePictureLetters, ...profilePictureLetters].entries()) {
-    const now = genesis.now + sequence * interval;
-    const letter = nextProfilePictureLetter(state, { ...genesis, now });
-    assert.equal(letter.id, `${template.id}:${sequence}`);
-    assert.equal(inboxLetter(letter.id), template);
+  let pictures = 0, videos = 0;
+  for (let now = genesis.now; now <= first + 2 * interval * 11; now += letterInterval) {
+    const letter = nextRecurringLetter(state, { ...genesis, now });
+    if (!letter) continue;
+    if (letter.songId) assert.equal(letter.id, `astounding:${videos++}`);
+    else {
+      const template = profilePictureLetters[pictures % profilePictureLetters.length];
+      assert.equal(letter.id, `${template.id}:${pictures++}`);
+      assert.equal(inboxLetter(letter.id), template);
+      for (const { name } of template.attachments) await access(share('assets', 'mail', name));
+    }
     assert.equal(letter.to, 'Abe');
     assert.equal(senderFor(state, letter), primarySender);
-    assert.ok(letter.attachments.length > 0);
-    for (const { name } of letter.attachments) await access(share('assets', 'mail', name));
-    state.letters.push({ id: letter.id, at: now, read: sequence === 0 });
+    state.letters.push({ id: letter.id, at: now, read: letter.id === 'astounding:0' });
     state.lastLetter = now;
     state = JSON.parse(JSON.stringify(state));
-    assert.equal(nextProfilePictureLetter(state, { ...genesis, now: now + interval - 1 }), undefined);
+    assert.equal(nextRecurringLetter(state, { ...genesis, now: now + letterInterval - 1 }), undefined);
   }
-  assert.equal(state.letters[1].read, true);
-  assert.equal(state.letters[1 + profilePictureLetters.length].read, false);
+  assert.ok(pictures >= profilePictureLetters.length * 2);
+  assert.ok(videos > pictures);
+  assert.equal(state.letters.find(letter => letter.id === 'astounding:0').read, true);
+  assert.equal(state.letters.find(letter => letter.id === 'astounding:1').read, false);
 });
 
 test('seedis is eligible only in the local midnight minute, once, respecting mail controls and spacing', () => {

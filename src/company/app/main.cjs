@@ -10,11 +10,13 @@ const {
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
+const { spawn } = require("node:child_process");
 const { Workspace } = require("../../lib/company/workspace.cjs");
 const { hunks } = require("../../lib/company/repository.cjs");
 const { Review } = require("../../lib/company/review.cjs");
-const { primarySender, emailLetters, modeLetters, profilePictureLetters, attachmentsFor } = require("../../lib/inbox.cjs");
-const { etc, share } = require("../../lib/paths.cjs");
+const { primarySender, emailLetters, modeLetters, recurringLetters, attachmentsFor } = require("../../lib/inbox.cjs");
+const { songs } = require("../../lib/levels.cjs");
+const { root, etc, share } = require("../../lib/paths.cjs");
 const thwh = process.argv.includes("--thwh");
 
 if (thwh) {
@@ -58,7 +60,9 @@ async function readEmail(letter) {
     const body = words[letter.textKey];
     const link = letter.source?.url || body.match(/https?:\/\/[^\s)>]+/u)?.[0];
     const attachments = attachmentsFor(letter);
-    const buttons = ["Close", ...(link ? ["Open link"] : []), ...(attachments.length ? ["Attachments…"] : [])];
+    const track = songs.find(track => track.id === letter.songId && track.asset);
+    const watch = track && `Watch ${track.label}`;
+    const buttons = ["Close", ...(link ? ["Open link"] : []), ...(watch ? [watch] : []), ...(attachments.length ? ["Attachments…"] : [])];
     const { response } = await dialog.showMessageBox(window, {
       title: "YHWH emails",
       message: letter.title,
@@ -68,6 +72,14 @@ async function readEmail(letter) {
       cancelId: 0,
     });
     if (buttons[response] === "Open link") await shell.openExternal(link);
+    if (watch && buttons[response] === watch) {
+      const filename = share("assets", "songs", track.asset);
+      await new Promise((resolve, reject) => {
+        const child = spawn(path.join(root, "bin/yhwh"), ["open", "default", filename], { detached: true, stdio: "ignore" });
+        child.once("error", reject);
+        child.once("spawn", () => { child.unref(); resolve(); });
+      });
+    }
     if (buttons[response] === "Attachments…") {
       const picked = await dialog.showMessageBox(window, {
         title: letter.title, message: "Choose an attachment",
@@ -216,7 +228,7 @@ app
           label: "Help",
           role: "help",
           submenu: [
-            { label: "YHWH emails", submenu: [...emailLetters, ...modeLetters, ...profilePictureLetters].map(letter => ({
+            { label: "YHWH emails", submenu: [...emailLetters, ...modeLetters, ...recurringLetters].map(letter => ({
               label: letter.title,
               click: () => readEmail(letter),
             })) },

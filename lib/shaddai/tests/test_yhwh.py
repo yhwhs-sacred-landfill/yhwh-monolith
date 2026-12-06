@@ -188,6 +188,45 @@ class YhwhTTYTests(unittest.TestCase):
         self.assertIn("--no-ytdl", args)
         self.assertEqual(Path(args[-1]).resolve(), REPO / "share/yhwh/assets/songs/spread-sheet-music.mp4")
 
+    @unittest.skipIf(process_confined(), "Genesis host mode is unavailable in a Samuel sandbox")
+    def test_astounding_letter_repeats_and_links_to_the_bundled_video(self):
+        defaults = REPO / "etc/default"
+        library = self.data / "etc/default"
+        for name in ("levels.json", "songs.json", "yhwh-emails.json"):
+            (library / name).symlink_to(defaults / name)
+        (library / "words.json").write_text((defaults / "words.json").read_text())
+        put(self.user / "rc", "/\n    mode=genesis\n    terminal=false\n")
+        inbox = Path(self.env["SHADDAI_PREFIX"]) / "var/inbox.json"
+        first = time() - 960
+        put(inbox, json.dumps({"letters": {"covenant": {"read": True, "at": first}}, "last": first}))
+        capture = self.song_player()
+
+        tty = self.launch()
+        self.command(tty, "New app tab")
+        self.command(tty, "Inbox")
+        tty.shows("* Astounding (1)")
+        tty.send(b"Astounding (1)\r")
+        tty.shows("Watch Astounding")
+        tty.shows("WE CAN TAKE")
+        tty.shows("I SWEAR TO ME!")
+        tty.send(b"\x1bg")
+        tty.shows("Open link")
+        tty.send(b"Watch Astounding\r")
+        tty.shows("Song playing in main pane")
+        self.assertEqual(Path(capture.read_text().splitlines()[-1]).resolve(),
+                         REPO / "share/yhwh/assets/songs/spread-sheet-music.mp4")
+        tty.quit()
+
+        state = json.loads(inbox.read_text())
+        self.assertTrue(state["letters"]["astounding:0"]["read"])
+        state["letters"]["astounding:0"]["at"] = state["last"] = first + 5
+        put(inbox, json.dumps(state))
+        tty = self.launch()
+        self.command(tty, "New app tab")
+        self.command(tty, "Inbox")
+        tty.shows("* Astounding (2)")
+        self.assertFalse(json.loads(inbox.read_text())["letters"]["astounding:1"]["read"])
+
     def test_at_returns_to_the_current_tab_prefix(self):
         put(self.work / "prefix/prefix-marker.txt", "prefix\n")
         put(self.work / "elsewhere/away-marker.txt", "away\n")

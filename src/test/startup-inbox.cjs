@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { primarySender, alternateSenders, letters, emailLetters, modeLetters, profilePictureLetters, deliveryFor } = require('../lib/inbox.cjs');
+const { primarySender, alternateSenders, letters, emailLetters, nextMisdeliveredLetter, nextRecurringLetter, deliveryFor } = require('../lib/inbox.cjs');
 const { nightLetters, letterInterval } = require('../lib/presence.cjs');
 const copy = require('../../etc/default/words.json');
 
@@ -116,12 +116,16 @@ module.exports = async function checkStartupInbox(page, screenshots) {
     lastLetter: at,
   })), blockedAt - letterInterval);
   await page.reload(); await page.waitForFunction(() => window.YHWH?.active());
-  const arrivals = [...emailLetters];
-  const wayward = ['samuel-return-shipping', 'samuel-cedar-revised', 'samuel-donkey-report'];
-  for (let slot = 5, sequence = 0; slot < arrivals.length; slot += 6, sequence++) {
-    if (wayward[sequence]) arrivals.splice(slot, 0, modeLetters.find(letter => letter.id === wayward[sequence]));
-    const picture = profilePictureLetters[sequence % profilePictureLetters.length];
-    arrivals.splice(slot + 1, 0, { ...picture, id: `${picture.id}:${sequence}` });
+  const arrivals = [], ordered = [...emailLetters];
+  const predicted = { letters: [{ id: 'covenant', at: blockedAt - letterInterval }] };
+  for (let now = blockedAt; ordered.length; now += letterInterval) {
+    const options = { now, level: 'genesis', theme: 'genesis' };
+    const wayward = nextMisdeliveredLetter(predicted, options);
+    const letter = wayward || nextRecurringLetter(predicted, options) || ordered.shift();
+    if (wayward) predicted.lastMisdelivery = now;
+    arrivals.push(letter);
+    predicted.letters.push({ id: letter.id, at: now });
+    predicted.lastLetter = now;
   }
   for (const [index, letter] of arrivals.entries()) {
     const now = blockedAt + index * letterInterval;
@@ -147,7 +151,14 @@ module.exports = async function checkStartupInbox(page, screenshots) {
     }
     const link = copy[letter.textKey].match(/https?:\/\/[^\s)]+/)?.[0];
     const links = await page.locator('.mail-body a').evaluateAll(nodes => nodes.map(node => node.getAttribute('href')));
-    assert.deepEqual(links, link ? [link] : [], letter.id);
+    assert.deepEqual(links, letter.songId ? [`#yhwh-song-${letter.songId}`] : link ? [link] : [], letter.id);
+    if (letter.id === 'astounding:0') {
+      assert.equal(await page.locator('.mail-body .character-copy').textContent(), copy.letterAstounding);
+      await page.getByRole('link', { name: 'Watch Astounding' }).click();
+      await page.waitForFunction(() => document.querySelector('#center-panels video[aria-label=Astounding]')?.duration > 120);
+      await page.locator('.song-video-view').getByRole('button', { name: '← Back' }).click();
+      assert.equal(await page.locator('.mail-message h1').textContent(), letter.title);
+    }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     const received = (await readState()).letters.slice(1);
     assert.equal(received.length, index + 1);

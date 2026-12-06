@@ -9,12 +9,13 @@ export type InboxLetter = {
   bcc?: string[];
   note?: string;
   verse?: string;
+  songId?: string;
   source?: { label: string; url: string };
   attachment?: string;
   attachmentAlt?: string;
   attachments?: MailAttachment[];
 };
-export const profilePictureLetters: InboxLetter[];
+export const recurringLetters: InboxLetter[];
 export function attachmentsFor(letter: Pick<InboxLetter, 'attachment' | 'attachmentAlt' | 'attachments'>): MailAttachment[];
 export function previewMail(level: string): { letter: InboxLetter; to: string; verse?: string; senders: string[] }[];
 export function addressLetter(letter: InboxLetter, receipt: { to?: string }, text: string): string;
