@@ -52,6 +52,7 @@ PALETTE = Style.from_dict({
 })
 
 
+@lru_cache(maxsize=64)
 def font(size, family, fallback):
     try:
         match = subprocess.run(["fc-match", "-f", "%{file}", family], capture_output=True,
@@ -72,13 +73,26 @@ def color(value, default):
     return f"#{value}"
 
 
+@lru_cache(maxsize=16)
+def cursor_sprite(height, palette):
+    width = round(height * 0.73)
+    scale = height * 4 / 26
+    sprite = Image.new("RGBA", (4 * width, 4 * height))
+    draw = ImageDraw.Draw(sprite)
+    arrow = [(0, 0), (0, 20), (5, 15), (10, 24), (14, 22), (9, 13), (17, 13)]
+    outline = [(round(x * scale), round(y * scale)) for x, y in arrow]
+    draw.polygon([(x + 4, y + 4) for x, y in outline], fill=(0, 0, 0, 120))
+    draw.polygon(outline, fill=ACCENT if palette else "#efefef", outline="#0a1624", width=round(scale))
+    return sprite.resize((width, height), Image.Resampling.LANCZOS)
+
+
 class ConsolePaint:
     def __init__(self, width, height, *, grid=None, max_grid=None):
         self.width, self.height = width, height
         if grid:
             self.font_size = max(5, min(30, height * 3 // (4 * grid.rows), width * 3 // (2 * grid.columns)))
         else:
-            self.font_size = max(13, min(30, round(height * 0.022)))
+            self.font_size = max(13, min(72, round(height * 0.022)))
         self.regular = font(self.font_size, "IBM Plex Mono:style=Regular", "DejaVuSansMono.ttf")
         self.bold = font(self.font_size, "IBM Plex Mono:style=Bold", "DejaVuSansMono-Bold.ttf")
         self.italic = font(self.font_size, "IBM Plex Mono:style=Italic", "DejaVuSansMono-Oblique.ttf")
@@ -202,7 +216,7 @@ class ConsolePaint:
             self.styles[style] = fg, bg, attr
         return self.styles[style]
 
-    def prepare(self, app, pointer, palette):
+    def prepare(self, app, palette):
         current = app.renderer.style
         transform = app.style_transformation
         style_hash = current.invalidation_hash(), transform.invalidation_hash(), palette
@@ -213,7 +227,7 @@ class ConsolePaint:
 
         foreground, background, _ = self.cell_style("", transform, palette)
         screen = app.renderer.last_rendered_screen
-        return screen, transform, background, self.details(app, screen, pointer, foreground, background, palette)
+        return screen, transform, background, self.details(app, screen, foreground, palette)
 
     def row(self, screen, y):
         if screen is None or y >= screen.height:
@@ -253,7 +267,7 @@ class ConsolePaint:
                         if enabled:
                             draw.line((x0, line, x0 + self.cell_width - 1, line), fill=fg)
 
-    def details(self, app, screen, pointer, foreground, background, palette):
+    def details(self, app, screen, foreground, palette):
         if screen is None:
             return ()
         accent = ACCENT if palette else foreground
@@ -274,10 +288,10 @@ class ConsolePaint:
                                 None, cursor_color))
             else:
                 details.append(("rectangle", (x, y + 2, x + 1, y + self.cell_height - 3), cursor_color, None))
-        if pointer is not None:
-            x, y = pointer
-            details.append(("polygon", (x, y, x + 3, y + 15, x + 6, y + 10, x + 11, y + 9), accent, background))
         return tuple(details)
+
+    def cursor_sprite(self, palette):
+        return cursor_sprite(max(19, min(56, self.font_size + 1)), palette)
 
     @staticmethod
     def paint_details(draw, details, top=0):
@@ -289,16 +303,22 @@ class ConsolePaint:
                 getattr(draw, shape)(coordinates, fill=fill, outline=outline)
 
     def paint(self, app, pointer=None, palette=True):
-        screen, transform, background, details = self.prepare(app, pointer, palette)
+        screen, transform, background, details = self.prepare(app, palette)
         frame = self.backdrop.copy() if palette else Image.new("RGB", (self.width, self.height), background)
         draw = ImageDraw.Draw(frame)
         rows = min(self.size.rows, screen.height) if screen else 0
         self.paint_rows(frame, draw, (self.row(screen, y) for y in range(rows)), 0, 0, transform, background, palette)
         self.paint_details(draw, details)
+        if screen is not None and pointer is not None:
+            sprite = self.cursor_sprite(palette)
+            frame.paste(sprite, pointer, sprite)
         return frame
 
+    def paint_pointer(self, target, pointer, palette=True):
+        return target.paint_cursor(pointer, self.cursor_sprite(palette))
+
     def paint_native(self, target, app, pointer=None, palette=True):
-        screen, transform, background, details = self.prepare(app, pointer, palette)
+        screen, transform, background, details = self.prepare(app, palette)
         rows = tuple(self.row(screen, y) for y in range(self.size.rows))
         style = self.style_hash, background
         previous_style, previous_rows, previous_details = target.snapshot
@@ -319,6 +339,7 @@ class ConsolePaint:
                 else:
                     bands.append((y, y + 1))
 
+        damage = list(target.restore_cursor()) if bands else []
         for first, end in bands:
             top = 0 if first < 0 else self.top + first * self.cell_height
             bottom = self.height if end > count else self.top + end * self.cell_height
@@ -331,5 +352,7 @@ class ConsolePaint:
             self.paint_rows(frame, draw, rows[first:end], first, top, transform, background, palette)
             self.paint_details(draw, details, top)
             target.write(frame, top)
+            damage.append((0, top, self.width, bottom))
         target.snapshot = style, rows, details
-        return bool(bands)
+        target.has_screen = screen is not None
+        return (*damage, *self.paint_pointer(target, pointer, palette))
