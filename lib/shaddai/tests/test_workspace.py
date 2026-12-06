@@ -63,6 +63,7 @@ class WorkspaceTTY:
                 "YHWH_CONFIG_HOME": str(root / "yhwh"),
                 "XDG_RUNTIME_DIR": str(runtime),
                 "YHWH_NO_SHELL_RC": "1",
+                "YHWH_TTY_SOCKET": "",
                 **(env or {}),
             })
         self.resize(*size)
@@ -375,7 +376,10 @@ class WorkspaceTests(unittest.TestCase):
         (home_dir / ".bashrc").write_text('cd() { [[ $1 == eu ]] && builtin cd -- ./Europe; }\nalias gotest=cd\n'
                                          'PS1="\\W $ "\n'
                                          'yhwh_cd() { printf "now %s\\n" "${PWD##*/}"; }\n')
-        root, tty = self.start(env={"HOME": home.name, "YHWH_HOME": home.name, "YHWH_NO_SHELL_RC": "0"})
+        root_rc = home_dir / "root-bashrc"
+        root_rc.touch()
+        root, tty = self.start(env={"HOME": home.name, "YHWH_HOME": home.name, "YHWH_NO_SHELL_RC": "0",
+                                    "YHWH_ROOT_BASHRC": str(root_rc)})
         (root / "Europe").mkdir()
         (root / "Europe/eu-marker.txt").write_text("a file in the other directory")
         tty.shows("Shell 1")
@@ -591,11 +595,11 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.send(b"/document\r")
         tty.shows("Ln 1, Col 12")
         tty.send(b"0x")
-        tty.exact_line("lain text document")
+        tty.shows("1 lain text document")
         tty.send(b"u")
-        tty.exact_line("Plain text document")
+        tty.shows("1 Plain text document")
         tty.send(b"\x12")  # Ctrl+R is redo in Vim Normal mode.
-        tty.exact_line("lain text document")
+        tty.shows("1 lain text document")
         tty.send(b"i")
         tty.shows("Vim insert")
         tty.send(b"\x1b")

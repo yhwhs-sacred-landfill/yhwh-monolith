@@ -384,7 +384,6 @@ class Workspace:
         ])
         files = with_program("files", files, width=lambda: None if self.zoom == "files" else file_columns())
         document = HSplit([
-            bar(self.document_bar, lambda: self.tab_position(self.document_bar())),
             DynamicContainer(lambda: self.tab.editor),
             self.search,
         ])
@@ -393,7 +392,10 @@ class Workspace:
         editor_contents = with_program("editor", editor)
         video = HSplit([Window(self.video_control, style="class:terminal", wrap_lines=False),
                         bar(self.video_bar)])
-        editor = DynamicContainer(lambda: video if self.tab.video else editor_contents)
+        editor = HSplit([
+            bar(self.document_bar, lambda: self.tab_position(self.document_bar())),
+            DynamicContainer(lambda: video if self.tab.video else editor_contents),
+        ])
         terminal = HSplit([
             bar(self.shell_bar, lambda: self.tab_position(self.shell_bar())),
             Window(self.terminal, style="class:terminal", wrap_lines=False),

@@ -16,7 +16,7 @@ class LaunchTests(unittest.TestCase):
                 [LAUNCHER, *args], cwd=directory, stdin=subprocess.DEVNULL,
                 capture_output=True, text=True, timeout=10,
                 env={**os.environ, "SHADDAI_PYTHON": sys.executable,
-                     "SHADDAI_SYSTEM_PREFIX": directory, "XDG_CONFIG_HOME": directory},
+                     "SHADDAI_SYSTEM_PREFIX": directory, "XDG_CONFIG_HOME": directory, "YHWH_TTY_SOCKET": ""},
             )
 
     def test_doctor_initializes_the_workspace_without_a_terminal(self):

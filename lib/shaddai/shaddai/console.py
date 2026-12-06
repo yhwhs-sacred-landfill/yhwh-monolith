@@ -24,19 +24,18 @@ class ConsoleMouse:
         self.number = int(device.removeprefix("/dev/tty"))
         self.loop = asyncio.get_running_loop()
         self.socket = None
+        self.retry = None
         self.pending = bytearray()
         self.pointer = True
-        self.active = False
 
     def sync(self, enabled):
-        if enabled != self.active:
-            self.active = enabled
-            if enabled:
-                self.start()
-            else:
-                self.close()
+        if not enabled:
+            self.close()
+        elif self.socket is None and self.retry is None:
+            self.start()
 
     def start(self):
+        self.retry = None
         stream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             stream.settimeout(0.2)
@@ -45,11 +44,15 @@ class ConsoleMouse:
             stream.setblocking(False)
         except OSError:
             stream.close()
+            self.retry = self.loop.call_later(1, self.start)
             return
         self.socket = stream
         self.loop.add_reader(stream.fileno(), self.read)
 
     def close(self):
+        if self.retry is not None:
+            self.retry.cancel()
+            self.retry = None
         if self.socket is not None:
             self.loop.remove_reader(self.socket.fileno())
             self.socket.close()
@@ -65,6 +68,7 @@ class ConsoleMouse:
             data = b""
         if not data:
             self.close()
+            self.retry = self.loop.call_later(1, self.start)
             return
         self.pending.extend(data)
         count = len(self.pending) // EVENT.size * EVENT.size
