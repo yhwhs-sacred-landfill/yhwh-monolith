@@ -156,7 +156,9 @@ export function installMobile(app, storage) {
   let start;
   body.addEventListener('touchstart', event => {
     const touch = event.touches[0];
-    start = event.touches.length === 1 && !document.querySelector('dialog[open]') && (touch.clientX < 24 || event.target.closest('#navigation-area')) ? { x: touch.clientX, y: touch.clientY } : null;
+    start = event.touches.length === 1 && !document.querySelector('dialog[open]')
+      && !event.target.closest('#mode-song-width') && (touch.clientX < 24 || event.target.closest('#navigation-area'))
+      ? { x: touch.clientX, y: touch.clientY } : null;
   }, { passive: true });
   body.addEventListener('touchend', event => {
     if (!start) return;

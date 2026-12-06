@@ -1,8 +1,9 @@
-import { createElement, GripVertical, Pause, Play, Repeat, Repeat1, SquarePlay } from 'lucide';
-import { levels } from '../../lib/levels.cjs';
+import { createElement, GripVertical, ListMusic, Pause, Play, Repeat, Repeat1, Shuffle, SquarePlay } from 'lucide';
+import { levels, songs } from '../../lib/levels.cjs';
+import { songRepeatModes } from '../../lib/song-playback.cjs';
 
-const repeatLabels = { all: 'Repeat all', one: 'Repeat one', once: 'Play playlist once' };
-const nextRepeat = { all: 'one', one: 'once', once: 'all' };
+const repeatLabels = { all: 'Repeat all', one: 'Repeat one', shuffle: 'Shuffle' };
+const repeatIcons = { all: Repeat, one: Repeat1, shuffle: Shuffle };
 const time = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 function setIcon(control, [tag, attributes, paths]) {
@@ -20,6 +21,10 @@ function installWidthGrip(grip, position) {
     position.style.width = `${Math.round(Math.max(min, Math.min(width, max)))}px`;
   }
   setIcon(grip, GripVertical);
+  // Keep a touch drag from suppressing the next tap on another player control.
+  grip.addEventListener('touchmove', event => {
+    if (event.cancelable) event.preventDefault();
+  }, { passive: false });
   grip.onpointerdown = event => {
     if (event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
@@ -62,13 +67,14 @@ export function createModeSongPlayer(host, { send, openVideo, notice, setCommand
   const video = host.querySelector('#mode-song-video');
   let level, state, command;
   let repeat = 'all';
-  const playingTrack = () => levels.find(track => track.id === state?.id);
+  const playingTrack = () => songs.find(track => track.id === state?.id);
 
   installWidthGrip(host.querySelector('#mode-song-width'), position);
+  setIcon(host.querySelector('#mode-song-list'), ListMusic);
   setIcon(video, SquarePlay);
   video.onclick = () => {
-    const url = playingTrack()?.song;
-    if (url) openVideo(url).catch(error => notice(error.message));
+    const track = playingTrack();
+    if (track) openVideo(track).catch(error => notice(error.message));
   };
 
   function describePosition() {
@@ -81,16 +87,15 @@ export function createModeSongPlayer(host, { send, openVideo, notice, setCommand
   function render() {
     const track = state ? playingTrack() : level;
     const verb = state ? (state.paused ? 'Resume' : 'Pause') : 'Play';
-    const label = track?.song ? `${verb} ${track.label} YHWH song` : '';
+    const modeSong = track && levels.some(mode => mode.id === track.id);
+    const label = track?.song || track?.asset ? `${verb} ${track.label}${modeSong ? ' YHWH song' : ''}` : '';
     if (command !== label) {
       command = label;
       play.hidden = !label;
-      if (label) host.removeAttribute('aria-hidden');
-      else host.setAttribute('aria-hidden', 'true');
       play.title = label;
       play.setAttribute('aria-label', label);
       setIcon(play, verb === 'Pause' ? Pause : Play);
-      setCommand(label);
+      setCommand(label, Boolean(state));
     }
     play.setAttribute('aria-expanded', String(Boolean(state)));
     controls.hidden = !state;
@@ -100,8 +105,7 @@ export function createModeSongPlayer(host, { send, openVideo, notice, setCommand
       repeatButton.dataset.repeat = repeat;
       repeatButton.title = repeatLabels[repeat];
       repeatButton.setAttribute('aria-label', repeatLabels[repeat]);
-      if (repeat === 'once') repeatButton.textContent = '1×';
-      else setIcon(repeatButton, repeat === 'all' ? Repeat : Repeat1);
+      setIcon(repeatButton, repeatIcons[repeat]);
     }
     const { duration, position: elapsed } = state;
     position.disabled = duration === 0;
@@ -111,7 +115,7 @@ export function createModeSongPlayer(host, { send, openVideo, notice, setCommand
   }
 
   repeatButton.onclick = () => {
-    repeat = nextRepeat[repeat];
+    repeat = songRepeatModes[(songRepeatModes.indexOf(repeat) + 1) % songRepeatModes.length];
     render();
     send('repeat', repeat).catch(error => notice(error.message));
   };
@@ -119,14 +123,18 @@ export function createModeSongPlayer(host, { send, openVideo, notice, setCommand
   position.onchange = () => send('seek', Number(position.value)).catch(error => notice(error.message));
 
   return {
+    track: playingTrack,
+    select: id => send('select', level.id, repeat, id),
+    pause: () => state && !state.paused ? send('pause') : Promise.resolve(),
     toggle() {
       if (state) return send('toggle');
       if (level?.song) return send('start', level.id, repeat);
     },
+    stop: () => send('stop'),
     setLevel(value) { level = value; render(); },
     update(value) {
       state = value?.id ? value : null;
-      if (state) repeat = state.repeat;
+      if (state) repeat = songRepeatModes.includes(state.repeat) ? state.repeat : 'all';
       if (value?.error) notice(value.error);
       render();
     },

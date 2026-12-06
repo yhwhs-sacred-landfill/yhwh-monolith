@@ -1,13 +1,22 @@
 import { modeSongPlaylist } from '../../lib/levels.cjs';
+import { shuffleSongs, songRepeatModes } from '../../lib/song-playback.cjs';
+
+export const bundledSongURL = name => new URL(`assets/songs/${encodeURIComponent(name)}`, import.meta.url).href;
+
+function setRepeat(player, repeat) {
+  player.repeat = repeat;
+  player.order = repeat === 'shuffle' ? shuffleSongs(player.playlist, player.track.id) : player.playlist;
+  player.audio.loop = repeat === 'one';
+}
 
 export function createLocalModeSongs(storage, mediaURL, publish) {
   let current;
 
   function update(player) {
     if (current !== player) return;
-    const { audio, index, playlist, repeat, paused } = player;
+    const { audio, track, repeat, paused } = player;
     publish({
-      id: playlist[index].id, repeat, paused,
+      id: track.id, repeat, paused,
       position: Math.floor(audio.currentTime), duration: Number.isFinite(audio.duration) ? audio.duration : 0,
     });
   }
@@ -23,9 +32,10 @@ export function createLocalModeSongs(storage, mediaURL, publish) {
   }
 
   async function load(player) {
-    const track = player.playlist[player.index];
+    const { track } = player;
     try {
-      const url = mediaURL?.(track.file) || URL.createObjectURL(new Blob([await storage.read(track.file)], { type: 'audio/mpeg' }));
+      const url = track.asset ? bundledSongURL(track.asset)
+        : mediaURL?.(track.file) || URL.createObjectURL(new Blob([await storage.read(track.file)], { type: 'audio/mpeg' }));
       if (current !== player) {
         if (url.startsWith('blob:')) URL.revokeObjectURL(url);
         return;
@@ -36,20 +46,23 @@ export function createLocalModeSongs(storage, mediaURL, publish) {
       update(player);
       if (!player.paused) await player.audio.play();
     } catch (error) {
-      if (error.name !== 'AbortError') finish(player, `Could not play ${track.file}.`);
+      if (error.name !== 'AbortError') finish(player, `Could not play ${track.label}.`);
     }
   }
 
-  async function start(id, repeat) {
-    const playlist = modeSongPlaylist(id);
+  async function start(level, repeat, selected) {
+    const playlist = modeSongPlaylist(level, selected);
     if (!playlist.length) return;
+    if (current) finish(current);
     const audio = new Audio();
-    const player = current = { audio, playlist, repeat, paused: false, index: 0 };
+    if (!songRepeatModes.includes(repeat)) repeat = 'all';
+    const player = current = { audio, playlist, repeat, paused: false, track: playlist[0] };
     update(player);
-    const local = await Promise.all(playlist.map(async ({ id }) => {
-      const file = `/YHWH Songs/${id}.mp3`;
+    const local = await Promise.all(playlist.map(async track => {
+      if (track.asset) return { ...track, exists: true };
+      const file = `/YHWH Songs/${track.id}.mp3`;
       const stat = await storage.stat(file);
-      return { id, file, exists: stat && !stat.directory };
+      return { ...track, file, exists: stat && !stat.directory };
     })).catch(error => { finish(player, error.message); return []; });
     if (current !== player) return;
     if (!local[0].exists) {
@@ -57,26 +70,35 @@ export function createLocalModeSongs(storage, mediaURL, publish) {
       return;
     }
     player.playlist = local.filter(track => track.exists);
-    audio.loop = player.repeat === 'one';
+    player.track = player.playlist[0];
+    setRepeat(player, player.repeat);
     audio.ontimeupdate = audio.ondurationchange = () => update(player);
     audio.onpause = () => { if (!audio.ended) { player.paused = true; update(player); } };
     audio.onplay = () => { player.paused = false; update(player); };
-    audio.onerror = () => finish(player, `Could not play ${player.playlist[player.index].file}.`);
+    audio.onerror = () => finish(player, `Could not play ${player.track.label}.`);
     audio.onended = () => {
-      if (player.index + 1 === player.playlist.length && player.repeat === 'once') return finish(player);
-      player.index = (player.index + 1) % player.playlist.length;
-      load(player);
+      if (current !== player) return;
+      const index = player.order.indexOf(player.track);
+      player.track = player.order[(index + 1) % player.order.length];
+      return load(player);
     };
     await load(player);
   }
 
-  return async (action, value, repeat) => {
+  return async (action, value, repeat, selected) => {
+    if (action === 'select' && typeof selected === 'string') return start(value, repeat, selected);
     const player = current;
     if (!player) {
       if (action === 'start') await start(value, repeat);
       return;
     }
+    if (action === 'stop') return finish(player);
     const { audio } = player;
+    if (action === 'pause') {
+      player.paused = true;
+      audio.pause();
+      update(player);
+    }
     if (action === 'start' || action === 'toggle') {
       player.paused = !player.paused;
       update(player);
@@ -85,9 +107,8 @@ export function createLocalModeSongs(storage, mediaURL, publish) {
         if (error.name !== 'AbortError') finish(player, error.message);
       });
     }
-    if (action === 'repeat' && ['all', 'one', 'once'].includes(value)) {
-      player.repeat = value;
-      audio.loop = value === 'one';
+    if (action === 'repeat' && songRepeatModes.includes(value) && player.repeat !== value) {
+      setRepeat(player, value);
       update(player);
     }
     if (action === 'seek' && Number.isFinite(value) && Number.isFinite(audio.duration)) {

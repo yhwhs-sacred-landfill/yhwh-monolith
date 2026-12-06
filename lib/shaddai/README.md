@@ -54,6 +54,9 @@ Settings to see which paths the workspace reads.
 
 ## Images and video
 
+**YHWH songs** in Commands opens a searchable list of song links. Pick a song
+to open it in your browser. **Play YHWH song** opens the current mode’s song.
+
 Press Enter on a video in Files, use `:open PATH`, or launch
 `shaddai PATH` to open it in the main pane and hide that tab’s shell.
 `:play FILE ...` makes an in-pane playlist. Opening a video installs `mpv`

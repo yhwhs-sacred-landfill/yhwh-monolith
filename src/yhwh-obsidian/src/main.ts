@@ -22,6 +22,7 @@ import { createSeed, hostOnly, seeds, universeName } from '../../lib/universe-se
 import { mountGuide } from '../../lib/nsh.cjs';
 import { mountTerminalSettings } from '../../lib/terminal-settings-view.mjs';
 import { mountUnixBasics } from '../../lib/unix-basics.mjs';
+import { SongLibrary, SONGS } from './song-library';
 const { planName } = require('../../lib/names.mjs') as {
   planName(request: { kind: string; type: string; name: string; agent: string; description: string }): {
     directories: string[]; files: { path: string; content: string }[]; path: string; directory: boolean;
@@ -74,6 +75,7 @@ export default class YHWH extends Plugin {
     this.registerView(TEXT, leaf => new TextView(leaf, this));
     this.registerView(ATLAS, leaf => new Atlas(leaf, this));
     this.registerView(NHS, leaf => new NHSView(leaf));
+    this.registerView(SONGS, leaf => new SongLibrary(leaf, () => this.level().id));
     this.addRibbonIcon('flame', ui("yhwh-open-navigator"), () => this.run(() => this.show(NAV)));
     this.status = this.addStatusBarItem();
     this.status.addClass('yhwh-status');
@@ -87,6 +89,7 @@ export default class YHWH extends Plugin {
       ['new-human-school', 'New Human School', () => this.school(null)],
       ['new-human-school-folder', 'New Human School · Practice this folder', () => this.school(this.folder)],
       ['emails', 'Read YHWH emails', () => this.emails()],
+      ['songs', 'Songs', () => this.songLinks()],
       ['manage-bshrc', 'Manage ~/.bshrc', () => this.manageBshrc()],
       ['up', ui("go-to-parent-folder"), () => this.go(parent(this.folder))],
       ['new-file', ui("new-file-in-current-folder"), () => this.newFile()],
@@ -635,9 +638,16 @@ export default class YHWH extends Plugin {
     slider.addEventListener('change', () => this.run(() => this.selectLevel(unlockedLevels(this.settings.edition.unlocked)[Number(slider.value)].energy)));
     const play = controls.createEl('a', { cls: 'yhwh-mode-song', attr: { target: '_blank', rel: 'noopener noreferrer' } });
     setIcon(play.createSpan({ attr: { 'aria-hidden': 'true' } }), 'play');
+    const playlist = button(controls, '', 'YHWH songs', () => this.songLinks());
+    playlist.addClass('clickable-icon');
+    setIcon(playlist.createSpan({ attr: { 'aria-hidden': 'true' } }), 'list-music');
     this.updateLevelControls(el);
     if (this.configErrors.length) button(el, ui("configuration-issue-s-", this.configErrors.length), ui("show-configuration-errors"), () => this.help());
     return controls;
+  }
+  async songLinks() {
+    const { view } = await this.show(SONGS);
+    if (view instanceof SongLibrary) view.list()?.focus();
   }
   levelCopy(el: HTMLElement) {
     const level = this.level();

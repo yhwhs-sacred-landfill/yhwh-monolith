@@ -27,6 +27,7 @@ const { elevated, firstRoot } = require('./exodus.cjs');
 const { pictures, setPicture, resetPicture } = require('./avatars.cjs');
 const { ghosttyAppearance } = require('./terminal-appearance.cjs');
 const { createModeSongs } = require('./mode-songs.cjs');
+const { songs } = require('../../lib/levels.cjs');
 const { desktopRecording } = require('../../lib/desktop-recording.cjs');
 const connectBinnamon = require('./binnamon.cjs');
 const nativeTerminals = require('./native-terminals.cjs');
@@ -393,6 +394,11 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     handle('avatar:set', setPicture);
     handle('avatar:reset', resetPicture);
     handle('song:control', modeSongs.control);
+    handle('song:video', id => {
+      const track = songs.find(track => track.id === id);
+      if (!track?.asset) throw new Error('This song has no bundled video.');
+      return mediaURL(paths.share('assets', 'songs', track.asset), 'video/mp4');
+    });
     handle('exodus:first-root', () => !samuel && firstRoot(userDirectory(), url => shell.openExternal(url)));
     handle('shell:covenant', () => require('../../lib/cvnt.cjs').open());
     handle('screen-recording:toggle', platform.record || (async () => {

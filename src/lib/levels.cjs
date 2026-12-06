@@ -1,7 +1,10 @@
 const { levels, stripe, welcomeHeading } = require('../../etc/default/levels.json');
+const additionalSongs = require('../../etc/default/songs.json');
 const [dawkins, nietzsche, samuel, genesis, exodus, yue] = levels;
 const selectableLevels = levels.filter(level => level !== samuel);
 const freeMaximum = exodus.energy;
+const modeSongs = levels.filter(level => level.song);
+const songs = [...modeSongs, ...additionalSongs];
 
 function levelAt(energy = genesis.energy, samuelMode = false) {
   if (samuelMode) return samuel;
@@ -41,11 +44,12 @@ function unlockedLevels(energy) {
   return selectableLevels.filter(level => level.energy <= energy);
 }
 
-function modeSongPlaylist(id) {
-  const songs = levels.filter(level => level.song);
-  const first = songs.findIndex(level => level.id === id);
-  if (first < 0) return [];
-  return [...songs.slice(first), ...songs.slice(0, first)];
+function modeSongPlaylist(id, startId) {
+  const first = modeSongs.findIndex(track => track.id === id);
+  const playlist = first < 0 ? songs : [...modeSongs.slice(first), ...modeSongs.slice(0, first), ...additionalSongs];
+  if (startId === undefined) return first < 0 ? [] : playlist;
+  const selected = playlist.findIndex(track => track.id === startId);
+  return selected < 0 ? [] : [...playlist.slice(selected), ...playlist.slice(0, selected)];
 }
 
 const songStart = song => Number(new URL(song).searchParams.get('t')?.replace(/s$/, '')) || 0;
@@ -85,4 +89,4 @@ function addressCopy(text, level, nameIndex = 0) {
   return names ? text?.replace(/\bAbe\b/gi, () => names[nameIndex % names.length]) : text;
 }
 
-module.exports = { levels, stripe, welcomeHeading, levelAt, themeEnergy, freeEnergy, freeMaximum, unlockedLevels, modeSongPlaylist, songStart, editionState, nextUpgrade, unstealUpgrade, createLevelAsides, addressCopy };
+module.exports = { levels, stripe, welcomeHeading, levelAt, themeEnergy, freeEnergy, freeMaximum, unlockedLevels, songs, modeSongPlaylist, songStart, editionState, nextUpgrade, unstealUpgrade, createLevelAsides, addressCopy };

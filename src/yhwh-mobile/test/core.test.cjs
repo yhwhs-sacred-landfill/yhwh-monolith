@@ -328,6 +328,74 @@ test('native media viewers stream files and other attachments still delegate', a
   const browser = await fixture(storage, 'web');
   assert.deepEqual((await browser.call('file:read', '/movie.mp4')).bytes, await read('/movie.mp4'));
 });
+test('mobile song playback shuffles available files, keeps the current track and can stop', async t => {
+  const { storage, bridge, call } = await fixture();
+  let audio, state;
+  const previousAudio = globalThis.Audio;
+  globalThis.Audio = class {
+    currentTime = 0;
+    duration = 180;
+    constructor() { audio = this; }
+    async play() { this.onplay(); }
+    pause() { this.onpause(); }
+    removeAttribute(name) { delete this[name]; }
+    load() {}
+  };
+  t.after(() => {
+    if (previousAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = previousAudio;
+  });
+  t.mock.method(Math, 'random', () => 0);
+  bridge.on('song:state', value => { state = value; });
+  for (const id of ['genesis', 'exodus', 'chandelier']) {
+    await storage.write(`/YHWH Songs/${id}.mp3`, new Uint8Array());
+  }
+  await storage.mkdir('/YHWH Songs/dawkins.mp3');
+
+  await call('song:control', 'start', 'genesis');
+  assert.equal(state.id, 'genesis');
+  assert.equal(state.repeat, 'all');
+  await audio.onended();
+  assert.equal(state.id, 'exodus');
+  await call('song:control', 'seek', 42);
+  const source = audio.src;
+  await call('song:control', 'repeat', 'one');
+  assert.equal(audio.loop, true);
+  await call('song:control', 'repeat', 'shuffle');
+  assert.equal(state.repeat, 'shuffle');
+  assert.equal(state.id, 'exodus');
+  assert.equal(state.position, 42);
+  assert.equal(audio.src, source);
+  assert.equal(audio.loop, false);
+
+  for (const id of ['chandelier', 'spread-sheet-music', 'genesis', 'exodus', 'chandelier']) {
+    await audio.onended();
+    assert.equal(state.id, id);
+  }
+  await call('song:control', 'repeat', 'all');
+  await audio.onended();
+  assert.equal(state.id, 'spread-sheet-music');
+  await audio.onended();
+  assert.equal(state.id, 'genesis');
+  await audio.onended();
+  assert.equal(state.id, 'exodus');
+  await audio.onended();
+  assert.equal(state.id, 'chandelier');
+  await call('song:control', 'stop');
+  assert.equal(state, null);
+  assert.equal(audio.src, undefined);
+
+  await call('song:control', 'start', 'genesis', 'shuffle');
+  assert.equal(state.id, 'genesis');
+  assert.equal(state.repeat, 'shuffle');
+  await call('song:control', 'select', 'yue', 'all', 'spread-sheet-music');
+  assert.equal(state.id, 'spread-sheet-music');
+  assert.equal(audio.src, await call('song:video', 'spread-sheet-music'));
+  assert.match(audio.src, /\/assets\/songs\/spread-sheet-music\.mp4$/);
+  await call('song:control', 'pause');
+  assert.equal(state.paused, true);
+  await call('song:control', 'stop');
+});
 test('mobile remembers manual language rules and appends explanations in plain text', async () => {
   const { ruleFile, feedbackFile } = require('../../lib/editor-language.mjs');
   const { storage, call } = await fixture();

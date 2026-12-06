@@ -140,3 +140,7 @@
 .shell-setting-field { display: grid; gap: 4px; margin-block: 12px; }
 .shell-settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
 .shell-settings-actions select { max-width: 100%; }
+.song-picker { list-style: none; max-width: 38rem; margin: 0; padding: 0; }
+.song-picker :is(a, button) { display: block; width: 100%; height: auto; padding: .4em .6em; text-align: start; }
+.song-picker :is(a, button):is(:hover, :focus-visible) { background: var(--background-modifier-hover); }
+.yhwh-song-video { display: block; width: 100%; max-height: 75vh; background: #000; }

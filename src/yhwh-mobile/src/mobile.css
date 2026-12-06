@@ -51,8 +51,9 @@ body.is-mobile {
 }
 @media (max-width: 480px) {
   .is-mobile .titlebar { column-gap: 5px; padding-inline: 8px; }
-  .is-mobile .energy-meter { flex: none; flex-direction: column; gap: 5px; inline-size: clamp(68px, 19vw, 89px); }
+  .is-mobile .energy-meter { flex-direction: column; gap: 5px; inline-size: clamp(68px, 19vw, 89px); }
   .is-mobile .energy-meter #energy { width: 100%; margin: 0; }
+  .is-mobile #mode-name { inline-size: clamp(68px, 19vw, 6.5em); }
   .is-mobile .mode-song-player, .is-mobile .mode-song-controls { gap: 2px; }
 }
 .is-mobile .ribbon, .is-mobile .statusbar, .is-mobile .resize-handle, .is-mobile .terminal-panel { display: none !important; }

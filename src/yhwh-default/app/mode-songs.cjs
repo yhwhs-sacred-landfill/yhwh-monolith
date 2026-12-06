@@ -4,6 +4,8 @@ const { createConnection } = require('node:net');
 const { createInterface } = require('node:readline');
 const { setTimeout: delay } = require('node:timers/promises');
 const { modeSongPlaylist, songStart } = require('../../lib/levels.cjs');
+const { songRepeatModes, shuffleSongs } = require('../../lib/song-playback.cjs');
+const { share } = require('../../lib/paths.cjs');
 
 const loop = enabled => enabled ? 'inf' : 'no';
 
@@ -32,22 +34,27 @@ function createModeSongs(publish) {
     publish(state);
   }
 
-  function start(id, repeat) {
-    const playlist = modeSongPlaylist(id).map(({ id, song, label }) => ({ id, song, label, start: songStart(song) }));
+  function start(level, repeat, selected) {
+    const playlist = modeSongPlaylist(level, selected).map(({ id, song, label, asset }) => ({
+      id, label, source: asset ? share('assets', 'songs', asset) : song, start: song ? songStart(song) : 0,
+    }));
     if (!playlist.length) return;
-    if (!['all', 'one', 'once'].includes(repeat)) repeat = 'all';
+    stop();
+    const { id } = playlist[0];
+    if (!songRepeatModes.includes(repeat)) repeat = 'all';
+    const order = repeat === 'shuffle' ? shuffleSongs(playlist, id) : [...playlist];
     // Unix uses a private inherited connection. Windows mpv listens on a named pipe.
     const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\yhwh-song-${randomUUID()}` : null;
     const player = spawn('mpv', [
       '--no-config', '--no-load-scripts', '--no-autoload-files', '--no-terminal', '--vid=no',
       '--ytdl-format=bestaudio/best', '--script-opts=ytdl_hook-all_formats=no',
       pipe ? `--input-ipc-server=${pipe}` : '--input-ipc-client=fd://3',
-      `--loop-playlist=${loop(repeat === 'all')}`, `--loop-file=${loop(repeat === 'one')}`,
-      ...playlist.flatMap(({ song, start }) => start ? ['--{', `--start=${start}`, song, '--}'] : [song]),
+      `--loop-playlist=${loop(repeat !== 'one')}`, `--loop-file=${loop(repeat === 'one')}`,
+      ...order.flatMap(({ source, start }) => start ? ['--{', `--start=${start}`, source, '--}'] : [source]),
     ], { stdio: ['ignore', 'ignore', 'ignore', pipe ? 'ignore' : 'pipe'], windowsHide: true });
     const queued = [];
     const playback = current = {
-      player, playlist,
+      player, playlist, order,
       send(...command) {
         const message = JSON.stringify({ command }) + '\n';
         if (playback.connection) playback.connection.write(message);
@@ -78,11 +85,11 @@ function createModeSongs(publish) {
         const { event, name, data, reason } = JSON.parse(line);
         if (event === 'end-file' && reason === 'error') {
           const track = playlist.find(track => track.id === state.id);
-          publish({ ...state, error: `Could not stream the ${track.label} YHWH song.` });
+          publish({ ...state, error: `Could not play ${track.label}.` });
         }
         if (event !== 'property-change') return;
-        if (name === 'playlist-pos') {
-          const track = playlist[data];
+        if (name === 'path') {
+          const track = playlist.find(track => track.source === data);
           if (track && track.id !== state.id) update({ id: track.id, position: 0, duration: 0 });
         }
         if (name === 'pause' && typeof data === 'boolean') update({ paused: data });
@@ -91,7 +98,7 @@ function createModeSongs(publish) {
         if (name === 'duration') update({ duration: Math.max(0, data - start) });
         if (name === 'time-pos') update({ position: Math.max(0, Math.floor(data - start)) });
       });
-      for (const [index, name] of ['playlist-pos', 'pause', 'duration', 'time-pos'].entries()) {
+      for (const [index, name] of ['path', 'pause', 'duration', 'time-pos'].entries()) {
         playback.send('observe_property', index + 1, name);
       }
       for (const message of queued.splice(0)) connection.write(message);
@@ -103,12 +110,38 @@ function createModeSongs(publish) {
     });
   }
 
-  function control(action, value, repeat) {
+  function stop() {
+    const playback = current;
+    current = undefined;
+    state = null;
+    playback?.connection?.destroy();
+    playback?.player.kill();
+  }
+
+  function control(action, value, repeat, selected) {
+    if (action === 'select' && typeof selected === 'string') return start(value, repeat, selected);
     if (action === 'start' && !current) return start(value, repeat);
     if (!current) return;
+    if (action === 'stop') {
+      stop();
+      publish(null);
+      return;
+    }
     if (action === 'toggle' || action === 'start') current.send('cycle', 'pause');
-    if (action === 'repeat' && ['all', 'one', 'once'].includes(value)) {
-      current.send('set_property', 'loop-playlist', loop(value === 'all'));
+    if (action === 'pause') current.send('set_property', 'pause', true);
+    if (action === 'repeat' && songRepeatModes.includes(value) && value !== state.repeat) {
+      if (value === 'shuffle' || state.repeat === 'shuffle') {
+        const { order, playlist } = current;
+        const target = value === 'shuffle' ? shuffleSongs(playlist, state.id) : playlist;
+        // Move entries in place so mpv keeps playing the current file while the queue changes.
+        for (const [index, track] of target.entries()) {
+          const previous = order.indexOf(track, index);
+          if (previous === index) continue;
+          current.send('playlist-move', previous, index);
+          order.splice(index, 0, ...order.splice(previous, 1));
+        }
+      }
+      current.send('set_property', 'loop-playlist', loop(value !== 'one'));
       current.send('set_property', 'loop-file', loop(value === 'one'));
       update({ repeat: value });
     }
@@ -120,16 +153,7 @@ function createModeSongs(publish) {
     }
   }
 
-  return {
-    control, state: () => state,
-    stop() {
-      const playback = current;
-      current = undefined;
-      state = null;
-      playback?.connection?.destroy();
-      playback?.player.kill();
-    },
-  };
+  return { control, state: () => state, stop };
 }
 
 module.exports = { createModeSongs };

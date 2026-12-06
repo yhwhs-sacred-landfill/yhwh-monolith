@@ -2,12 +2,12 @@ import { parseBindings, updateBinding } from '../../lib/bshrc-format.cjs';
 import { canonical, inheritScoped } from '../../lib/key-names.cjs';
 import { fileType } from '../../lib/file-type.cjs';
 import { ruleFile, feedbackFile, languageRuleLine, languageFeedbackLine } from '../../lib/editor-language.mjs';
-import { addressCopy, levelAt } from '../../lib/levels.cjs';
+import { addressCopy, levelAt, songs } from '../../lib/levels.cjs';
 import { randomUUID } from '../../lib/random-uuid.mjs';
 import { draft, message, pieceOfferingDraft } from '../../lib/mail-message.cjs';
 import { planName } from '../../lib/names.mjs';
 import { parseBooks } from '../../lib/world-books.cjs';
-import { createLocalModeSongs } from './mode-songs.mjs';
+import { bundledSongURL, createLocalModeSongs } from './mode-songs.mjs';
 import { merchTarget } from '../../lib/merch-sites.cjs';
 import { avatarRole, avatarRoles, decodeAvatar } from '../../lib/avatar-format.mjs';
 
@@ -349,6 +349,11 @@ export function createMobileBridge({
     },
     'exodus:first-root': () => false,
     'song:control': modeSongs,
+    'song:video'(id) {
+      const track = songs.find(track => track.id === id);
+      if (!track?.asset) throw new Error('This song has no bundled video.');
+      return bundledSongURL(track.asset);
+    },
     async 'file:move'(source, destination) {
       source = normalize(source); destination = normalize(destination);
       if (source === HOME || inside(destination, source)) throw new Error('Cannot move a directory into itself.');

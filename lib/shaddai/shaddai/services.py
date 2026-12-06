@@ -150,6 +150,19 @@ class Services:
     def levels(self):
         return self.config.library.json("default/levels.json")
 
+    def song_playlist(self):
+        try:
+            modes = [level for level in self.levels["levels"] if level.get("song")]
+        except FileNotFoundError:
+            modes = []
+        active = self.current_level().get("id")
+        first = next((index for index, level in enumerate(modes) if level["id"] == active), 0)
+        try:
+            extras = self.config.library.json("default/songs.json")
+        except FileNotFoundError:
+            extras = []
+        return modes[first:] + modes[:first] + extras
+
     def level_options(self, state=None):
         if state is None:
             state = self.state("edition")

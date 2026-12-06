@@ -140,15 +140,53 @@ class YhwhTTYTests(unittest.TestCase):
         self.assertEqual(received["last_misdelivery"], received["last"])
 
     @unittest.skipIf(process_confined(), "Exodus host mode is unavailable in a Samuel sandbox")
-    def test_mode_song_opens_the_active_youtube_link(self):
+    def test_mode_song_plays_the_active_youtube_song_at_its_offset(self):
         source = REPO / "etc/default/levels.json"
         (self.data / "etc/default/levels.json").symlink_to(source)
         put(self.user / "rc", "/\n    theme=exodus\n")
+        capture = self.song_player()
         tty = self.launch()
         tty.shows("▶")
         self.command(tty, "Play YHWH song")
-        tty.wait_for(lambda _: self.opened.exists())
-        self.assertEqual(self.opened.read_text().strip(), "https://www.youtube.com/watch?v=NieC8KA0EvI&t=140s")
+        tty.shows("Song playing in main pane")
+        args = capture.read_text().splitlines()
+        self.assertIn("--start=140", args)
+        self.assertEqual(args[-1], "https://www.youtube.com/watch?v=NieC8KA0EvI&t=140s")
+
+    def song_player(self):
+        capture = self.work.parent / "mpv-args"
+        player = put(self.work.parent / "bin/mpv", f'#!/bin/sh\nprintf "%s\\n" "$@" > {shlex.quote(str(capture))}\n'
+                     'printf "Song playing in main pane\\n"\nread -r line\n', 0o755)
+        self.env["PATH"] = str(player.parent) + os.pathsep + os.environ["PATH"]
+        return capture
+
+    def test_song_playlist_plays_streamed_and_bundled_tracks_in_the_main_pane(self):
+        defaults = REPO / "etc/default"
+        for name in ("levels.json", "songs.json"):
+            (self.data / "etc/default" / name).symlink_to(defaults / name)
+        self.env["YHWH_SANDBOX"] = "1"
+        capture = self.song_player()
+        tty = self.launch(terminal_type="linux")
+        self.command(tty, "YHWH songs")
+        tty.shows("YHWH songs")
+        tty.shows("Astounding")
+        tty.send(b"c\r")
+        tty.shows("Song playing in main pane")
+        songs = json.loads((defaults / "songs.json").read_text())
+        chandelier = next(track for track in songs if track["label"].startswith("Chandelier"))
+        args = capture.read_text().splitlines()
+        self.assertIn("--ytdl=yes", args)
+        self.assertEqual(args[-1], chandelier["song"])
+        tty.send(b"q")
+        tty.wait_for(lambda lines: not any("Song playing in main pane" in line for line in lines))
+        capture.unlink()
+        self.command(tty, "YHWH songs")
+        tty.shows("Astounding")
+        tty.send(b"j" * (len(songs) + 4) + b"\r")
+        tty.shows("Song playing in main pane")
+        args = capture.read_text().splitlines()
+        self.assertIn("--no-ytdl", args)
+        self.assertEqual(Path(args[-1]).resolve(), REPO / "share/yhwh/assets/songs/spread-sheet-music.mp4")
 
     def test_at_returns_to_the_current_tab_prefix(self):
         put(self.work / "prefix/prefix-marker.txt", "prefix\n")

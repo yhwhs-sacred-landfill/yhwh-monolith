@@ -5,7 +5,7 @@ import paths from '../../lib/paths.cjs';
 import { verseCSS } from './verse-css.mjs';
 const root = join(paths.root, 'src/yhwh-obsidian'), out = paths.output('obsidian');
 await mkdir(out, { recursive: true });
-await build({ absWorkingDir: root, entryPoints: ['src/main.ts'], outfile: join(out, 'main.js'), bundle: true, format: 'cjs', target: 'es2020', external: ['obsidian', 'node:*'], loader: { '.md': 'text', '.jpg': 'dataurl', '.png': 'dataurl' } });
+await build({ absWorkingDir: root, entryPoints: ['src/main.ts'], outfile: join(out, 'main.js'), bundle: true, format: 'cjs', target: 'es2020', external: ['obsidian', 'node:*'], loader: { '.md': 'text', '.jpg': 'dataurl', '.png': 'dataurl', '.mp4': 'binary' } });
 const font = await readFile(paths.share('assets/Phoenician.ttf'));
 const css = await readFile(paths.etc('obsidian/styles.css'), 'utf8');
 const inscriptionsCSS = (await Promise.all(['wadi-el-hol.css', 'genesis-cuneiform.css'].map(file =>

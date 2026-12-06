@@ -150,7 +150,7 @@ async def install_player(environment, profile):
     raise FileNotFoundError("mpv installation finished, but Shaddai could not find the player.")
 
 
-def player_command(program, paths, environment, bindings, *, console=False, address=None, embedded=False):
+def player_command(program, paths, environment, bindings, *, console=False, address=None, embedded=False, stream_start=None):
     terminal = environment.get("TERM", "")
     kitty = terminal in ("xterm-kitty", "xterm-ghostty")
     true_color = kitty or environment.get("COLORTERM", "").lower() in ("truecolor", "24bit")
@@ -158,7 +158,9 @@ def player_command(program, paths, environment, bindings, *, console=False, addr
     if console:
         outputs = "drm,tct"
     return [
-        program, "--no-config", "--no-load-scripts", "--no-ytdl", "--no-autoload-files",
+        program, "--no-config", "--no-load-scripts", "--no-autoload-files",
+        *(["--ytdl=yes", "--vid=no", "--ytdl-format=bestaudio/best", f"--start={stream_start}"]
+          if stream_start is not None else ["--no-ytdl"]),
         # Building mpv's graphical context menu probes audio devices during playback startup.
         "--script-opts=select-populate_menu_data=no",
         f"--vo={outputs}",
@@ -175,13 +177,14 @@ def player_command(program, paths, environment, bindings, *, console=False, addr
 class EmbeddedVideo:
     properties = ("pause", "time-pos", "duration", "volume", "mute", "speed")
 
-    def __init__(self, program, paths, environment, directory, ended):
+    def __init__(self, program, paths, environment, directory, ended, *, stream_start=None, title=None):
         self.socket = TemporaryDirectory(prefix="shaddai-video-")
         self.address = str(Path(self.socket.name) / "mpv.sock")
         environment = {**environment, "TERM": "xterm-256color", "COLORTERM": os.environ.get("COLORTERM", "")}
         environment.pop("DISPLAY", None)
         environment.pop("WAYLAND_DISPLAY", None)
-        argv = player_command(program, paths, environment, None, address=self.address, embedded=True)
+        argv = player_command(program, paths, environment, None, address=self.address, embedded=True, stream_start=stream_start)
+        self.title = title
         self.shell = Shell(0, program, directory, 0, environment=environment, argv=argv,
                            program="Video", on_exit=ended)
         self.state = {}

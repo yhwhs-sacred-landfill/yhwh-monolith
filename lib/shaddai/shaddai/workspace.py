@@ -15,7 +15,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, time
-from urllib.parse import unquote, urlencode, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 from uuid import uuid4
 
 from prompt_toolkit.application import Application, get_app, in_terminal, run_in_terminal, set_app
@@ -40,7 +40,7 @@ from prompt_toolkit.search import start_search
 from prompt_toolkit.selection import SelectionState
 from prompt_toolkit.styles import DynamicStyle, Style
 from prompt_toolkit.utils import get_cwidth
-from prompt_toolkit.widgets import SearchToolbar, TextArea
+from prompt_toolkit.widgets import RadioList, SearchToolbar, TextArea
 from pygments.lexers import get_lexer_by_name, get_lexer_for_filename
 from pygments.util import ClassNotFound
 
@@ -184,6 +184,18 @@ def lexer(suffix):
         return SimpleLexer()
 
 
+class SongPicker(RadioList):
+    def __init__(self, tracks, select, close):
+        super().__init__([(track, label(track["label"])) for track in tracks], selected_style="class:selected",
+                         open_character=" ", select_character="›", close_character="")
+        self.select = select
+        self.control.key_bindings.add("escape")(lambda event: close())
+
+    def _handle_enter(self):
+        super()._handle_enter()
+        self.select(self.current_value)
+
+
 @dataclass
 class Tab:
     document: Document
@@ -207,6 +219,7 @@ class Tab:
     pane_path: list[str] = field(default_factory=list)
     splits: tuple | None = None
     video: EmbeddedVideo | None = None
+    song_picker: SongPicker | None = None
 
     @property
     def dirty(self):
@@ -338,6 +351,8 @@ class Workspace:
         return self.tab.programs.get(self.program_slot(pane, self.tab))
 
     def control(self, pane):
+        if pane == "editor" and self.tab.song_picker:
+            return self.tab.song_picker.control
         if pane == "editor" and self.tab.video:
             return self.video_control
         if self.pane_program(pane):
@@ -398,11 +413,19 @@ class Workspace:
         reader = HSplit([bar(self.reader_bar), self.reader, self.search])
         editor = DynamicContainer(lambda: reader if self.reading else document)
         editor_contents = with_program("editor", editor)
-        video = HSplit([Window(self.video_control, style="class:terminal", wrap_lines=False),
-                        bar(self.video_bar)])
+        video = HSplit([
+            when(bar(lambda: [("class:heading", f" {label(self.tab.video.title)} ")]),
+                 lambda: bool(self.tab.video and self.tab.video.title)),
+            Window(self.video_control, style="class:terminal", wrap_lines=False),
+            bar(self.video_bar),
+        ])
+        song_picker = HSplit([
+            bar(lambda: [("class:heading", " YHWH songs "), ("", " Back ", clickable(self.close_song_picker))]),
+            DynamicContainer(lambda: self.tab.song_picker.window),
+        ])
         editor = HSplit([
             bar(self.document_bar, lambda: self.tab_position(self.document_bar())),
-            DynamicContainer(lambda: video if self.tab.video else editor_contents),
+            DynamicContainer(lambda: song_picker if self.tab.song_picker else video if self.tab.video else editor_contents),
         ])
         terminal = HSplit([
             bar(self.shell_bar, lambda: self.tab_position(self.shell_bar())),
@@ -725,6 +748,8 @@ class Workspace:
             parts.append(("class:heading", f" [{world.name}] ", clickable(self.leave_world)))
         if self.services.current_level().get("song"):
             parts.append(("class:muted", " ▶ ", clickable(partial(self.attempt, self.play_mode_song))))
+        if self.config.library.etc:
+            parts.append(("class:active" if self.tab.song_picker else "class:muted", " ▾ ", clickable(self.song_links)))
         parts.extend([
             ("", " Run ", clickable(self.program_prompt)),
             ("", " Settings ", clickable(self.settings)),
@@ -949,6 +974,8 @@ class Workspace:
         if self.quoted:
             return " Next key goes directly to the pane"
         program = self.pane_program(self.pane)
+        if self.pane == "editor" and self.tab.song_picker:
+            return " Up/Down or j/k Choose   Enter Play   Esc Back"
         if self.pane == "editor" and self.tab.video:
             return " Space Play/Pause   ←/→ Seek   F Fullscreen   ? Keys   q Close"
         if program:
@@ -2052,7 +2079,7 @@ class Workspace:
     def open_media(self, path, kind):
         return self.open_embedded_video([path]) if kind == "video" else self.open_playlist([path], video=False)
 
-    def open_embedded_video(self, paths):
+    def open_embedded_video(self, paths, *, stream_start=None, title=None):
         tab = self.tab
         environment = self.config.yhwh.environment
         profile = self.config.prefix / "var/mpv-profile"
@@ -2068,7 +2095,8 @@ class Workspace:
             if tab not in self.tabs:
                 return
             self.close_embedded_video(tab)
-            tab.video = EmbeddedVideo(program, paths, environment, directory, ended)
+            tab.song_picker = None
+            tab.video = EmbeddedVideo(program, paths, environment, directory, ended, stream_start=stream_start, title=title)
             tab.terminal_visible = False
             if tab is self.tab:
                 self.terminal_visible = False
@@ -2959,10 +2987,40 @@ class Workspace:
         self.show("About YHWH", "\n\n".join([body, *notes]))
 
     def play_mode_song(self):
-        if song := self.services.current_level().get("song"):
-            self.external(song, graphical=True)
+        level = self.services.current_level()
+        if level.get("song"):
+            self.play_song(level)
         else:
             self.message = "No YHWH song is set for this mode."
+
+    def play_song(self, track):
+        if asset := track.get("asset"):
+            path = self.config.library.shared_file("assets/songs") / asset
+            if not path.is_file():
+                raise FileNotFoundError(path)
+            return self.open_embedded_video([path], title=track["label"])
+        song = track["song"]
+        offset = parse_qs(urlsplit(song).query).get("t", ["0"])[0].removesuffix("s")
+        return self.open_embedded_video([song], stream_start=int(offset) if offset.isdecimal() else 0, title=track["label"])
+
+    def close_song_picker(self):
+        self.tab.song_picker = None
+        self.focus("editor")
+
+    def song_links(self):
+        if self.tab.song_picker:
+            return self.close_song_picker()
+        songs = self.services.song_playlist()
+        if not songs:
+            self.message = "YHWH songs are unavailable."
+            return
+
+        def select(track):
+            self.close_song_picker()
+            self.attempt(self.play_song, track)
+
+        self.tab.song_picker = SongPicker(songs, select, self.close_song_picker)
+        self.focus("editor")
 
     def levels(self):
         current = self.services.current_level()
@@ -3591,6 +3649,7 @@ class Workspace:
             (None, "Offerings", self.offerings, True),
             (None, "YHWH-ness · levels and upgrades", self.levels, True),
             (None, "Play YHWH song", self.play_mode_song, True),
+            (None, "YHWH songs", self.song_links, True),
             (None, "Piece offering · compose email", self.piece_offering, True),
             (None, "Seed funding", self.seed_funding, True),
             (None, "Eternal", self.eternal_terminal, True),

@@ -50,11 +50,11 @@ async function stagePrefix(directory, prefix, build) {
   const newSource = run('git', ['ls-files', '-z', '--others', '--exclude-standard', '--',
     ':(glob)etc/keys/**/*.js', ':(glob)src/lib/**/*.cjs', ':(glob)src/yhwh-obsidian/src/**/*.ts',
     'src/yhwh-default/app',
-    ':(glob)src/lib/*.mjs', 'src/lib/welcome-background.d.mts', 'src/lib/terminal-settings-view.d.mts', 'src/lib/unix-basics.d.mts',
+    ':(glob)src/lib/*.mjs', 'src/lib/welcome-background.d.mts', 'src/lib/terminal-settings-view.d.mts', 'src/lib/unix-basics.d.mts', 'src/lib/song-picker.d.mts',
     'src/tools/shaddai.cjs',
     'src/lib/nsh.css', 'src/lib/nsh.d.cts', 'lib/shaddai/shaddai', 'etc/nsh.json',
-    'etc/chat/AGENTS.md', 'etc/default/workspace-settings.json',
-    'etc/default/unix-basics.json', 'etc/shell/fishrc',
+    'etc/chat/AGENTS.md', 'etc/default/songs.json', 'etc/default/workspace-settings.json',
+    'etc/default/unix-basics.json', 'etc/shell/fishrc', 'share/yhwh/assets/songs',
     'usr/share/man'], root, capture);
   const files = new Set([...tracked.split('\0').filter(Boolean), ...newSource.split('\0').filter(Boolean), ...shellCompletions]);
   for (const filename of files) await copyFile(prefix, filename);

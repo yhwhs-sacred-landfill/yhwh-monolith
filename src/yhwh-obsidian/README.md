@@ -130,6 +130,9 @@ The **Amount of YHWH-ness** slider has five free stops and one upgrade:
 | Exodus · 120% | The burning b*sh calls you Mo. |
 | 曰 · 140% | YHWH Pro preview. YHWH calls the reader Josh. |
 
+The play icon by the slider opens the current mode’s song in your browser.
+The playlist icon and **YHWH: Songs** open links to the full playlist.
+
 The Nietzsche navigator loads a pairing and prepares the next one in the
 background using Obsidian's HTTP API. **Next cartoon** shows the prepared
 pairing. The request downloads only the pairing and image from

@@ -104,7 +104,7 @@ async function exportSupport(destination) {
   await cp(join(system,'etc/obsidian'),join(destination,'etc'),{recursive:true});
   await copyFile(join(system, 'etc/nsh.json'), join(destination, 'etc/nsh.json'));
   await mkdir(join(destination, 'etc/default'), { recursive: true });
-  for (const file of ['levels.json', 'yhwh-emails.json', 'mode-mail.json', 'action-letters.json', 'words.json', 'text-verses.json', 'unix-basics.json'])
+  for (const file of ['levels.json', 'songs.json', 'yhwh-emails.json', 'mode-mail.json', 'action-letters.json', 'words.json', 'text-verses.json', 'unix-basics.json'])
     await copyFile(join(system, 'etc/default', file), join(destination, 'etc/default', file));
   const css = await readFile(join(system, 'etc/default/verse-source.css'), 'utf8');
   await writeFile(join(destination, 'etc/default/verse-source.css'), css.replaceAll('../../share/yhwh/fonts/', 'fonts/'));
@@ -118,7 +118,7 @@ async function exportSupport(destination) {
     'linux-terminal.cjs', 'native-terminal.cjs', 'shell.cjs', 'shell-file.cjs', 'terminal-settings.cjs', 'terminal-settings-view.mjs',
     'terminal-settings-view.d.mts', 'unix-basics.mjs', 'unix-basics.d.mts',
     'verse-display.cjs', 'verse-display.d.cts', 'verse-reference.cjs', 'key-names.cjs', 'bshrc-format.cjs',
-    'video-keys.cjs', 'video-keys.d.cts',
+    'video-keys.cjs', 'video-keys.d.cts', 'song-picker.mjs', 'song-picker.d.mts',
     'nsh.cjs', 'nsh.d.cts', 'nsh.css',
     'genesis-inscription.mjs', 'genesis-inscription.d.mts', 'welcome-background.mjs', 'welcome-background.d.mts', 'names.mjs']) {
     const source = await readFile(join(system, 'src/lib', file), 'utf8');
@@ -150,7 +150,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {verseCSS} from './verse-css.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
-await build({absWorkingDir:root,entryPoints:['src/main.ts'],outfile:'main.js',bundle:true,format:'cjs',target:'es2020',external:['obsidian','node:*'],loader:{'.md':'text','.jpg':'dataurl','.png':'dataurl'}});
+await build({absWorkingDir:root,entryPoints:['src/main.ts'],outfile:'main.js',bundle:true,format:'cjs',target:'es2020',external:['obsidian','node:*'],loader:{'.md':'text','.jpg':'dataurl','.png':'dataurl','.mp4':'binary'}});
 const font=await readFile(new URL('../assets/Phoenician.ttf',import.meta.url));
 const css=await readFile(new URL('../etc/styles.css',import.meta.url),'utf8');
 const inscriptionsCSS=(await Promise.all(['wadi-el-hol.css','genesis-cuneiform.css'].map(file=>

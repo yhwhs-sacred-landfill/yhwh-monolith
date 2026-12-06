@@ -5,7 +5,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { output } = require('../../lib/paths.cjs');
 const ui = output('mobile/ui'), artifacts = output('mobile/screenshots');
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4' };
 const url = 'http://localhost';
 async function serveAsset(route) {
   try {
@@ -84,6 +84,15 @@ async function main() {
       assert.ok((await play.boundingBox()).x < (await page.locator('label[for="energy"]').boundingBox()).x);
       await page.getByRole('button', { name: 'Play Genesis YHWH song' }).tap();
       await page.getByRole('status').filter({ hasText: 'Add /YHWH Songs/genesis.mp3' }).waitFor();
+      const playlistButton = page.getByRole('button', { name: 'YHWH songs', exact: true });
+      await playlistButton.tap();
+      await page.locator('#center-panels').getByRole('list', { name: 'Playlist' }).getByRole('button', { name: 'Astounding' }).tap();
+      await page.waitForFunction(() => Number(document.querySelector('#mode-song-position').max) > 120);
+      await page.getByRole('button', { name: 'Open current song video' }).tap();
+      await page.waitForFunction(() => document.querySelector('#center-panels video[aria-label=Astounding]')?.duration > 120);
+      await page.locator('.song-video-view').getByRole('button', { name: '← Back' }).tap();
+      await playlistButton.tap();
+      await page.evaluate(() => window.YHWH.run('stop-mode-songs'));
       assert.equal(context.pages().length, 1);
       assert.equal(await page.evaluate(() => window.YHWH.tabs.length), 1);
       await page.locator('#mobile-nav').getByRole('button', { name: 'logos', exact: true }).tap();

@@ -63,6 +63,11 @@ PDFs can open in the system viewer or show selectable text through `pdftotext`.
 
 ## Video and pixel demos
 
+Open **YHWH songs** from Commands or the arrow beside the play button. The
+playlist opens in the main pane. Use `j`/`k` or the arrow keys and Enter to
+play a track. Online songs require mpv and yt-dlp. **Astounding** is bundled
+and plays offline through mpv.
+
 Choose **Video** in Shaddai's header for playback help. Enter on a local video
 or image to open it, or enter `:play "first clip.mp4" second.mkv` in Files. From
 a shell, put `shaddai` on `PATH` and pass as many paths as you want.

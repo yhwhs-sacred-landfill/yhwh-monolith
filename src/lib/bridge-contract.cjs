@@ -10,7 +10,7 @@ const callChannels = [
   'external', 'mail', 'merch', 'words:read', 'offering:piece', 'window:close', 'verse:catalog', 'verse:chapter', 'verse:get',
   'verse:random', 'verse:commentary', 'keys:run', 'keys:shell', 'keys:save',
   'terminal:open', 'terminal:close', 'terminal:run', 'terminal:layout', 'eternal:open', 'shell:prefix', 'shell:settings', 'shell:covenant',
-  'name:create', 'prefix:list', 'prefix:set', 'exodus:first-root', 'song:control', 'screen-recording:toggle',
+  'name:create', 'prefix:list', 'prefix:set', 'exodus:first-root', 'song:control', 'song:video', 'screen-recording:toggle',
   'binnamon:sync',
 ];
 const eventChannels = ['command', 'open', 'terminal', 'navigation', 'anchor-changed', 'directory-changed', 'error', 'song:state', 'merch:page', 'screen-recording:status'];

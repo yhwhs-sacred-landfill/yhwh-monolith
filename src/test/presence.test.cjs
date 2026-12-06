@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { letterInterval, nightLetters, canReceiveLetter, nextNightLetter } = require('../lib/presence.cjs');
-const { levels, editionState, nextUpgrade, unstealUpgrade, unlockedLevels, freeEnergy, levelAt, modeSongPlaylist, songStart } = require('../lib/levels.cjs');
+const { levels, editionState, nextUpgrade, unstealUpgrade, unlockedLevels, freeEnergy, levelAt, songs, modeSongPlaylist, songStart } = require('../lib/levels.cjs');
 const at = (hour, minute = 0) => new Date(2026, 10, 15, hour, minute).getTime();
 
 test('name letters use local night boundaries, including after midnight', () => {
@@ -64,13 +64,29 @@ test('Exodus is free and older preview unlocks and selections migrate', () => {
   }
 });
 
-test('each mode starts the same five-song playlist from its own song', () => {
+test('each mode starts with its song and plays the whole catalog', () => {
   const videos = ['tH2w6Oxx0kQ', 'GXFSK0ogeg4', 'vEOZLQ3d1FI', 'PVjiKRfKpPI', 'NieC8KA0EvI'];
-  const songs = levels.filter(level => level.song);
-  for (const [index, level] of songs.entries()) {
-    assert.deepEqual(modeSongPlaylist(level.id).map(level => new URL(level.song).searchParams.get('v')),
+  const modes = levels.filter(level => level.song);
+  const additional = songs.slice(modes.length);
+  assert.deepEqual(additional.map(track => track.id), [
+    'chandelier', 'alive', 'bird-set-free', 'footprints', 'unstoppable', 'cheap-thrills', 'sunrise-sunset',
+    'turn-turn-turn', 'father-and-son', 'o-caritas', 'where-do-the-children-play',
+    'the-boy-with-a-moon-and-star-on-his-head', 'trouble', 'dont-be-shy', 'for-the-damaged-coda', 'spread-sheet-music',
+  ]);
+  assert.equal(new Set(songs.map(track => track.id)).size, songs.length);
+  const streams = songs.filter(track => track.song);
+  assert.equal(new Set(streams.map(track => new URL(track.song).searchParams.get('v'))).size, streams.length);
+  assert.deepEqual(additional.at(-1), { id: 'spread-sheet-music', label: 'Astounding', asset: 'spread-sheet-music.mp4' });
+  for (const [index, level] of modes.entries()) {
+    const playlist = modeSongPlaylist(level.id);
+    assert.deepEqual(playlist.slice(0, modes.length).map(track => new URL(track.song).searchParams.get('v')),
       [...videos.slice(index), ...videos.slice(0, index)]);
+    assert.deepEqual(playlist.slice(modes.length), additional);
   }
   assert.equal(songStart(levelAt(120).song), 140);
   assert.deepEqual(modeSongPlaylist('yue'), []);
+  const selected = modeSongPlaylist('genesis', 'spread-sheet-music');
+  assert.deepEqual(selected, [additional.at(-1), ...modeSongPlaylist('genesis').slice(0, -1)]);
+  assert.equal(modeSongPlaylist('yue', 'spread-sheet-music')[0], additional.at(-1));
+  assert.deepEqual(modeSongPlaylist('genesis', 'missing-song'), []);
 });

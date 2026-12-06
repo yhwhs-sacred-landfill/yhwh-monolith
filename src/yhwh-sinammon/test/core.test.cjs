@@ -140,6 +140,12 @@ test('the pipe bridge shares desktop files, prefix configuration and terminal op
   assert.deepEqual(request.args, [image, 'image/png']);
   send({ type: 'nativeReply', id: request.id, value: 'sinammon://app/media/test-image' });
   assert.equal((await media).url, 'sinammon://app/media/test-image');
+  const video = call('song:video', 'spread-sheet-music');
+  const stream = await waitFor(message => message.type === 'native' && message.operation === 'media' && message.id !== request.id);
+  assert.deepEqual(stream.args, [share('assets', 'songs', 'spread-sheet-music.mp4'), 'video/mp4']);
+  send({ type: 'nativeReply', id: stream.id, value: 'sinammon://app/media/test-video' });
+  assert.equal(await video, 'sinammon://app/media/test-video');
+  await assert.rejects(call('song:video', 'exodus'), /no bundled video/);
   send({ type: 'open', args: ['--open=notes.md', '--tab=tab'], cwd });
   assert.deepEqual((await waitFor(message => message.type === 'event' && message.channel === 'open')).value,
     { path: filename, tab: 'tab', theme: null, profiles: false });

@@ -44,7 +44,8 @@ import { installInitial } from './initial.js';
 import { installLogos } from './logos.js';
 import { randomUUID } from '../../lib/random-uuid.mjs';
 import { canReceiveLetter, nextNightLetter } from '../../lib/presence.cjs';
-import { levels, stripe, welcomeHeading, levelAt, freeEnergy, freeMaximum, themeEnergy, unlockedLevels, editionState, nextUpgrade, unstealUpgrade, createLevelAsides, addressCopy } from '../../lib/levels.cjs';
+import { levels, songs, modeSongPlaylist, stripe, welcomeHeading, levelAt, freeEnergy, freeMaximum, themeEnergy, unlockedLevels, editionState, nextUpgrade, unstealUpgrade, createLevelAsides, addressCopy } from '../../lib/levels.cjs';
+import { mountSongPicker } from '../../lib/song-picker.mjs';
 import { createModeSongPlayer } from './mode-song-player.js';
 import { addGenesisTranslation } from '../../lib/genesis-inscription.mjs';
 import { addWelcomeBackground, genesisBackgrounds } from '../../lib/welcome-background.mjs';
@@ -86,11 +87,13 @@ const circusUI = createCircus(() => call('circus'));
 const tabs = [], commands = new Map(), listeners = new Map(), focusViews = new Map();
 const songPlayer = createModeSongPlayer($('#mode-song-player'), {
   send: (...args) => call('song:control', ...args),
-  openVideo: url => call('external', url),
+  openVideo: async track => track.asset ? openSongVideo(track) : call('external', track.song),
   notice,
-  setCommand(name) {
+  setCommand(name, playing) {
     if (name) addCommand({ id: 'play-mode-song', name, run: songPlayer.toggle });
     else commands.delete('play-mode-song');
+    if (playing) addCommand({ id: 'stop-mode-songs', name: 'Stop YHWH songs', run: songPlayer.stop });
+    else commands.delete('stop-mode-songs');
   },
 });
 bridge.on('song:state', songPlayer.update);
@@ -806,9 +809,13 @@ function update() {
   const view = tab.focusView || 'document';
   $('#document').hidden = view !== 'document';
   $('#inbox-view').hidden = view !== 'inbox';
+  $('#mode-song-list').setAttribute('aria-expanded', String(view === 'yhwh-songs'));
   if (chatPanel) chatPanel.element.hidden = view !== 'chat';
-  for (const item of tabs) if (item.pluginView)
-    item.pluginView.element.hidden = item !== tab || view !== item.pluginView.id;
+  for (const item of tabs) if (item.pluginView) {
+    const { element, id } = item.pluginView;
+    element.hidden = item !== tab || view !== id;
+    if (element.hidden) element.querySelector('.song-video-view video')?.pause();
+  }
   for (const button of document.querySelectorAll('.ribbon [data-command]')) button.setAttribute('aria-pressed', String(button.dataset.command === ({ document: 'focus-document', margins: 'margins', inbox: 'inbox' })[view]));
   $('#navigation-area').hidden = !tab.showFiles && tab.expanded !== 'files';
   const terminalPanel = $('#terminal-panel');
@@ -2094,14 +2101,76 @@ function showFocusView(id, options = {}) {
   const element = document.createElement('div');
   element.className = 'workspace-focus-view';
   element.tabIndex = -1;
-  const close = () => { if (active() === tab && tab.focusView === id) focusView('document', true); };
-  tab.pluginView = { id, element };
+  const close = () => {
+    if (active() !== tab || tab.focusView !== id || tab.pluginView?.element !== element) return;
+    if (options.back) { disposeFocusView(tab); options.back(); }
+    else focusView('document', true);
+  };
+  tab.pluginView = { id, element, close, back: options.back };
   $('#center-panels').append(element);
   try { tab.pluginView.cleanup = view.mount(element, { ...options, tab: tab.id, close }); }
   catch (error) { disposeFocusView(tab); focusView('document'); throw error; }
   tab.expanded = '';
   focusView(id);
 }
+function songViewHeader(host, title, close) {
+  host.innerHTML = `<header class="song-picker-header"><button type="button">← Back</button><h2>${escape(title)}</h2></header>`;
+  host.querySelector('button').onclick = close;
+  host.onkeydown = event => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    close();
+  };
+}
+function showSongPicker(back) {
+  showFocusView('yhwh-songs', { back });
+  active().pluginView.element.querySelector('[data-song-start]')?.focus();
+}
+function toggleSongPicker() {
+  const tab = active();
+  if (tab.focusView === 'yhwh-songs') return tab.pluginView.close();
+  const previous = tab.focusView === 'inbox' ? 'inbox' : 'document';
+  showSongPicker(() => {
+    focusView(previous);
+    if (previous === 'document') $('#mode-song-list').focus();
+  });
+}
+function openSongVideo(track) {
+  const tab = active(), previous = tab.focusView;
+  if (previous === 'yhwh-song-video') return;
+  const pickerBack = tab.pluginView?.back;
+  songPlayer.pause().catch(error => notice(error.message));
+  showFocusView('yhwh-song-video', { track, back: () => {
+    if (previous === 'yhwh-songs') showSongPicker(pickerBack);
+    else focusView(previous === 'inbox' ? 'inbox' : 'document');
+  } });
+}
+addFocusView({ id: 'yhwh-songs', title: 'YHWH songs', mount(host, { close }) {
+  host.classList.add('song-picker-view');
+  songViewHeader(host, 'YHWH songs', close);
+  const playlist = modeSongPlaylist(currentLevel().id);
+  const first = mountSongPicker(host, playlist.length ? playlist : songs,
+    track => songPlayer.select(track.id).catch(error => notice(error.message)), { current: songPlayer.track()?.id });
+  first?.setAttribute('data-song-start', '');
+} });
+addFocusView({ id: 'yhwh-song-video', title: 'YHWH song video', mount(host, { track, close }) {
+  host.classList.add('song-video-view');
+  songViewHeader(host, track.label, close);
+  const video = document.createElement('video');
+  video.controls = true;
+  video.playsInline = true;
+  video.setAttribute('aria-label', track.label);
+  video.onerror = () => notice(`Could not play ${track.label}.`);
+  host.append(video);
+  call('song:video', track.id).then(url => {
+    if (!host.isConnected) return;
+    video.src = url;
+    if (!host.hidden) video.play().catch(error => {
+      if (!['AbortError', 'NotAllowedError'].includes(error.name) && host.isConnected) notice(`Could not play ${track.label}.`);
+    });
+  }).catch(error => { if (host.isConnected) notice(error.message); });
+  return () => { video.pause(); video.removeAttribute('src'); video.load(); };
+} });
 function pluginAPI() {
   return { words, notice, editWords, addCommand, addPanel, movePanel, addFocusView, showFocusView, openFile, navigate, address, currentLevel, getFocus: () => ({ id: active().id, cwd: active().cwd, file: active().file?.path }), getEditor: () => active()?.editor,
     createCitation: verseUI.createCitation, showVerse: verseUI.browse,
@@ -2133,6 +2202,7 @@ async function reloadPlugins(config) {
 }
 
 const definitions = [
+  ['yhwh-songs', 'YHWH songs', '', toggleSongPicker],
   ['merch-setup', 'Merch store setup', '', merch.setup],
   ['higher-help', ui('higher-power'), '', higherHelp],
   ['be-root', ui('man'), '', () => enterWorld('root')],
@@ -2297,7 +2367,10 @@ const definitions = [
 ];
 for (const [id, name, keys, fn] of definitions) addCommand({ id, name, keys, run: fn });
 function inlineVideoAction(video, id) {
-  return runVideoAction(video, id, { close: () => { video.pause(); video.blur(); focusCurrent(); } });
+  return runVideoAction(video, id, { close: () => {
+    if (video.closest('.song-video-view')) return active().pluginView.close();
+    video.pause(); video.blur(); focusCurrent();
+  } });
 }
 for (const [id, { label }] of Object.entries(videoActions))
   addCommand({ id, name: label, when: 'video', inPalette: false, run: () => {

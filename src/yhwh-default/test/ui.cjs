@@ -5,24 +5,28 @@ const path = require('node:path');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const { modeSongPlaylist } = require('../../lib/levels.cjs');
+const { share } = require('../../lib/paths.cjs');
 const exec = promisify(execFile);
 const variant = process.env.YHWH_TEST_INTERFACE === 'three' ? 'three' : 'default';
 const root = path.resolve(__dirname, variant === 'three' ? '../../yhwh-three' : '..');
 
 async function installSongPlayerFixture(bin) {
+  const playlist = modeSongPlaylist('genesis');
   await fs.writeFile(path.join(bin, 'mpv'), `#!/usr/bin/env node
 const assert = require('node:assert/strict');
 const { Socket } = require('node:net');
 const { createInterface } = require('node:readline');
 const args = process.argv.slice(2);
 assert.ok(args.includes('--vid=no') && args.includes('--input-ipc-client=fd://3'));
-const songs = args.filter(arg => arg.startsWith('https:'));
-assert.deepEqual(songs.map(song => new URL(song).searchParams.get('v')), [
-  'PVjiKRfKpPI', 'NieC8KA0EvI', 'tH2w6Oxx0kQ', 'GXFSK0ogeg4', 'vEOZLQ3d1FI',
-]);
-assert.equal(args[args.indexOf(songs[1]) - 1], '--start=140');
+const expected = ${JSON.stringify(playlist.map(track => track.asset ? share('assets', 'songs', track.asset) : track.song))};
+const songs = args.filter(arg => expected.includes(arg));
+assert.ok([expected[0], expected.at(-1)].includes(songs[0]));
+assert.deepEqual(new Set(songs), new Set(expected));
+const exodus = 'https://www.youtube.com/watch?v=NieC8KA0EvI&t=140s';
+assert.equal(args[args.indexOf(exodus) - 1], '--start=140');
 const socket = new Socket({ fd: 3 });
-const properties = { 'playlist-pos': 0, pause: false, duration: 240, 'time-pos': 5,
+const properties = { path: songs[0], pause: false, duration: 240, 'time-pos': 5,
   'loop-playlist': args.includes('--loop-playlist=inf') ? 'inf' : 'no', 'loop-file': 'no' };
 function respond(name) {
   socket.write(JSON.stringify({ event: 'property-change', name, data: properties[name] }) + '\\n');
@@ -31,17 +35,22 @@ createInterface({ input: socket }).on('line', line => {
   const [action, value, data] = JSON.parse(line).command;
   if (action === 'observe_property') return respond(data);
   if (action === 'cycle') { properties[value] = !properties[value]; return respond(value); }
-  if (action === 'set_property') { properties[value] = data; return; }
+  if (action === 'set_property') { properties[value] = data; return respond(value); }
+  if (action === 'playlist-move') {
+    assert.ok(value > data);
+    songs.splice(data, 0, ...songs.splice(value, 1));
+    return;
+  }
   if (action !== 'seek') return;
   properties['time-pos'] = value;
   if (value === properties.duration) {
     if (properties['loop-file'] !== 'inf') {
-      properties['playlist-pos']++;
-      if (properties['playlist-pos'] === songs.length && properties['loop-playlist'] === 'no') return socket.destroy();
-      properties['playlist-pos'] %= songs.length;
+      const next = songs.indexOf(properties.path) + 1;
+      if (next === songs.length && properties['loop-playlist'] === 'no') return socket.destroy();
+      properties.path = songs[next % songs.length];
     }
-    properties['time-pos'] = properties['playlist-pos'] === 1 ? 140 : 0;
-    respond('playlist-pos'); respond('duration');
+    properties['time-pos'] = properties.path === exodus ? 140 : 0;
+    respond('path'); respond('duration');
   }
   respond('time-pos');
 });
@@ -198,6 +207,10 @@ process.stdin.on('data', chunk => {
       assert.ok(narrowed.width < widened.width);
       await grip.press('ArrowLeft');
       assert.ok((await progress.boundingBox()).width > narrowed.width);
+      await grip.press('End');
+      assert.deepEqual(await play.boundingBox(), originalBox);
+      await grip.press('Home');
+      assert.ok((await progress.boundingBox()).width < narrowed.width);
       assert.equal(await page.evaluate(() => window.YHWH.tabs.length), 1);
       assert.equal(await page.locator('iframe').count(), 0);
       await run('new-tab');
@@ -229,19 +242,70 @@ process.stdin.on('data', chunk => {
       } finally {
         await app.evaluate(({ shell }) => { shell.openExternal = globalThis.openSongLink; });
       }
-      await advanceThrough(['Dawkins', 'Nietzsche', 'Samuel', 'Genesis']);
+      await advanceThrough(['Dawkins', 'Nietzsche', 'Samuel']);
+      const playlist = modeSongPlaylist('genesis');
+      const extra = playlist[5];
+      await progress.press('End');
+      await page.getByRole('button', { name: `Pause ${extra.label}`, exact: true }).waitFor();
+      await app.evaluate(({ shell }) => {
+        globalThis.openSongLink = shell.openExternal;
+        shell.openExternal = async url => { globalThis.songVideo = url; };
+      });
+      try {
+        await video.click();
+        assert.equal(await app.evaluate(() => globalThis.songVideo), extra.song);
+      } finally {
+        await app.evaluate(({ shell }) => { shell.openExternal = globalThis.openSongLink; });
+      }
       await repeat.click();
       assert.equal(await repeat.getAttribute('aria-label'), 'Repeat one');
       await progress.press('End');
       await page.waitForFunction(() => document.querySelector('#mode-song-position').value === '0');
-      await playbackButton('Pause', 'Genesis').waitFor();
+      await page.getByRole('button', { name: `Pause ${extra.label}`, exact: true }).waitFor();
       await repeat.click();
-      assert.equal(await repeat.textContent(), '1×');
-      await advanceThrough(['Exodus', 'Dawkins', 'Nietzsche', 'Samuel']);
+      assert.equal(await repeat.getAttribute('aria-label'), 'Shuffle');
+      assert.equal(await repeat.locator('svg').count(), 1);
+      const startingLabel = await play.getAttribute('aria-label');
+      const shuffled = [startingLabel];
+      for (let index = 1; index < playlist.length; index++) {
+        await progress.press('End');
+        await page.waitForFunction(previous => {
+          const label = document.querySelector('#mode-song').getAttribute('aria-label');
+          return label !== previous && !document.querySelector('#mode-song-position').disabled;
+        }, shuffled.at(-1));
+        shuffled.push(await play.getAttribute('aria-label'));
+      }
+      assert.equal(new Set(shuffled).size, playlist.length);
+      assert.notDeepEqual(shuffled, [...playlist.slice(5), ...playlist.slice(0, 5)].map(({ label }, index) =>
+        `Pause ${label}${index >= playlist.length - 5 ? ' YHWH song' : ''}`));
       await progress.press('End');
+      await page.getByRole('button', { name: startingLabel, exact: true }).waitFor();
+      await repeat.click();
+      assert.equal(await repeat.getAttribute('aria-label'), 'Repeat all');
+      await progress.press('End');
+      await page.getByRole('button', { name: `Pause ${playlist[6].label}`, exact: true }).waitFor();
+      await run('stop-mode-songs');
       await playbackButton('Play', 'Genesis').waitFor();
       assert.equal(await progress.isVisible(), false);
       assert.equal(await video.isVisible(), false);
+      const playlistButton = page.getByRole('button', { name: 'YHWH songs', exact: true });
+      await playlistButton.click();
+      const picker = page.locator('#center-panels').getByRole('list', { name: 'Playlist' });
+      await picker.getByRole('button', { name: 'Astounding' }).waitFor();
+      assert.equal(await playlistButton.getAttribute('aria-expanded'), 'true');
+      await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      await page.getByRole('button', { name: 'Pause Astounding', exact: true }).waitFor();
+      await video.click();
+      const clip = page.locator('#center-panels video[aria-label=Astounding]');
+      await clip.waitFor();
+      await page.waitForFunction(() => document.querySelector('video[aria-label=Astounding]')?.duration > 120);
+      await page.getByRole('button', { name: 'Resume Astounding', exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await picker.waitFor();
+      await playlistButton.click();
+      assert.equal(await playlistButton.getAttribute('aria-expanded'), 'false');
+      await run('stop-mode-songs');
     }
     assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen()), false);
     const windowManager = require('node:child_process').spawnSync('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'], { encoding: 'utf8' });
