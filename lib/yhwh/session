@@ -172,7 +172,7 @@ __yhwh_report() {
 }
 
 __yhwh_record() {
-    if [ -n "${YHWH_TAB_ANCHOR:-}" ]; then
+    if [ -n "${YHWH_TAB_ANCHOR:-}" ] && [ "${YHWH_EXTERNAL_TAB_ANCHOR:-}" != "$YHWH_TAB_ANCHOR" ]; then
         local state="${YHWH_TAB_ANCHOR%/*}/shell" pending
         pending="$state.$$"
         (

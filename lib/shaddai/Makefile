@@ -34,12 +34,16 @@ build: build/shaddai-pixels.so
 
 build/shaddai-pixels.so: shaddai/pixels.c
 	mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c99 -fPIC -shared -o $@ $< $(LDLIBS)
+	@set -e; temporary="$@.$$$$"; trap 'rm -f "$$temporary"' EXIT; \
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c99 -fPIC -shared -o "$$temporary" "$<" $(LDLIBS); \
+	mv -f "$$temporary" "$@"
 endif
 
 build/shaddai-console: console.c
 	mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
+	@set -e; temporary="$@.$$$$"; trap 'rm -f "$$temporary"' EXIT; \
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o "$$temporary" "$<" $(LDLIBS); \
+	mv -f "$$temporary" "$@"
 
 check: build
 	$(LAUNCHER) --doctor

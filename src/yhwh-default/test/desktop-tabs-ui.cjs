@@ -185,6 +185,21 @@ async function main() {
     assert.deepEqual(await order(), [...workspace, 'vlc', 'mpv']);
     assert.equal(await page.locator('.tab-drag-preview, [data-tab-drop], .tab-drag-source').count(), 0);
     if (!qde) {
+      const close = tab('mpv').getByRole('button', { name: 'Close mpv' });
+      const bounds = await close.boundingBox();
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.mouse.down();
+      await close.evaluate(button => { button.dataset.originalCloseButton = ''; });
+      await publish({ active: 'vlc', windows: [windows[0], { ...windows[1], title: 'VLC playing' }] });
+      await tab('vlc').getByRole('button', { name: 'Close VLC playing' }).waitFor();
+      assert.equal(await close.getAttribute('data-original-close-button'), '');
+      // The title update can change the strip width, so release over the same button.
+      const updated = await close.boundingBox();
+      await page.mouse.move(updated.x + updated.width / 2, updated.y + updated.height / 2);
+      await page.mouse.up();
+      assert.deepEqual(await nextAction(), { action: 'close', id: 'mpv' });
+      assert.equal(await tab('vlc').getAttribute('aria-selected'), 'true');
+
       await publish({ active: null });
       await page.locator('#binnamon-tabs [aria-selected="true"]').waitFor({ state: 'hidden' });
       const lastWorkspace = tab(workspace.at(-1));
@@ -193,6 +208,11 @@ async function main() {
       await lastWorkspace.locator('button').click();
       assert.deepEqual(await nextAction(), { action: 'activate', id: 'vlc' });
       assert.deepEqual(await order(), [...workspace.slice(0, -1), 'vlc', 'mpv']);
+
+      await publish({ active: null, request: { serial: 1, command: 'close-tab' } });
+      await tab(workspace.at(-2)).waitFor({ state: 'hidden' });
+      assert.deepEqual(await order(), [...workspace.slice(0, -2), 'vlc', 'mpv']);
+      await waitForJSON(layoutFile, layout => layout.requestSerial === 1);
     }
     console.log(`✓ ${qde ? 'QDE shared' : 'Binnamon workspace and native'} tabs, drag and numbered shortcuts`);
   } finally {

@@ -223,7 +223,7 @@ test('Media opens read-only without buffering images or video, and PDF detection
   messages.length = 0;
   child.send({ type: 'write', id: 'one', data: 'sleep 0.4; printf "finished\\n"\r' });
   child.send({ type: 'cd', id: 'one', cwd: base });
-  await until(() => messages.some(message => message.type === 'cwd' && message.cwd === base));
+  await until(() => messages.some(message => message.type === 'cwd' && message.cwd === base && message.fromFiles));
   assert.equal(messages.some(message => message.data?.includes('finished')), true);
   const cdCommand = `cd -- ${quote(base)}`;
   assert.ok(!messages.map(message => message.data || '').join('').includes(cdCommand));
@@ -239,6 +239,17 @@ test('Media opens read-only without buffering images or video, and PDF detection
   assert.match(data, /^CLEAN\r?$/m);
   assert.ok(!data.includes(path.join(other, 'bin')));
   assert.ok(data.includes('hook:' + other));
+
+  if (process.platform === 'linux') {
+    const alias = path.join(base, 'directory alias');
+    await fs.symlink(base, alias);
+    messages.length = 0;
+    child.send({ type: 'write', id: 'one', data: `cd -- ${quote(alias)}\r` });
+    await until(() => messages.some(message => message.type === 'cwd' && message.cwd === alias));
+    messages.length = 0;
+    child.send({ type: 'write', id: 'one', data: `PROMPT_COMMAND=(); builtin cd -- ${quote(other)}; sleep 1\r` });
+    await until(() => messages.some(message => message.type === 'cwd' && message.cwd === other));
+  }
  });
 
  test('world views merge shared directories and read both live book sources', async () => {

@@ -565,6 +565,7 @@ function activate(id) {
   }
   $('#file-filter').value = tab.filesFilter || '';
   update();
+  if (tab.directoryDirty) refreshWatchedDirectory(tab);
   if (previous !== tab) $('#file-list').scrollTop = tab.filesScroll || 0;
   requestAnimationFrame(() => fitTerminal());
   if (active().focusView === 'inbox') renderInbox();
@@ -589,6 +590,39 @@ function renderTabList(list, html) {
     const element = list.querySelector(`[data-tab-id="${CSS.escape(focusedId)}"]`);
     (focused.matches('button') ? element?.querySelector('button') : element)?.focus({ preventScroll: true });
   }
+}
+
+function renderNativeTabList(list, ids, selectedId, tabMarkup) {
+  const existing = new Map(Array.from(list.children, element => [element.dataset.tabId, element]));
+  const remaining = new Set(ids);
+  for (const [id, element] of existing) {
+    if (!remaining.has(id)) element.remove();
+  }
+  const focused = list.contains(document.activeElement) && document.activeElement;
+  let position = list.firstElementChild;
+  for (const id of ids) {
+    let element = existing.get(id);
+    if (element) {
+      const title = nativeTabs.get(id);
+      const label = element.querySelector('span');
+      if (label.title !== title) {
+        element.dataset.dragLabel = title;
+        label.title = title;
+        label.textContent = title;
+        element.querySelector('button').setAttribute('aria-label', `Close ${title}`);
+      }
+      const selected = String(id === selectedId);
+      if (element.getAttribute('aria-selected') !== selected) element.setAttribute('aria-selected', selected);
+    } else {
+      const template = document.createElement('template');
+      template.innerHTML = tabMarkup(id);
+      element = template.content.firstElementChild;
+    }
+    // A native window can update its title or focus while its close button is pressed.
+    if (element !== position) list.insertBefore(element, position);
+    position = element.nextElementSibling;
+  }
+  if (focused && document.activeElement !== focused) focused.focus({ preventScroll: true });
 }
 
 function tabTitles() {
@@ -616,7 +650,10 @@ function tabTitles() {
   const list = $('#tabs');
   const applications = $('#binnamon-tabs');
   const selectedId = externalTab ?? activeId;
-  if (sharedDesktopTabs) list.dataset.tabOrder = JSON.stringify(order.map(id => ({ id, native: nativeTabs.has(id) })));
+  if (sharedDesktopTabs) {
+    const layoutOrder = JSON.stringify(order.map(id => ({ id, native: nativeTabs.has(id) })));
+    if (list.dataset.tabOrder !== layoutOrder) list.dataset.tabOrder = layoutOrder;
+  }
   function tabMarkup(id) {
     const tab = workspaceTabs.get(id), selected = selectedId === id;
     if (tab) {
@@ -628,7 +665,8 @@ function tabTitles() {
   }
   const workspaceCount = boot.binnamon ? tabs.length : order.length;
   renderTabList(list, order.slice(0, workspaceCount).map(tabMarkup).join(''));
-  renderTabList(applications, order.slice(workspaceCount).map(tabMarkup).join(''));
+  if (boot.binnamon) renderNativeTabList(applications, order.slice(workspaceCount), selectedId, tabMarkup);
+  else renderTabList(applications, '');
   applications.hidden = !applications.childElementCount;
   const tabBar = list.parentElement;
   if (selectedId !== shownSelectedTab && !tabBar.querySelector('.tab-dragging')) {
@@ -640,11 +678,12 @@ function tabTitles() {
   for (const [index, element] of [...list.children, ...applications.children].entries()) {
     const keys = shortcuts.get(`tab-${index + 1}`);
     const title = element.querySelector('span').title;
-    element.title = title;
-    if (keys) {
-      element.title += ` · ${keys.map(keyLabel).join(' / ')}`;
-      element.setAttribute('aria-keyshortcuts', keys.map(key => keyLabel(key).replace(/^Ctrl/, 'Control')).join(' '));
-    } else element.removeAttribute('aria-keyshortcuts');
+    const tooltip = keys ? `${title} · ${keys.map(keyLabel).join(' / ')}` : title;
+    if (element.title !== tooltip) element.title = tooltip;
+    const shortcut = keys?.map(key => keyLabel(key).replace(/^Ctrl/, 'Control')).join(' ') ?? null;
+    if (shortcut === element.getAttribute('aria-keyshortcuts')) continue;
+    if (shortcut) element.setAttribute('aria-keyshortcuts', shortcut);
+    else element.removeAttribute('aria-keyshortcuts');
   }
 }
 let renderedFileRows;
@@ -1164,7 +1203,9 @@ function fitTerminal() {
 }
 async function refresh(tab = active()) {
   if (!tab) return;
+  const { cwd, entries } = tab;
   const state = await call('list', tab.id);
+  if (!tabs.includes(tab) || tab.entries !== entries || state.cwd !== cwd) return;
   Object.assign(tab, state);
   await Promise.all([...tab.folders].filter(([, folder]) => folder.open && folder.entries).map(async ([path, folder]) => {
     try { folder.entries = await call('directory:list', tab.id, path); }
@@ -1173,6 +1214,15 @@ async function refresh(tab = active()) {
   if (tab.id === activeId) { renderFiles(); renderTerminalPane(tab); applyConfig(tab.config); }
   emit('refresh', tab);
 }
+function refreshWatchedDirectory(tab) {
+  tab.directoryDirty = true;
+  if (tab !== active() || tab.watchRefresh || movingFiles) return;
+  tab.directoryDirty = false;
+  tab.watchRefresh = refresh(tab).catch(error => notice(error.message)).finally(() => {
+    tab.watchRefresh = null;
+    if (tab.directoryDirty) refreshWatchedDirectory(tab);
+  });
+}
 async function refreshKeySettings() {
   await Promise.all(tabs.map(tab => refresh(tab)));
   tabTitles();
@@ -1180,6 +1230,7 @@ async function refreshKeySettings() {
 async function navigate(directory, tab = active(), history = true, focusFiles = false) {
   tab.clickedDirectory = null;
   const state = await call('navigate', tab.id, directory);
+  if (!state || !tabs.includes(tab)) return;
   Object.assign(tab, state); tab.selected.clear(); tab.filesFilter = ''; tab.filesScroll = 0;
   const session = tab.terminals.find(item => item.id === tab.terminalId); if (session) session.cwd = tab.cwd;
   if (focusFiles && tab.entries.length) tab.selected.add(tab.entries[0].path);
@@ -1196,7 +1247,7 @@ async function moveDirectoryHistory(offset) {
   const directory = tab.history[index];
   if (directory === undefined) return;
   await navigateFiles(directory, tab, false);
-  tab.historyIndex = index;
+  if (tab.cwd === directory) tab.historyIndex = index;
 }
 function goBack() {
   if (active().focusView !== 'inbox' || $('#files').contains(document.activeElement)) return moveDirectoryHistory(-1);
@@ -2970,7 +3021,7 @@ bridge.on('navigation', state => {
   if (tab.history[tab.historyIndex] !== tab.cwd) { tab.history.splice(tab.historyIndex + 1); tab.history.push(tab.cwd); tab.historyIndex = tab.history.length - 1; }
   if (tab.id === activeId) update(); emit('navigate', { id: tab.id, cwd: tab.cwd });
 });
-bridge.on('directory-changed', ({ id }) => { const tab = tabs.find(item => item.id === id); if (tab && !movingFiles) refresh(tab).catch(error => notice(error.message)); });
+bridge.on('directory-changed', ({ id }) => { const tab = tabs.find(item => item.id === id); if (tab && !movingFiles) refreshWatchedDirectory(tab); });
 bridge.on('anchor-changed', ({ id, anchor }) => {
   const tab = tabs.find(item => item.id === id); if (!tab) return;
   tab.anchor = anchor;
@@ -2985,6 +3036,12 @@ async function openRequest(opening) {
   if (opening.profiles && tabs.length) { settings('profiles'); return; }
   if (opening.warning) notice(opening.warning);
   let tab = tabs.find(item => item.id === opening.tab);
+  if (opening.externalTerminal) {
+    if (opening.tab && !tab) throw new Error('That tab has closed.');
+    tab ||= active() || await newTab(opening.path);
+    await call('terminal:external', tab.id);
+    return;
+  }
   if (tab) activate(tab.id);
   const info = await call('path:stat', opening.path);
   if (opening.folderRoot) {
@@ -3145,6 +3202,7 @@ tabStrip.addEventListener('yhwh:desktop-tab-state', event => {
     desktopRequestSerial = request.serial;
     if (request.command === 'welcome') showBinnamonWelcome();
     else if (request.command === 'new-tab') run('new-tab');
+    else if (request.command === 'close-tab' && selected === null) closeTab().catch(error => notice(error.message));
     else if (request.command === 'select-tab' && selected === null) activate(request.id);
     else if (request.command === 'last-tab' && selected === null) activate(tabs.at(-1)?.id);
   }
@@ -3535,6 +3593,7 @@ for (const [selector, area] of [['#navigation-area', 'left'], ['#right-panels', 
 (async () => {
   boot = await call('bootstrap'); words = boot.words; $('#higher-help').textContent = words.helpButton;
   if (boot.nativeTerminal) setInterval(syncNativeTerminal, 100);
+  if (boot.externalTerminal) addCommand({ id: 'terminal-external', name: 'Open external terminal', run: () => call('terminal:external', active().id) });
   profiles.render();
   profiles.refresh().catch(error => notice(error.message));
   if (boot.song) songPlayer.update(boot.song);
@@ -3546,7 +3605,7 @@ for (const [selector, area] of [['#navigation-area', 'left'], ['#right-panels', 
   $('#merch-shortcut').innerHTML = merch.links();
   try { await openRequest(boot.initial); } catch (error) { notice(error.message); if (!tabs.length) await newTab(boot.home); }
   for (const opening of boot.pending) await openRequest(opening);
-  if (boot.binnamon) mountBinnamon((...args) => call('binnamon:sync', ...args));
+  if (boot.binnamon) mountBinnamon((...args) => call('binnamon:sync', ...args), changed => bridge.on('binnamon:changed', changed));
   if ('pokeDueAt' in presence) { delete presence.pokeDueAt; savePresence(); }
   mailActivity.sync();
   for (const [id, messages] of pendingTerminal) { if (tabs.some(tab => tab.id === id)) for (const message of messages) terminalMessage(message); }

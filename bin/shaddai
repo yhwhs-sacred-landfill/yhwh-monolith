@@ -1,6 +1,14 @@
 #!/bin/sh
 set -e
 root=$(dirname -- "$(dirname -- "$(realpath -- "$0")")")
+# Installed commands can opt into running the same checkout as make tty.
+checkout_file=${XDG_CONFIG_HOME:-$HOME/.config}/shaddai/develop-checkout
+if [ ! -e "$root/.git" ] && [ -r "$checkout_file" ]; then
+    IFS= read -r checkout < "$checkout_file" || :
+    if [ -n "$checkout" ] && [ -e "$checkout/.git" ] && [ -f "$checkout/lib/shaddai/Makefile" ]; then
+        root=$checkout
+    fi
+fi
 python=python3
 lib=$root/lib/shaddai
 if [ -x "$lib/.venv/bin/python" ]; then

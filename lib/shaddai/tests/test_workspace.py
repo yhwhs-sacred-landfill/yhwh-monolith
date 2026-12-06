@@ -463,6 +463,7 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
             "DISPLAY": ":777",
             "WAYLAND_DISPLAY": "wayland-test",
             "YHWH_OPENER": "/no-desktop-opener",
+            **({"SHADDAI_REBUILD": "0"} if install_status is not None else {}),
             **({"HOME": home} if home else {}),
         })
         self.addCleanup(tty.close)

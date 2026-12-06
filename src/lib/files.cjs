@@ -6,14 +6,21 @@ const exec = promisify(execFile);
 const { fileType, mediaViewer } = require('./file-type.cjs');
 const { createHash } = require('node:crypto');
 const version = (stat, bytes) => `${stat.mtimeMs}:${stat.size}:${createHash('sha256').update(bytes).digest('hex')}`;
+const compareNames = new Intl.Collator(undefined, { numeric: true }).compare;
 
 async function list(directory, hidden = false, resolve = filename => filename) {
-  const entries = await fs.readdir(directory, { withFileTypes: true });
-  return (await Promise.all(entries.filter(item => hidden || !item.name.startsWith('.')).map(async item => {
+  const entries = (await fs.readdir(directory, { withFileTypes: true })).filter(item => hidden || !item.name.startsWith('.'));
+  async function describe(item) {
     const filename = path.join(directory, item.name);
     try { const stat = await fs.stat(await resolve(filename)); return { name: item.name, path: filename, directory: stat.isDirectory(), symlink: item.isSymbolicLink(), size: stat.size, modified: stat.mtimeMs }; }
     catch { return { name: item.name, path: filename, directory: false, broken: true, size: 0, modified: 0 }; }
-  }))).sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }
+  // Keep other tabs' filesystem requests moving during large directory scans.
+  const rows = [];
+  for (let first = 0; first < entries.length; first += 64) {
+    rows.push(...await Promise.all(entries.slice(first, first + 64).map(describe)));
+  }
+  return rows.sort((a, b) => Number(b.directory) - Number(a.directory) || compareNames(a.name, b.name));
 }
 
 async function detect(filename, buffer, config = {}, languageRules = '') {

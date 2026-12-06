@@ -27,6 +27,7 @@ Usage: yhwh-default [path] [--theme genesis|exodus|nietzsche|dawkins]
   avatar set <user|root> <path>  Copy a new picture into the profile
   avatar reset <user|root>       Restore the default picture
   --settings=profiles            Open profile picture settings
+  --external-terminal            Open a system terminal for the current tab
   ps                             List open windows and tabs
   get at [WINDOW [TAB]]          Print a tab’s directory anchor
   set at [WINDOW [TAB]] [DIR]    Assign @ (see yhwh set at --help)
@@ -136,7 +137,7 @@ async function main(argv = process.argv.slice(2), bin = process.env.YHWH_BIN || 
     }
     await search(directory); process.exitCode = count ? 0 : 1; return;
   }
-  if (command === 'open') { await start(['--open', path.resolve(filename || '.'), ...args.filter((item, i) => item === '--folder-root' || item === '--theme' || args[i - 1] === '--theme')]); return; }
+  if (command === 'open') { await start(['--open', path.resolve(filename || '.'), ...args.filter((item, i) => ['--folder-root', '--external-terminal', '--theme'].includes(item) || args[i - 1] === '--theme')]); return; }
   const desktopArgs = [...argv];
   if (command && !command.startsWith('-')) {
     try { await fs.stat(command); } catch { throw new Error(`Unknown command or path: ${command}. Run yhwh help.`); }

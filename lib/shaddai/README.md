@@ -35,6 +35,10 @@ workspace with antialiased text, full-color controls, and a navigation grid.
 On Linux, `make tty-build` compiles a C helper that updates changed screen
 rows directly in the overlay buffer. `make install` includes it. Without the
 helper, Shaddai uses the full-frame painter.
+While developing, each checkout launch rebuilds and installs the C helpers in
+`${XDG_CACHE_HOME:-~/.cache}/yhwh/shaddai`. Set `SHADDAI_REBUILD=0` to use the
+existing build. To use the checkout from installed commands, put its absolute
+path on one line in `${XDG_CONFIG_HOME:-~/.config}/shaddai/develop-checkout`.
 Use `yhwh tty --text` to start the text workspace. Shaddai falls back to text
 when it cannot open the display. A running GPM service provides mouse input.
 `shaddai --smooth --font-size 18` also supports FbTerm with an accessible

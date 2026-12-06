@@ -3,10 +3,13 @@
 import argparse
 import asyncio
 from contextlib import contextmanager
+from hashlib import sha256
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 from . import __version__
 from .config import Config
@@ -14,6 +17,32 @@ from .fonts import ConsoleFonts
 from .media import Playback, media_list
 from .navigation import exec_on_console, send_path, send_playlist
 from .yhwh import Prefixes
+
+
+def rebuild_native():
+    source = Path(__file__).resolve().parents[1]
+    if os.environ.get("SHADDAI_REBUILD") == "0" or not (source.parents[1] / ".git").exists():
+        return
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    checkout = sha256(os.fsencode(source)).hexdigest()[:16]
+    install = cache / "yhwh" / "shaddai" / checkout
+    install.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Each launch gets a fresh build. Replace complete binaries atomically,
+    # since another console can still have the previous library mapped.
+    try:
+        subprocess.run(["make", "-sB", "-C", source, "build"], check=True)
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(f"native build exited with status {error.returncode}") from error
+    artifacts = ["shaddai-console"]
+    if sys.platform == "linux":
+        artifacts.append("shaddai-pixels.so")
+    with TemporaryDirectory(prefix=".build-", dir=install) as staging:
+        for name in artifacts:
+            shutil.copy2(source / "build" / name, Path(staging) / name)
+        for artifact in Path(staging).iterdir():
+            artifact.replace(install / artifact.name)
+    os.environ["SHADDAI_NATIVE_DIR"] = str(install)
+    os.environ["PATH"] = os.pathsep.join(filter(None, [str(install), os.environ.get("PATH")]))
 
 
 @contextmanager
@@ -110,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
                 send_playlist(address, paths, tab)
                 return 0
             if not args.doctor:
+                rebuild_native()
                 config = Config(root, args.prefix)
                 with playback_input():
                     asyncio.run(Playback(paths, video=video).run(config.yhwh.environment, config.prefix,
@@ -119,6 +149,7 @@ def main(argv: list[str] | None = None) -> int:
             send_path(address, path, tab)
             return 0
 
+        rebuild_native()
         from .workspace import Workspace
 
         workspace = Workspace(root, Config(root, args.prefix), file=None if directory else path)

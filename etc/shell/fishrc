@@ -2,7 +2,7 @@ fish_add_path --path --append "$YHWH_USER_PREFIX/bin"
 set -q PREFIX; or set -gx PREFIX "$HOME/.global"
 
 function __yhwh_fish_prompt --on-event fish_prompt
-    if test -n "$YHWH_TAB_ANCHOR"
+    if test -n "$YHWH_TAB_ANCHOR"; and test "$YHWH_EXTERNAL_TAB_ANCHOR" != "$YHWH_TAB_ANCHOR"
         set -l state (path dirname -- "$YHWH_TAB_ANCHOR")/shell
         set -l pending "$state.$fish_pid"
         begin

@@ -23,6 +23,7 @@ export const unavailable = {
   'window:close': 'Use your device’s app switcher to leave YHWH. Save any edits first.',
   'binnamon:sync': 'The Nemo desktop in the focus pane requires an X11 Binnamon session.',
   'terminal:open': 'Local Unix shells are available on desktop.',
+  'terminal:external': 'Opening a tab shell in the system terminal requires Linux or macOS.',
   'terminal:close': 'Local Unix shells are available on desktop.',
   'terminal:run': 'This device uses the Initial interpreter. Bash, Zsh, and native executables require the desktop host.',
   'terminal:layout': 'Embedding the system terminal requires a Binnamon or QDE desktop session.',

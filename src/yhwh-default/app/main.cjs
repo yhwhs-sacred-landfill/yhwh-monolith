@@ -63,8 +63,10 @@ if (process.platform === 'linux') {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', (_event, argv, cwd) => {
-    window?.show(); window?.focus();
-    session.request(argv, cwd).then(session.open).catch(error => window?.webContents.send('error', error.message));
+    session.request(argv, cwd).then(opening => {
+      if (!opening.externalTerminal) { window?.show(); window?.focus(); }
+      session.open(opening);
+    }).catch(error => window?.webContents.send('error', error.message));
   });
   app.on('open-file', (event, filename) => { event.preventDefault(); session.open({ path: filename }); });
   app.whenReady().then(launch).catch(error => { dialog.showErrorBox(ui("yhwh-could-not-start"), error.stack || error.message); app.quit(); });

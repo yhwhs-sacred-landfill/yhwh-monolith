@@ -49,6 +49,8 @@ Drag files, folders or a selection onto a folder, `..`, or blank space in the fi
 
 The terminal is an xterm.js terminal connected to a real node-pty shell. It starts even when hidden. A Bash/zsh/fish/PowerShell prompt hook reports the shell's directory; Linux also reads the shell process's actual cwd. The app preserves normal Bash/zsh startup files. File-manager navigation sends a quoted `cd` at the prompt. If a command is running, the most recent navigation waits for the next prompt. Shells without a supported hook have Linux cwd reporting but cannot accept queued file-manager navigation until a prompt hook is supplied. SSH sessions navigate their remote filesystem separately.
 
+**Open external terminal** in Commands opens the tab's shell in the system terminal on Linux and macOS. Use `yhwh open default --external-terminal` from a desktop shortcut. Both shells update Files in the tab they belong to.
+
 Terminal and Eternal render images sent through Kitty’s direct graphics protocol, including the Codex image sidebar. The PTY uses `TERM=xterm-256color` and `TERM_PROGRAM=yhwh-kitty-graphics`.
 
 `yhwh open file` from an app shell targets that same tab through `YHWH_TAB`. In an unrelated shell it opens an app tab. Hiding the terminal keeps its process running; closing it through the command palette or closing its app tab terminates it. `exit` (including an alias such as `x`) disposes the shell and hides the panel immediately. Opening the terminal again starts a fresh usable shell. There are no terminal tabs; Ctrl+Tab and Ctrl+PageUp/Down switch app tabs even when the terminal has focus.

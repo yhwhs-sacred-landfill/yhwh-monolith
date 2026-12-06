@@ -217,9 +217,6 @@ tty-deps:
 	$(MAKE) -C lib/shaddai deps
 tty-build:
 	$(MAKE) -C lib/shaddai build
-ifeq ($(shell uname -s),Linux)
-tty: tty-build
-endif
 tty: tty-deps
 	cd "$(WORKSPACE)" && YHWH_HOME="$${YHWH_HOME:-$(ROOT)}" \
 	    "$(ROOT)/bin/shaddai" $(if $(OPEN),-- "$(OPEN)")

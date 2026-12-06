@@ -9,6 +9,15 @@ const { loginShell, terminalShell } = require('../../lib/terminal-settings.cjs')
 const { root, etc, completion } = require('../../lib/paths.cjs');
 const sessions = new Map();
 const send = message => { if (process.connected) process.send(message); };
+const localHosts = new Set(['', 'localhost', os.hostname().toLowerCase()]);
+
+function reportDirectory(session, cwd) {
+  if (!path.isAbsolute(cwd) || cwd.includes('\0') || cwd === session.cwd) return;
+  const fromFiles = cwd === session.requestedDirectory;
+  if (fromFiles) session.requestedDirectory = null;
+  session.cwd = cwd;
+  if (!session.pending || session.pending === cwd) send({ type: 'cwd', id: session.id, cwd, fromFiles });
+}
 
 function start({ id, cwd, env = {}, program, terminal: native }) {
   let terminal, temporary, navigationFile;
@@ -16,7 +25,7 @@ function start({ id, cwd, env = {}, program, terminal: native }) {
   const file = program?.file || terminalShell({ ...process.env, ...env }, login);
   const name = program ? '' : path.basename(file);
   const environment = {
-    ...process.env, ...env, TERM: 'xterm-256color', TERM_PROGRAM: 'yhwh-kitty-graphics',
+    ...process.env, ...env, PWD: cwd, TERM: 'xterm-256color', TERM_PROGRAM: 'yhwh-kitty-graphics',
     COLORTERM: 'truecolor', YHWH_TAB: env.YHWH_TAB || id,
   };
   if (login) environment.SHELL = login;
@@ -65,7 +74,10 @@ function start({ id, cwd, env = {}, program, terminal: native }) {
     if (temporary) fs.rmSync(temporary, { recursive: true, force: true });
     throw error;
   }
-  const session = { id, terminal, program, cwd, name, navigationFile, temporary, pending: null, ready: false, hooked: false, tail: '' };
+  const session = { id, terminal, program, cwd, name, navigationFile, temporary, pending: null, ready: false, tail: '' };
+  if (!program && process.platform === 'linux') {
+    try { session.physicalCwd = fs.realpathSync(cwd); } catch {}
+  }
   sessions.set(id, session);
   terminal.onData(data => {
     send({ type: 'data', id, data });
@@ -73,23 +85,33 @@ function start({ id, cwd, env = {}, program, terminal: native }) {
     session.tail = (session.tail + data).slice(-32768);
     // OSC can end with BEL or ST. Never consume a second OSC as part of cwd
     // when the user's normal prompt uses the other terminator (e.g. VTE).
-    const expression = /\x1b\]7;file:\/\/[^/]*([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
+    const expression = /\x1b\]7;file:\/\/([^/\x07\x1b]*)(\/[^\x07\x1b]*)(?:\x07|\x1b\\)/g;
     let match, latest;
-    while ((match = expression.exec(session.tail))) latest = match[1];
+    while ((match = expression.exec(session.tail))) {
+      if (localHosts.has(match[1].toLowerCase())) latest = match[2];
+    }
     if (latest) {
       try { latest = decodeURIComponent(latest); } catch {}
       if (process.platform === 'win32' && /^\/[A-Z]:/i.test(latest)) latest = latest.slice(1);
-      if (latest !== session.cwd) {
-        session.cwd = latest;
-        if (!session.pending || session.pending === latest) send({ type: 'cwd', id, cwd: latest });
-      }
+      if (latest !== session.cwd && process.platform === 'linux') {
+        // Trust a logical path reported by the prompt when it describes the
+        // shell's real cwd. A child program can emit its own OSC 7 reports.
+        try {
+          const physical = fs.readlinkSync(`/proc/${terminal.pid}/cwd`);
+          if (latest === physical || fs.realpathSync(latest) === physical) {
+            session.physicalCwd = physical;
+            reportDirectory(session, latest);
+          }
+        } catch {}
+      } else reportDirectory(session, latest);
     }
     const promptMarker = session.name === 'fish'
       ? /\x1b\]133;(?:A\x07|B(?:\x07|\x1b\\))/
       : /\x1b\]133;A\x07/;
     if (promptMarker.test(session.tail)) {
-      session.ready = true; session.hooked = true;
+      session.ready = true;
       session.tail = '';
+      session.requestedDirectory = null;
       send({ type: 'prompt', id });
       flush(session);
     }
@@ -109,10 +131,12 @@ function changeDirectory(session, cwd) {
     try { fs.writeFileSync(session.navigationFile, cwd + '\0', { mode: 0o600 }); }
     catch (error) { send({ type: 'error', id: session.id, message: error.message }); return; }
     session.ready = false;
+    session.requestedDirectory = cwd;
     session.terminal.write(/bash/.test(session.name) ? '\x1b[278~\x1b[279~' : '\x1b[278~');
     return;
   }
   session.ready = false;
+  session.requestedDirectory = cwd;
   let command = ` cd -- ${quote(cwd)}`;
   if (/powershell|pwsh/.test(session.name)) command = `Set-Location -LiteralPath '${cwd.replace(/'/g, "''")}'`;
   // Clear a partially entered command before inserting navigation. A running
@@ -168,10 +192,13 @@ process.on('message', message => {
 const timer = setInterval(() => {
   if (process.platform !== 'linux') return;
   for (const [id, session] of sessions) {
-    if (session.program || session.hooked) continue;
+    if (session.program) continue;
     try {
       const cwd = fs.readlinkSync(`/proc/${session.terminal.pid}/cwd`);
-      if (cwd !== session.cwd) { session.cwd = cwd; send({ type: 'cwd', id, cwd }); }
+      if (cwd !== session.physicalCwd) {
+        session.physicalCwd = cwd;
+        reportDirectory(session, cwd);
+      }
     } catch {}
   }
 }, 400);

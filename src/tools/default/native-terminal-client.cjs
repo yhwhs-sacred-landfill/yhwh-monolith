@@ -13,7 +13,7 @@ socket.once('connect', () => {
   if (!input.isTTY || !output.isTTY) { socket.destroy(); return; }
   input.setRawMode(true);
   input.setEncoding('utf8');
-  output.write(`\x1b]2;${title}\x07`);
+  if (title) output.write(`\x1b]2;${title}\x07`);
   const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     /^(?:TERM(?:$|_)|COLORTERM$|TERMINFO(?:$|_)|KITTY_|GHOSTTY_|VTE_VERSION$|WEZTERM_|KONSOLE_|WINDOWID$)/.test(key)));
   send({ ...size(), environment });

@@ -23,6 +23,7 @@ Files also shares the desktop keyboard behavior, including Left to fold an
 open directory. Ghostty appearance and host shell synchronization apply to
 desktop PTYs. Mobile logos reads its commands from the app workspace.
 On Linux, QDE can embed the system terminal emulator.
+Opening a tab's Unix shell in a separate system terminal requires Linux or macOS.
 Android and iOS provide the Initial and local Eternal conversations in the app.
 The Initial offers `getat` and `setat` for the current tab across accessible folders.
 The host session registry used by `yhwh ps` is outside the mobile sandbox.

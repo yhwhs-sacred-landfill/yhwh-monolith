@@ -4,6 +4,7 @@ const { watch, constants } = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const files = require('../../lib/files.cjs');
 const { ruleFile, feedbackFile, languageRuleLine, languageFeedbackLine } = require('../../lib/editor-language.mjs');
@@ -56,11 +57,13 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
   const three = interfaceName === 'three';
   const { handle, send, shell, clipboard } = platform;
   const binnamonDirectory = !three && process.env.YHWH_BINNAMON_BRIDGE_DIR;
-  const binnamon = binnamonDirectory && platform.setFocusShape ? connectBinnamon(binnamonDirectory, platform.setFocusShape) : null;
+  const binnamon = binnamonDirectory && platform.setFocusShape
+    ? connectBinnamon(binnamonDirectory, platform.setFocusShape, () => send('binnamon:changed')) : null;
   const qdeWallpaper = !three && process.env.QDE_MINIMAL === '1' ? process.env.QDE_WALLPAPER : undefined;
   // Older Binnamon launchers also set YHWH_NATIVE_TERMINAL_DIR.
   const nativeDirectory = !three && !binnamonDirectory && process.platform === 'linux' && process.env.YHWH_NATIVE_TERMINAL_DIR;
-  const native = nativeDirectory ? nativeTerminals(nativeDirectory, message => host.send(message), terminalEvent) : null;
+  const systemTerminals = ['linux', 'darwin'].includes(process.platform)
+    ? nativeTerminals(nativeDirectory, message => host.send(message), terminalEvent) : null;
   const modeSongs = createModeSongs(state => send('song:state', state));
   const configOptions = three ? { variant: 'three' } : {};
   const verses = require('../../lib/verses.cjs').createVerseStore({ stateDirectory: profile });
@@ -83,12 +86,15 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     catch (error) { process.stderr.write(`yhwh: ${error.message}\n`); }
   }
   const terminals = new Map();
+  const externalTerminals = new Set();
   function sendTerminal(message) {
-    if (!native?.send(message)) host.send(message);
+    if (!systemTerminals?.send(message)) host.send(message);
   }
   function terminalEvent(message) {
+    const external = externalTerminals.has(message.id);
     if (message.type === 'exit') forgetTerminal(message.id, focuses.get(terminals.get(message.id)));
-    send('terminal', message);
+    if (!external) send('terminal', message);
+    else if (message.type === 'error') send('error', message.message);
   }
   const pendingOpens = [];
   const configCache = new Map();
@@ -107,7 +113,8 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       }
     }
     const profiles = flag(argv, '--settings') === 'profiles';
-    return { path: path.resolve(cwd, filename || cwd), tab: flag(argv, '--tab'), theme: flag(argv, '--theme'), warning, profiles, ...(argv.includes('--folder-root') && { folderRoot: true }) };
+    return { path: path.resolve(cwd, filename || cwd), tab: flag(argv, '--tab'), theme: flag(argv, '--theme'), warning, profiles,
+      ...(argv.includes('--folder-root') && { folderRoot: true }), ...(argv.includes('--external-terminal') && { externalTerminal: true }) };
   }
 
   async function configFor(target) {
@@ -123,7 +130,14 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       return (await Promise.all(tracked.map(async filename => { try { const stat = await fs.stat(filename); return `${filename}:${stat.mtimeMs}:${stat.size}:${stat.mode}`; } catch { return filename; } }))).join('|');
     }
     const signature = await stamp(previous?.config.values);
-    if (previous?.signature === signature) { previous.config.keys = await keys.load(previous.config); return previous.config; }
+    if (previous?.signature === signature) {
+      previous.config.keys = await keys.load(previous.config);
+      if (configCache.get(target) === previous) {
+        configCache.delete(target);
+        configCache.set(target, previous);
+      }
+      return previous.config;
+    }
     const config = await resolveConfig(target, configOptions);
     config.keys = await keys.load(config);
     const rules = await Promise.all(config.prefixes.map(async prefix => {
@@ -150,7 +164,10 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
         if (mime.startsWith('image/') && bytes.length < 16 * 1024 * 1024) config.background = `data:${mime};base64,${bytes.toString('base64')}`;
       } catch (error) { config.warnings.push(ui("background-", error.message)); }
     }
-    configCache.set(target, { signature: await stamp(config.values), config });
+    const loaded = { signature: await stamp(config.values), config };
+    configCache.delete(target);
+    configCache.set(target, loaded);
+    if (configCache.size > 32) configCache.delete(configCache.keys().next().value);
     return config;
   }
 
@@ -166,34 +183,53 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     } finally { await handle.close(); }
   }
 
-  async function watchDirectory(focus) {
+  function watchDirectory(focus, physical) {
     focus.watcher?.close();
+    focus.watcher = null;
     clearTimeout(focus.watchTimer);
     try {
-      focus.watcher = watch(await worlds.physical(focus), () => {
+      const watcher = watch(physical, () => {
+        if (focus.watcher !== watcher) return;
         clearTimeout(focus.watchTimer);
         focus.watchTimer = setTimeout(() => send('directory-changed', { id: focus.id }), 150);
       });
-      focus.watcher.on('error', () => {});
+      focus.watcher = watcher;
+      watcher.on('error', () => watcher.close());
     } catch {}
   }
 
   async function navigate(id, directory, fromShell = false) {
     const focus = focuses.get(id);
     if (!focus) throw new Error(ui("that-tab-has-closed-"));
-    directory = worlds.directory(focus, directory);
-    const stat = await fs.stat(await worlds.physical(focus, directory));
-    if (!stat.isDirectory()) throw new Error(ui("choose-a-directory-"));
-    focus.cwd = directory;
-    publishTabs();
-    await watchDirectory(focus);
-    if (!fromShell && focus.terminalId) {
-      sendTerminal({ type: 'cd', id: focus.terminalId, cwd: await worlds.physical(focus, directory) });
+    const view = { worldRoot: focus.worldRoot, worldName: focus.worldName, previousDirectory: focus.previousDirectory };
+    const target = worlds.directory(focus, directory);
+    if (fromShell && target !== directory && view.worldName === 'folder') {
+      view.worldRoot = view.worldName = view.previousDirectory = null;
+    } else directory = target;
+    if (fromShell && focus.anchor && focus.cwd === directory && !focus.navigation?.fromShell) return null;
+    const request = focus.navigation = { fromShell };
+    const current = () => focuses.get(id) === focus && focus.navigation === request;
+    try {
+      const physical = await worlds.physical(view, directory);
+      const stat = await fs.stat(physical);
+      if (!current()) return null;
+      if (!stat.isDirectory()) throw new Error(ui("choose-a-directory-"));
+      const config = await configFor(directory);
+      if (!current()) return null;
+      const entries = await worlds.list({ ...view, cwd: directory }, config.values.show_hidden === 'true');
+      if (!current()) return null;
+      Object.assign(focus, view, { cwd: directory });
+      publishTabs();
+      watchDirectory(focus, physical);
+      if (!fromShell && focus.terminalId) sendTerminal({ type: 'cd', id: focus.terminalId, cwd: physical });
+      return { worldRoot: view.worldRoot || null, worldName: view.worldName || null,
+        samuel, systemRoot: path.parse(directory).root, cwd: directory, entries, config };
+    } catch (error) {
+      if (current()) throw error;
+      return null;
+    } finally {
+      if (current()) focus.navigation = null;
     }
-    const config = await configFor(directory);
-    return { worldRoot: focus.worldRoot || null, worldName: focus.worldName || null,
-      samuel,
-      systemRoot: path.parse(directory).root, cwd: directory, entries: await worlds.list({ ...focus, cwd: directory }, config.values.show_hidden === 'true'), config };
   }
 
   async function accessAnchor(id, directory) {
@@ -226,7 +262,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     return path.join(await worlds.physical(focus, path.dirname(filename)), path.basename(filename));
   }
 
-  async function startTerminal(focus, id, eternal = false) {
+  async function startTerminal(focus, id, { eternal = false, external = false } = {}) {
     if (typeof id !== 'string' || !id || terminals.has(id)) throw new Error('Invalid terminal.');
     const { cwd: directory, worldRoot, worldName } = focus;
     const config = await configFor(directory);
@@ -236,6 +272,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       YHWH_WINDOW: windowSession?.id, YHWH_TAB_ANCHOR: focus.anchor.filename,
       YHWH_CWAT: await tabAnchor.read(focus.anchor.filename), YHWH_ROOT: path.parse(cwd).root,
       YHWH_INTERFACE: interfaceName, YHWH_THREE_DATA_DIR: three ? profile : '',
+      YHWH_EXTERNAL_TAB_ANCHOR: external ? focus.anchor.filename : '',
       PATH: [path.join(paths.root, 'bin'), config.environment.PATH || process.env.PATH].join(path.delimiter),
     };
     const { backend_agent: agent, backend_permissions: permissions, backend_reasoning: reasoning } = config.values;
@@ -245,13 +282,14 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     if (focuses.get(focus.id) !== focus) throw new Error('Closed tab.');
     if (terminals.has(id)) throw new Error('Invalid terminal.');
     const slot = eternal ? 'eternalId' : 'terminalId';
-    if (focus[slot]) throw new Error(eternal ? 'This tab already has an Eternal session.' : 'This tab already has a shell.');
+    if (!external && focus[slot]) throw new Error(eternal ? 'This tab already has an Eternal session.' : 'This tab already has a shell.');
     terminals.set(id, focus.id);
-    focus[slot] = id;
+    if (external) externalTerminals.add(id);
+    else focus[slot] = id;
     const job = { type: 'start', id, cwd, env: program?.env ? { ...env, ...program.env } : env,
       program: program && { file: program.file, args: program.args, sandboxed: program.session.mode === 'samuel' } };
     try {
-      if (native) await native.start(job, () => terminals.get(id) === focus.id);
+      if (nativeDirectory || external) await systemTerminals.start(job, () => terminals.get(id) === focus.id, Boolean(nativeDirectory && !external));
       else host.send(job);
     } catch (error) { forgetTerminal(id, focus); throw error; }
     if (program) return { ...program.session, directory, cwd };
@@ -259,6 +297,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
 
   function forgetTerminal(id, focus) {
     terminals.delete(id);
+    externalTerminals.delete(id);
     if (focus?.terminalId === id) focus.terminalId = null;
     if (focus?.eternalId === id) focus.eternalId = null;
   }
@@ -362,7 +401,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     await fs.mkdir(profile, { recursive: true });
     await Promise.all(['bin', 'lib', 'etc'].map(name => fs.mkdir(path.join(userDirectory(), name), { recursive: true })));
     if (process.platform !== 'win32') await initPrefix(userPrefix()).catch(error => process.stderr.write(`yhwh: ${error.message}\n`));
-    const terminalAppearance = native ? null : await ghosttyAppearance();
+    const terminalAppearance = nativeDirectory ? null : await ghosttyAppearance();
     if (terminalAppearance?.fontSize) configOptions.terminalFontSize = String(terminalAppearance.fontSize);
     const configured = await defaultDirectory();
     const initial = await request(argv, cwd, configured);
@@ -378,12 +417,13 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     host.on('exit', code => { if (!quitting) send('terminal', { type: 'error', message: ui("terminal-process-exited-restart-the-app-to-start", code) }); });
     host.on('message', async message => {
       const focus = focuses.get(terminals.get(message.id));
-      if (native?.receive(message)) return;
+      if (systemTerminals?.receive(message)) return;
       terminalEvent(message);
-      if (message.type === 'cwd' && focus?.terminalId === message.id) {
-        const { cwd } = message;
-        if (focus.worldName === 'folder' && worlds.directory(focus, cwd) !== cwd) return;
-        try { send('navigation', { id: focus.id, ...await navigate(focus.id, cwd, true) }); }
+      if (message.type === 'cwd' && !message.fromFiles && focus && (focus.terminalId === message.id || externalTerminals.has(message.id))) {
+        try {
+          const state = await navigate(focus.id, message.cwd, true);
+          if (state) send('navigation', { id: focus.id, ...state });
+        }
         catch (error) { send('error', error.message); }
       }
     });
@@ -391,7 +431,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     catch (error) { process.stderr.write(`yhwh: ${error.message}\n`); }
     handle('bootstrap', async () => {
       loaded = true;
-      return { root, interface: interfaceName, binnamon: Boolean(binnamon), nativeTerminal: Boolean(native), samuel, uid: process.geteuid?.(), profileRole: await elevated() ? 'root' : 'user', effectsURL: three ? pathToFileURL(require('../../lib/paths.cjs').output('three/renderer.js')).href : null, initial, defaultDirectory: configured, pending: pendingOpens.splice(0), words: JSON.parse(await fs.readFile(require('../../lib/paths.cjs').etc('default', 'words.json'), 'utf8')), home: os.homedir(), platform: process.platform, terminalAppearance, song: modeSongs.state() };
+      return { root, interface: interfaceName, binnamon: Boolean(binnamon), nativeTerminal: Boolean(nativeDirectory), externalTerminal: Boolean(systemTerminals), samuel, uid: process.geteuid?.(), profileRole: await elevated() ? 'root' : 'user', effectsURL: three ? pathToFileURL(require('../../lib/paths.cjs').output('three/renderer.js')).href : null, initial, defaultDirectory: configured, pending: pendingOpens.splice(0), words: JSON.parse(await fs.readFile(require('../../lib/paths.cjs').etc('default', 'words.json'), 'utf8')), home: os.homedir(), platform: process.platform, terminalAppearance, song: modeSongs.state() };
     });
     handle('binnamon:sync', (layout, action) => binnamon ? binnamon.sync(layout, action) : null);
     handle('avatar:get', pictures);
@@ -420,7 +460,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
           if (focus.terminalId) sendTerminal({ type: 'anchor', id: focus.terminalId });
           send('anchor-changed', { id, anchor });
         });
-        if (!native) await startTerminal(focus, id);
+        if (!nativeDirectory) await startTerminal(focus, id);
         publishTabs();
         return { ...result, anchor: result.cwd };
       } catch (error) { focus.anchor?.close(); focus.watcher?.close(); clearTimeout(focus.watchTimer); focuses.delete(id); publishTabs(); throw error; }
@@ -469,7 +509,10 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       const focus = focuses.get(id); focus?.watcher?.close(); clearTimeout(focus?.watchTimer); focuses.delete(id);
       focus?.anchor?.close();
       publishTabs();
-      for (const [terminalId, owner] of terminals) if (owner === id) { terminals.delete(terminalId); sendTerminal({ type: 'close', id: terminalId }); }
+      for (const [terminalId, owner] of terminals) if (owner === id) {
+        forgetTerminal(terminalId, focus);
+        sendTerminal({ type: 'close', id: terminalId });
+      }
     });
     handle('terminal:open', async (id, terminalId) => {
       const focus = focuses.get(id); if (!focus) throw new Error('Closed tab.');
@@ -477,9 +520,14 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     });
     handle('eternal:open', async (id, terminalId) => {
       const focus = focuses.get(id); if (!focus) throw new Error('Closed tab.');
-      return startTerminal(focus, terminalId, true);
+      return startTerminal(focus, terminalId, { eternal: true });
     });
-    handle('terminal:layout', (id, bounds, focus) => native?.layout(id, bounds, focus));
+    handle('terminal:external', async id => {
+      if (!systemTerminals) throw new Error('Opening a tab shell in the system terminal requires Linux or macOS.');
+      const focus = focuses.get(id); if (!focus) throw new Error('Closed tab.');
+      await startTerminal(focus, randomUUID(), { external: true });
+    });
+    handle('terminal:layout', (id, bounds, focus) => systemTerminals?.layout(id, bounds, focus));
     handle('terminal:close', (id, terminalId) => {
       if (terminals.get(terminalId) !== id) return;
       forgetTerminal(terminalId, focuses.get(id));
@@ -529,7 +577,14 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     handle('verse:random', () => verses.random('Genesis'));
     handle('verse:commentary', (id, text) => verses.saveCommentary(id, text));
     handle('navigate', navigate);
-    handle('list', async id => { const focus = focuses.get(id); if (!focus) throw new Error(ui("closed-tab-")); const config = await configFor(focus.cwd); return { cwd: focus.cwd, samuel, entries: await worlds.list(focus, config.values.show_hidden === 'true'), config }; });
+    handle('list', async id => {
+      const focus = focuses.get(id);
+      if (!focus) throw new Error(ui("closed-tab-"));
+      const { cwd, worldName, worldRoot } = focus;
+      const config = await configFor(cwd);
+      const entries = await worlds.list({ cwd, worldName, worldRoot }, config.values.show_hidden === 'true');
+      return { cwd, samuel, entries, config };
+    });
     handle('directory:list', async (id, directory) => {
       const focus = focuses.get(id); if (!focus) throw new Error('Closed tab.');
       const cwd = worlds.directory(focus, directory);
@@ -656,7 +711,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
   function stop() {
     quitting = true;
     binnamon?.stop();
-    native?.stop();
+    systemTerminals?.stop();
     modeSongs.stop();
     windowSession?.close();
     windowSession = undefined;
@@ -667,5 +722,5 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     if (host?.connected) host.disconnect();
   }
 
-  return { start, open, request, terminal, quit, stop, resetBinnamon() { native?.layout(); return binnamon?.reset(); } };
+  return { start, open, request, terminal, quit, stop, resetBinnamon() { systemTerminals?.layout(); return binnamon?.reset(); } };
 };

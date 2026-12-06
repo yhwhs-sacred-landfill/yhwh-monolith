@@ -1,13 +1,25 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-module.exports = function connectBinnamon(directory, setFocusShape) {
+module.exports = function connectBinnamon(directory, setFocusShape, changed) {
   const windowsFile = path.join(directory, 'windows.json');
   const layoutFile = path.join(directory, 'layout.json');
   const actionsFile = path.join(directory, 'actions.json');
   const empty = { windows: [], active: null, desktop: false, request: null };
+  let state = empty;
   let lastLayout = null;
   let lastShape = null;
+  let watcher;
+
+  function watchState() {
+    if (watcher) return;
+    try {
+      watcher = fs.watch(directory, { persistent: false }, (_event, name) => {
+        if (!name || name === 'windows.json' || name === 'actions.json') changed();
+      });
+      watcher.on('error', () => { watcher.close(); watcher = null; });
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
 
   function publish(filename, contents) {
     const temporary = `${filename}.${process.pid}`;
@@ -22,11 +34,11 @@ module.exports = function connectBinnamon(directory, setFocusShape) {
 
   return {
     async sync(layout, action) {
-      let state;
-      try { state = JSON.parse(fs.readFileSync(windowsFile, 'utf8')); }
+      watchState();
+      try { state = JSON.parse(await fs.promises.readFile(windowsFile, 'utf8')); }
       catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-        state = empty;
+        if (error.code === 'ENOENT') state = empty;
+        else if (!(error instanceof SyntaxError)) throw error;
       }
 
       const fields = ['x', 'y', 'width', 'height', 'viewportWidth', 'viewportHeight'];
@@ -56,6 +68,6 @@ module.exports = function connectBinnamon(directory, setFocusShape) {
         return setFocusShape(null);
       }
     },
-    stop: clearLayout,
+    stop() { watcher?.close(); clearLayout(); },
   };
 };

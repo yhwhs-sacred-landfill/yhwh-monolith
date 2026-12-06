@@ -145,12 +145,23 @@ class FileTree:
         return self.rows[self.selected] if self.rows else None
 
     def entries(self, directory):
-        entries = self.world.entries(directory) if self.world else directory.iterdir()
-        return sorted(
-            ((directory / p.name, self.directory_entry(directory / p.name)) for p in entries
-             if (self.hidden or not p.name.startswith(".")) and p.name not in self.ignore),
-            key=lambda entry: (not entry[1], entry[0].name.casefold(), entry[0].name),
-        )
+        def visible(name):
+            return (self.hidden or not name.startswith(".")) and name not in self.ignore
+
+        if self.world:
+            paths = (directory / entry.name for entry in self.world.entries(directory) if visible(entry.name))
+            entries = [(path, self.directory_entry(path)) for path in paths]
+        else:
+            entries = []
+            with os.scandir(directory) as children:
+                for child in children:
+                    if visible(child.name):
+                        try:
+                            is_dir = child.is_dir()
+                        except OSError:
+                            is_dir = False
+                        entries.append((directory / child.name, is_dir))
+        return sorted(entries, key=lambda entry: (not entry[1], entry[0].name.casefold(), entry[0].name))
 
     def physical(self, path):
         return self.world.physical(path) if self.world else path

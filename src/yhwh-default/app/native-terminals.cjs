@@ -7,18 +7,19 @@ const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const { linuxTerminal } = require('../../lib/linux-terminal.cjs');
+const { openTerminal } = require('../../lib/native-terminal.cjs');
 const { root } = require('../../lib/paths.cjs');
 
 module.exports = function nativeTerminals(directory, toHost, notify) {
   const entries = new Map();
-  const stateFile = path.join(directory, 'terminal.json');
-  const windowsFile = path.join(directory, 'windows.json');
+  const stateFile = directory && path.join(directory, 'terminal.json');
+  const windowsFile = directory && path.join(directory, 'windows.json');
   let active = null;
 
   function publish() {
     const temporary = `${stateFile}.${process.pid}`;
     fs.writeFileSync(temporary, JSON.stringify({
-      windows: [...entries.values()].map(entry => entry.title), active,
+      windows: [...entries.values()].filter(entry => entry.embedded).map(entry => entry.title), active,
     }), { mode: 0o600 });
     fs.renameSync(temporary, stateFile);
   }
@@ -32,7 +33,7 @@ module.exports = function nativeTerminals(directory, toHost, notify) {
     entry.server.close();
     if (!entry.connected) entry.child?.kill();
     fs.rmSync(entry.directory, { recursive: true, force: true });
-    if (writeState) publish();
+    if (writeState && entry.embedded) publish();
   }
 
   function fail(entry, error) {
@@ -55,10 +56,10 @@ module.exports = function nativeTerminals(directory, toHost, notify) {
     let terminal;
     function attach() {
       // Wait for the compositor to adopt the window before the shell can change its title.
-      let adopted;
-      try { adopted = JSON.parse(fs.readFileSync(windowsFile, 'utf8')).terminals?.includes(entry.title); }
-      catch { return; }
-      if (!adopted) return;
+      if (entry.embedded) {
+        try { if (!JSON.parse(fs.readFileSync(windowsFile, 'utf8')).terminals?.includes(entry.title)) return; }
+        catch { return; }
+      }
       clearInterval(entry.waiting);
       clearTimeout(entry.timeout);
       entry.started = true;
@@ -72,7 +73,7 @@ module.exports = function nativeTerminals(directory, toHost, notify) {
       catch { socket.destroy(); return; }
       if (!terminal) {
         terminal = message;
-        entry.waiting = setInterval(attach, 50);
+        if (entry.embedded) entry.waiting = setInterval(attach, 50);
         attach();
         return;
       }
@@ -91,32 +92,34 @@ module.exports = function nativeTerminals(directory, toHost, notify) {
   }
 
   return {
-    async start(job, stillOpen) {
-      const title = `yhwh-terminal-${randomUUID()}`;
+    async start(job, stillOpen, embedded) {
+      const title = embedded ? `yhwh-terminal-${randomUUID()}` : undefined;
       const local = fs.mkdtempSync(path.join(os.tmpdir(), 'yhwh-terminal-'));
       const socketPath = path.join(local, 'io');
-      const entry = { job, title, directory: local, pending: [] };
+      const entry = { job, title, embedded, directory: local, pending: [] };
       entry.server = net.createServer(socket => connected(entry, socket));
-      let launch;
       try {
         const env = { ...process.env };
         if (env.QDE_USER_CONFIG_HOME) env.XDG_CONFIG_HOME = env.QDE_USER_CONFIG_HOME;
         delete env.YHWH_NATIVE_TERMINAL_DIR;
         delete env.GDK_BACKEND;
         if (env.XDG_SESSION_TYPE === 'x11') env.GDK_BACKEND = 'x11';
-        launch = await linuxTerminal(process.env.YHWH_NODE || 'node', [
-          path.join(root, 'src/tools/default/native-terminal-client.cjs'), socketPath, title,
-        ], { title, env, desktopConfig: process.env.XDG_CONFIG_HOME });
-        if (!launch) throw new Error('Choose an installed terminal in your desktop’s default application settings.');
+        const program = process.env.YHWH_NODE || 'node';
+        const args = [path.join(root, 'src/tools/default/native-terminal-client.cjs'), socketPath];
+        if (title) args.push(title);
+        const launch = process.platform === 'linux'
+          ? await linuxTerminal(program, args, { title, env, desktopConfig: process.env.XDG_CONFIG_HOME }) : null;
+        if (process.platform === 'linux' && !launch) throw new Error('Choose an installed terminal in your desktop’s default application settings.');
         if (!stillOpen()) throw new Error('Closed tab.');
         entry.server.listen(socketPath);
         await once(entry.server, 'listening');
         if (!stillOpen()) throw new Error('Closed tab.');
         entries.set(job.id, entry);
-        publish();
-        const [file, ...args] = launch;
-        entry.child = spawn(file, args, { cwd: job.cwd, env, detached: true, stdio: 'ignore' });
-        entry.timeout = setTimeout(() => fail(entry, 'The desktop could not attach its default terminal to the workspace.'), 8000);
+        if (embedded) publish();
+        entry.timeout = setTimeout(() => fail(entry, 'The system terminal did not connect to the workspace.'), 8000);
+        if (!launch) return await openTerminal(program, args, 'Open the terminal from a supported desktop.');
+        const [file, ...terminalArgs] = launch;
+        entry.child = spawn(file, terminalArgs, { cwd: job.cwd, env, detached: true, stdio: 'ignore' });
         entry.child.on('exit', code => {
           if (code && !entry.connected) fail(entry, `The default terminal exited with status ${code}.`);
         });
@@ -134,7 +137,7 @@ module.exports = function nativeTerminals(directory, toHost, notify) {
     layout(id, bounds, focus) {
       const entry = entries.get(id);
       const fields = ['x', 'y', 'width', 'height', 'viewportWidth', 'viewportHeight'];
-      const next = entry && bounds && fields.every(key => Number.isFinite(bounds[key]) && bounds[key] >= (key === 'x' || key === 'y' ? 0 : 1))
+      const next = entry?.embedded && bounds && fields.every(key => Number.isFinite(bounds[key]) && bounds[key] >= (key === 'x' || key === 'y' ? 0 : 1))
         ? { ...Object.fromEntries(fields.map(key => [key, bounds[key]])), title: entry.title, focus }
         : null;
       if (!active && !next) return;
@@ -161,7 +164,7 @@ module.exports = function nativeTerminals(directory, toHost, notify) {
     },
     stop() {
       for (const entry of entries.values()) finish(entry, false);
-      fs.rmSync(stateFile, { force: true });
+      if (stateFile) fs.rmSync(stateFile, { force: true });
     },
   };
 };
