@@ -29,6 +29,8 @@ from shaddai.workspace import Workspace
 REPO = Path(__file__).resolve().parents[3]
 LAUNCHER = REPO / "bin/shaddai"
 F6 = b"\x1b[17~"
+SHIFT_F6 = b"\x1b[17;2~"
+ALT_ENTER = b"\x1b\r"
 F10 = b"\x1b[21~"
 F1_LINUX = b"\x1b[[A"
 TERMINAL = b"\x02"
@@ -54,6 +56,7 @@ class WorkspaceTTY:
                 "SHELL": "/bin/sh",
                 "SHADDAI_PYTHON": sys.executable,
                 "SHADDAI_SYSTEM_PREFIX": str(root),
+                "SHADDAI_TEST_TTY": os.ttyname(0),
                 "TERM": terminal_type,
                 "XDG_CONFIG_HOME": str(root),
                 "YHWH_SYSTEM_CONFIG": str(root / "system"),
@@ -191,12 +194,12 @@ class WorkspaceTests(unittest.TestCase):
         tty.send(b"Capture a key combination\r")
         tty.shows("Press a keyboard combination")
         tty.send(b"\x1b[19~")  # F8
-        tty.shows("f8 · Larger Linux console font")
+        tty.shows("F8 · Larger Linux console font")
         tty.send(b"Bind focus-files\r")
         tty.shows("Saved f8 in ~/.bshrc.")
         self.assertEqual(bshrc.read_text(), "# My settings\n# yhwh-key f8 focus-files\n")
         tty.send(b"\x1b[19~?")
-        tty.shows("Help & keys")
+        tty.shows("Keyboard help")
         tty.send(b"\x1b")
         tty.shows(": Command line")
         tty.send(b"\x1b[24~")
@@ -208,7 +211,11 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_alt_bracket_steps_back_through_mail_catalog(self):
         _, tty = self.start()
-        tty.send(b"\x1bpToggle developer mode\r\x1bm")
+        tty.send(b"\x1bp")
+        tty.shows("Commands ›")
+        tty.send(b"Toggle developer mode\r")
+        tty.shows("[x] ιχ")
+        tty.send(b"\x1bm")
         tty.shows("All emails")
         tty.send(b"All emails\r")
         tty.shows("All emails · YHWH-ness")
@@ -271,13 +278,13 @@ class WorkspaceTests(unittest.TestCase):
         tty.shows("Ln 1, Col 1")
         tty.send(b"A\tB")
         tty.shows("A   B")
-        tty.send(b"\x1b\t")
+        tty.send(b"\x1bh")
         tty.shows(": Command line")
         tty.send(b"\x1bj")
         tty.shows("Alt+K Focus up")
         tty.send(b"printf '%s\\n' readm\t\r")
         tty.exact_line("readme.txt")
-        tty.send(F6 + F1_LINUX)
+        tty.send(ALT_ENTER + F1_LINUX)
         tty.shows("Help & keys")
         tty.wait_for(lambda lines: not any("Shell 1" in line for line in lines))
         tty.send(F1_LINUX)
@@ -325,14 +332,14 @@ class WorkspaceTests(unittest.TestCase):
         home = TemporaryDirectory()
         self.addCleanup(home.cleanup)
         home_dir = Path(home.name)
-        (home_dir / ".bashrc").write_text('cd() { [[ $1 == eu ]] && builtin cd -- ./Europe; }\nalias c=cd\n'
+        (home_dir / ".bashrc").write_text('cd() { [[ $1 == eu ]] && builtin cd -- ./Europe; }\nalias gotest=cd\n'
                                          'PS1="\\W $ "\n'
                                          'yhwh_cd() { printf "now %s\\n" "${PWD##*/}"; }\n')
         root, tty = self.start(env={"HOME": home.name, "YHWH_HOME": home.name, "YHWH_NO_SHELL_RC": "0"})
         (root / "Europe").mkdir()
         (root / "Europe/eu-marker.txt").write_text("a file in the other directory")
         tty.shows("Shell 1")
-        tty.send(FOCUS_TERMINAL + b"c eu\r")
+        tty.send(FOCUS_TERMINAL + b"gotest eu\r")
         tty.exact_line("now Europe")
         tty.shows("eu-marker.txt")
         tty.send(FOCUS_FILES + b"h")
@@ -343,7 +350,7 @@ class WorkspaceTests(unittest.TestCase):
         tty.shows("Vim insert")
         tty.quit()
 
-    def media_workspace(self, filename, terminal, *, direct=False, install_status=None, playlist=False):
+    def media_workspace(self, filename, terminal, *, direct=False, install_status=None, playlist=False, home=None):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
@@ -360,6 +367,7 @@ import termios
 Path("playback.json").write_text(json.dumps({
     "args": sys.argv[1:],
     "same_tty": os.tcgetpgrp(0) == os.tcgetpgrp(1) and termios.tcgetwinsize(0) == termios.tcgetwinsize(1),
+    "host_tty": os.ttyname(0) == os.environ["SHADDAI_TEST_TTY"],
     "size": termios.tcgetwinsize(1),
     "TERM": os.environ["TERM"],
     "display": os.environ.get("DISPLAY"),
@@ -406,6 +414,7 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
             "DISPLAY": ":777",
             "WAYLAND_DISPLAY": "wayland-test",
             "YHWH_OPENER": "/no-desktop-opener",
+            **({"HOME": home} if home else {}),
         })
         self.addCleanup(tty.close)
         return path, tty
@@ -414,6 +423,7 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.shows("Terminal media playing")
         playback = json.loads((path.parent / "playback.json").read_text())
         self.assertTrue(playback["same_tty"])
+        self.assertTrue(playback["host_tty"])
         self.assertEqual(playback["size"], [30, 110])
         self.assertEqual(playback["TERM"], term)
         self.assertIsNone(playback["display"])
@@ -430,11 +440,55 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         self.assert_terminal_playback(path, tty, "linux", "--vo=tct")
         tty.quit()
 
-    def test_files_plays_video_in_the_desktop_terminal(self):
-        path, tty = self.media_workspace("sample.MKV", "xterm-ghostty")
+    def assert_embedded_video(self, path, tty):
+        tty.shows("Terminal media playing")
+        playback = json.loads((path.parent / "playback.json").read_text())
+        self.assertFalse(playback["host_tty"])
+        self.assertLess(playback["size"][0], 30)
+        self.assertIn("--vo=tct", playback["args"])
+        self.assertIn("--input-terminal=no", playback["args"])
+        self.assertEqual(playback["args"][-2:], ["--", str(path)])
+        tty.shows("Space Play/Pause")
+        self.assertFalse(any("Shell 1" in line for line in tty.screen.display))
+        self.assertEqual(sum(path.name in line for line in tty.screen.display), 1)
+
+    def test_files_opens_video_in_main_pane_and_logs_its_shortcuts(self):
+        home = TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        bshrc = Path(home.name) / ".bshrc"
+        bshrc.write_text("# My settings\n")
+        path, tty = self.media_workspace("sample.MKV", "xterm-ghostty", home=home.name)
         tty.shows("sample.MKV")
+        tty.send(b"\x02")
+        tty.shows("Shell 1")
+        tty.send(b"\x1bf")
         tty.send(b"j\r")
-        self.assert_terminal_playback(path, tty, "xterm-ghostty", "--vo=kitty,tct")
+        self.assert_embedded_video(path, tty)
+        tty.send(b"\x1b[1;2C?")
+        tty.shows("Keyboard help")
+        tty.send(b"Help rebinding recently triggered key combos\r")
+        tty.shows("Shift+Right")
+        tty.send(b"Shift+Right\r")
+        tty.shows("Bind video-seek-forward-3")
+        tty.send(b"Bind video-seek-forward-60\r")
+        tty.shows("Saved shift+right")
+        self.assertEqual(bshrc.read_text(), "# My settings\n# yhwh-key shift/right video-seek-forward-60 video\n")
+        tty.send(b"\x1b[1;2C?")
+        tty.shows("Keyboard help")
+        tty.send(b"Help rebinding recently triggered key combos\r")
+        tty.shows("Video seek forward 60 (Video, custom)")
+        tty.send(b"\x1b")
+        tty.shows("Space Play/Pause")
+        tty.send(F6)
+        tty.shows(": Command line")
+        tty.send(F6)
+        tty.shows("Shell 1")
+        tty.send(F6)
+        tty.shows("Space Play/Pause")
+        tty.send(SHIFT_F6)
+        tty.shows("New shell")
+        tty.send(F6 + b"q")
+        tty.shows("Ln 1, Col 1")
         tty.quit()
 
     def test_xargs_playlist_preserves_filenames_and_uses_tty_for_input(self):
@@ -462,7 +516,7 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
 
     def test_video_installs_mpv_then_reuses_it_for_the_next_open(self):
         path, tty = self.media_workspace("sample.MKV", "linux", direct=True, install_status=0)
-        self.assert_terminal_playback(path, tty, "linux", "--vo=tct")
+        self.assert_embedded_video(path, tty)
         log = path.parent / "installations.jsonl"
         first_install = log.read_text()
         installation = json.loads(first_install)
@@ -470,8 +524,8 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         profile = path.parent / "shaddai/var/mpv-profile"
         self.assertEqual(installation["args"][-3:], ["--profile", str(profile), "nixpkgs#mpv"])
 
-        tty.send(b"j\r")
-        self.assert_terminal_playback(path, tty, "linux", "--vo=tct")
+        tty.send(b"q\x1bf:play sample.MKV\r")
+        self.assert_embedded_video(path, tty)
         self.assertEqual(log.read_text(), first_install)
         tty.quit()
 
@@ -545,7 +599,7 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.send(b'printf "state-%s\\n" "$SHADDAI_TEST"\r')
         tty.exact_line("state-kept")
 
-        tty.send(F6)
+        tty.send(ALT_ENTER)
         tty.wait_for(lambda lines: "Terminal" in lines[1])
         tty.send(b"stty size\r")
         tty.exact_line("27 80")
@@ -593,9 +647,9 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
 
         tty.send(b"\x1b1")
         tty.shows("Edited: Plain text document")
-        tty.send(FOCUS_FILES + b"\x1b[50;5u")  # Ctrl+2 from Files.
+        tty.send(b"\x1b[9;5u")  # Ctrl+Tab.
         tty.shows("An Obsidian-style note")
-        tty.send(b"\x1b[49;5u")  # Ctrl+1 from the document.
+        tty.send(b"\x1b[9;6u")  # Ctrl+Shift+Tab.
         tty.shows("Edited: Plain text document")
         tty.send(b"\x13")
         tty.shows("Saved readme.txt")

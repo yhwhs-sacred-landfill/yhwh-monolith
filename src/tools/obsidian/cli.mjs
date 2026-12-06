@@ -116,6 +116,7 @@ async function exportSupport(destination) {
   for (const file of ['text.cjs', 'text.d.cts', 'levels.cjs', 'levels.d.cts', 'circus.cjs', 'circus.d.cts', 'universe-seeds.cjs', 'universe-seeds.d.cts',
     'inbox.cjs', 'inbox.d.cts', 'presence.cjs', 'mode-mail-images.mjs', 'mode-mail-images.d.mts', 'cvnt.cjs', 'executable.cjs', 'runtime-mode.cjs',
     'verse-display.cjs', 'verse-display.d.cts', 'verse-reference.cjs', 'key-names.cjs', 'bshrc-format.cjs',
+    'video-keys.cjs', 'video-keys.d.cts',
     'nsh.cjs', 'nsh.d.cts', 'nsh.css',
     'genesis-inscription.mjs', 'genesis-inscription.d.mts', 'welcome-background.mjs', 'welcome-background.d.mts', 'names.mjs']) {
     const source = await readFile(join(system, 'src/lib', file), 'utf8');
@@ -132,8 +133,12 @@ async function exportSupport(destination) {
   }
   for (const file of await readdir(join(destination,'test'))) if (/\.(mjs|cjs)$/.test(file)) {
     const target=join(destination,'test',file);
-    await writeFile(target,(await readFile(target,'utf8')).replaceAll("join(root, '../tools/obsidian/cli.mjs')", "join(root, 'scripts/cli.mjs')").replaceAll("join(root, '../../var/tmp/yhwh/obsidian', file)", "join(root, file)"));
+    await writeFile(target,(await readFile(target,'utf8')).replaceAll("join(root, '../tools/obsidian/cli.mjs')", "join(root, 'scripts/cli.mjs')")
+      .replaceAll("join(root, '../../var/tmp/yhwh/obsidian', file)", "join(root, file)")
+      .replaceAll("path.resolve(root, '../test/fixtures/preview.webm')", "path.resolve(root, 'test/fixtures/preview.webm')"));
   }
+  await mkdir(join(destination, 'test/fixtures'), { recursive: true });
+  await copyFile(join(system, 'src/test/fixtures/preview.webm'), join(destination, 'test/fixtures/preview.webm'));
   const pkg=await json(join(destination,'package.json')), shared=await json(join(system,'src/package.json'));
   pkg.scripts.build='node scripts/build.mjs';
   pkg.devDependencies=Object.fromEntries(['esbuild','typescript','@types/node','obsidian','playwright'].map(k=>[k,shared.devDependencies[k]]));

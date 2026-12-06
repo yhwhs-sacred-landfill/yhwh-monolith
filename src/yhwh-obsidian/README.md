@@ -41,10 +41,13 @@ or simply copy the three plugin files to your vault's plugin directory.
   normal workspace tab, preserving existing editor tabs. **Ctrl+B** toggles
   the command line in a horizontal split below the active workspace pane.
   Obsidian allows dragging, resizing and docking these views normally.
-- **F6** and **Shift+F6** cycle between the visible navigator, vault console,
-  and document. **Ctrl+Tab** uses Obsidian's normal tab switching.
-- **Alt+↑**, **←** and the first file row (`..`) go up a folder, stopping at the vault
-  root. **↑/↓** selects entries; **Enter/→** opens them; **F2** renames.
+- **Ctrl+1–9** and **Alt+1–9** select tabs in the current document tab group.
+  **Alt+H/J/K/L** moves focus between the navigator, vault console, and
+  document. **F6** and **Shift+F6** cycle visible panes.
+- **Alt+Backspace**, **←** and the first file row (`..`) go up a folder, stopping
+  at the vault root. **Ctrl+H/J/K/L** or the arrows move within the navigator.
+  **Enter** opens the selection and **F2** renames. **Alt+`[` / Alt+`]`**
+  goes back or forward through navigation history.
   Right-click an entry to rename/move it or open it in a new tab.
 - Create files with any extension, or create folders. Markdown and supported
   media open in Obsidian. Other recognized UTF-8 text files up to 2 MB open
@@ -53,8 +56,8 @@ or simply copy the three plugin files to your vault's plugin directory.
   Unknown binary formats remain for their usual applications.
 - Videos use Obsidian's embedded player. Opening a video hides an open console
   in its own split. Shift, Alt, or Ctrl with Left/Right seeks 3, 10, or 60
-  seconds. Space plays or pauses, Up/Down changes volume, M mutes, and F
-  toggles fullscreen.
+  seconds. Space plays or pauses, Up/Down changes volume, M mutes, F
+  toggles fullscreen, and Q closes the video tab.
 - The active file's folder, navigator, console and directory stay in sync by
   default. Turn off **Follow active file** to keep browsing independently.
 - **3D** opens a WebGL constellation of the current folder. Drag to orbit,
@@ -70,6 +73,10 @@ and buttons. Mobile APIs are supported; mobile-device behavior has not been
 verified. The plugin uses public Obsidian APIs and browser APIs only.
 
 ### Command line
+
+Enter `/` in the YHWH vault console, or use **YHWH: Slash commands**.
+`/name` creates a Codex or Claude Code skill and `/place` creates a
+directory in the vault. Live agent sessions use the standalone YHWH app.
 
 `getat` and `setat [DIRECTORY]` use the vault navigator’s anchor. On desktop
 Linux and macOS, run **YHWH: Manage ~/.bshrc** from the command palette to

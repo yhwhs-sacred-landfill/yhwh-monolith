@@ -420,6 +420,18 @@ printf 'Codex received input\\n'
             "-c", 'model_reasoning_effort="max"',
             "--sandbox", "read-only", "--ask-for-approval", "never",
         ])
+        tty.send(b"?")
+        tty.shows("Configure keys")
+        tty.send(b"Shortcut guide\r")
+        tty.shows("Help & keys")
+        tty.send(b"\x1b")
+        tty.shows(f"Codex in {work}")
+        tty.wait_for(lambda lines: not any("Help & keys" in line for line in lines))
+        tty.send(b"/")
+        tty.shows("Slash commands")
+        tty.send(b"\x1b")
+        tty.shows(f"Codex in {work}")
+        tty.wait_for(lambda lines: not any("Slash commands" in line for line in lines))
         def terminal_row():
             return next(i for i, line in enumerate(tty.screen.display) if " Initial " in line and " Eternal " in line)
 
@@ -430,10 +442,10 @@ printf 'Codex received input\\n'
         tty.wait_for(lambda lines: not any(f"Codex in {work}" in line for line in lines))
         tty.send(b"\x1b[49;5u")
         tty.shows(f"Codex in {work}")
-        self.command(tty, "Terminal · shell")
+        self.command(tty, "Terminal · shell", prefix=b"\x1bp")
         tty.shows("Shell 1")
         self.assertEqual(terminal_row(), original_row - 1)
-        self.command(tty, "Eternal")
+        self.command(tty, "Eternal", prefix=b"\x1bp")
         tty.shows(f"Codex in {work}")
         self.assertEqual(terminal_row(), original_row - 1)
         self.assertEqual(argv.read_bytes(), launched_argv)

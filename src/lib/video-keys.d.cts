@@ -9,4 +9,5 @@ export function runVideoAction(video: HTMLVideoElement, id: string, options?: {
   togglePlayback?: (video: HTMLVideoElement) => void;
   toggleFullscreen?: (video: HTMLVideoElement) => void;
   exitFullscreen?: (video: HTMLVideoElement) => void | false;
+  close?: (video: HTMLVideoElement) => void | false;
 }): string | false;

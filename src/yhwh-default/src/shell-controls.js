@@ -115,7 +115,11 @@ export function showSlashCommands({ modal, name, place, forward, agent, fromProm
     const prefix = search.value.trim().toLowerCase().replace(/^\//, '');
     const matches = commands.filter(item => item.command.startsWith('/' + prefix));
     if (!matches.length && fromPrompt && forward && search.value.startsWith('/')) {
-      return pick(() => forward(search.value));
+      const command = search.value;
+      matches.push({
+        command, description: agent ? `Send to ${agent}` : 'Use as a message',
+        run: () => forward(command, true),
+      });
     }
     results.replaceChildren(...matches.map(({ command, description, run }) => {
       const button = document.createElement('button'), label = document.createElement('code'), hint = document.createElement('span');

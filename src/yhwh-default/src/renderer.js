@@ -20,7 +20,7 @@ import { bindingFor as workspaceBinding, commandFor, directions, effectiveKeys, 
 import { insertMarkdownLink } from '../../lib/markdown-edits.mjs';
 import { mountHotkeys } from './hotkeys.js';
 import { menuKeys, showRecentShortcuts, showShortcutGuide, showSlashCommands } from './shell-controls.js';
-import { videoActions } from '../../lib/video-keys.cjs';
+import { runVideoAction, videoActionForKey, videoActions } from '../../lib/video-keys.cjs';
 import { eternalSession } from '../../lib/eternal-mode.cjs';
 import { mountGuide } from '../../lib/nsh.cjs';
 import dictionaryHelp from '../../../etc/dictionary.md';
@@ -89,7 +89,8 @@ bridge.on('song:state', songPlayer.update);
 let activeId, boot, words, toastTimer, clipboardFiles, pluginCleanup = [], pluginKey = '', pluginGeneration = 0;
 const active = () => tabs.find(tab => tab.id === activeId);
 const merch = createMerch({
-  modal, escape, call,
+  modal, escape, call, notice,
+  on: (channel, listener) => bridge.on(channel, listener),
   settings: () => active()?.config.values || {},
   async saveSettings(key, value) {
     await call('settings:save', { [key]: value }, '/');
@@ -143,6 +144,8 @@ function panePath(tab, target) {
   const origin = target && panes.find(pane => pane.root.contains(target));
   return [...new Set([origin, ...tab.focusPath.map(name => panes.find(pane => pane.name === name)), ...panes].filter(Boolean))];
 }
+const inlineVideo = target => target?.closest?.('.reading-view video, .workspace-focus-view video');
+const focusedPane = (tab, target) => panePath(tab, target).find(pane => pane.root.contains(target));
 function bindingFor(config, combo, context) {
   return workspaceBinding(config, combo, context, {
     markdown: active().file?.language === 'markdown', terminal: boot.capabilities?.terminal !== false,
@@ -660,8 +663,12 @@ function videoShortcuts(config) {
   return keys;
 }
 
-function focusWorkspacePane(pane) {
+async function focusWorkspacePane(pane) {
   const tab = active();
+  if (pane !== tab.focusView && tab.viewer?.root.contains(document.fullscreenElement)) {
+    await document.exitFullscreen();
+    if (active() !== tab) return;
+  }
   tab.expanded = '';
   if (pane === 'files') {
     tab.showFiles = true;
@@ -688,10 +695,12 @@ function focusDirection(direction) {
 
 function cycleFocus(step) {
   const tab = active();
-  const pane = panePath(tab, document.activeElement)[0]?.name;
+  const sheet = document.querySelector('.initial-shell-dialog[open]');
+  const pane = sheet ? 'terminal' : panePath(tab, document.activeElement)[0]?.name;
   const panes = ['files', 'terminal', tab.focusView];
   const next = panes[(Math.max(0, panes.indexOf(pane)) + step + panes.length) % panes.length];
   if (next === pane) return;
+  sheet?.close();
   return focusWorkspacePane(next);
 }
 
@@ -862,8 +871,8 @@ function applyConfig(config) {
   document.body.dataset.level = level.id;
   const isDawkins = level.id === 'dawkins', isNietzsche = level.id === 'nietzsche';
   if (levelChanged) {
-    renderTerminalPane(active());
     songPlayer.setLevel(level);
+    renderTerminalPane(active());
     if (isNietzsche) addCommand({ id: 'circus', name: ui('nietzsche-family-circus'), run: circus });
     else commands.delete('circus');
   }
@@ -1087,6 +1096,14 @@ async function openFile(filename, tab = active(), options = {}) {
       source: file.url || bridge.fileURL?.(file.path),
       mobile: boot.interface === 'mobile',
       external: () => call('file:external', file.path).catch(error => notice(error.message)),
+      close: () => {
+        if (tab.file !== file) return false;
+        beginFileOpen(tab);
+        clearDocument(tab); tab.file = null;
+        for (const key of ['filename', 'language', 'mode']) delete tab.document.dataset[key];
+        welcome(tab);
+        if (tab === active()) { update(); restoreFocus(tab); }
+      },
       adjacent: {
         async list() {
           const entries = await call('directory:list', tab.id, parent(file.path));
@@ -1198,14 +1215,14 @@ const names = namesUI({
     if (value.startsWith('~/')) return join(homeDirectory(tab), value.slice(2));
     return join(tab.cwd, value);
   },
-  async open(result, tab) {
+  async open(result, tab, { keepDirectory } = {}) {
     if (!tabs.includes(tab)) return;
     if (tab.worldRoot && !withinPath(result.path, tab.worldRoot)) {
       tab = await newTab(result.directory ? result.path : parent(result.path));
     }
     if (result.directory) return navigateFiles(result.path, tab);
     await refresh(tab);
-    await openFile(result.path, tab, { edit: true });
+    await openFile(result.path, tab, { edit: true, keepDirectory });
   },
 });
 function selectedDirectory(tab) {
@@ -1718,9 +1735,11 @@ function slashCommands({ fromPrompt = false, composer } = {}) {
   const session = tab.showTerminal && tab.terminalMode === 'eternal' && !tab.eternalSession?.exited ? tab.eternalSession : null;
   const runtime = session?.runtime || eternalConfig(tab);
   const directory = session?.runtime.directory;
-  const forward = session ? text => {
+  const forward = session ? (text, submit = false) => {
     if (tab !== active() || session.exited) return;
+    session.terminal.focus();
     session.terminal.input(text, true);
+    if (submit) session.terminal.input('\r', true);
     focusTerminal(tab);
   } : composer ? text => {
     if (tab !== active() || !visible(composer)) return;
@@ -2141,6 +2160,7 @@ const definitions = [
   ['eternal', 'Eternal', '', async () => {
     if (boot.capabilities?.terminal === false) return showChatPanel();
     const tab = active();
+    if (tab.expanded !== 'terminal') tab.expanded = '';
     setTerminalMode('eternal', tab);
     await revealTerminal(tab);
     await openEternal(tab);
@@ -2163,8 +2183,14 @@ const definitions = [
   ['quit', ui("quit"), ui("ctrl-q"), async () => { for (const tab of tabs) if (!await mayReplace(tab)) return; await call('window:close'); }],
 ];
 for (const [id, name, keys, fn] of definitions) addCommand({ id, name, keys, run: fn });
+function inlineVideoAction(video, id) {
+  return runVideoAction(video, id, { close: () => { video.pause(); video.blur(); focusCurrent(); } });
+}
 for (const [id, { label }] of Object.entries(videoActions))
-  addCommand({ id, name: label, when: 'video', inPalette: false, run: () => active()?.viewer?.runKeyAction?.(id) });
+  addCommand({ id, name: label, when: 'video', inPalette: false, run: () => {
+    const video = inlineVideo(document.activeElement);
+    return video ? inlineVideoAction(video, id) : active()?.viewer?.runKeyAction?.(id);
+  } });
 addCommand({ id: 'new-file', name: 'Add name', inPalette: false, run: () => names.add() });
 addCommand({ id: 'new-directory', name: 'Add place', inPalette: false, run: () => names.add({ kind: 'place' }) });
 
@@ -2578,6 +2604,12 @@ function followLink({ href, wiki, newTab: separateTab, anchor }) {
   return follow().catch(error => notice(error.message));
 }
 document.addEventListener('click', event => {
+  if (inlineVideo(event.target) && active()?.showTerminal) {
+    const tab = active();
+    tab.showTerminal = false;
+    if (tab.expanded === 'terminal') tab.expanded = '';
+    update();
+  }
   const edit = event.target.closest('[data-edit-word]'); if (edit) { editWords(edit.dataset.editWord); return; }
   const shop = event.target.closest('[data-merch-store]'); if (shop) { merch.open(shop.dataset.merchStore).catch(error => notice(error.message)); return; }
   const external = event.target.closest('[data-url]'); if (external) { call('external', external.dataset.url).catch(error => notice(error.message)); return; }
@@ -2784,7 +2816,7 @@ $('#location-form').onsubmit = event => {
 $('#location').onblur = event => { event.target.value = event.target.dataset.current; };
 $('#file-filter').oninput = () => { active().clickedDirectory = null; renderFiles(); };
 $('#file-title').onkeydown = event => { if (event.key === ui("enter")) { event.preventDefault(); event.target.blur(); } if (event.key === ui("escape")) { event.target.value = active().file.name; event.target.blur(); } };
-$('#file-title').onblur = async event => { const tab = active(); if (!tab.file || tab.file.name === event.target.value) return; try { await renameTo(tab.file.path, event.target.value); } catch (error) { event.target.value = tab.file.name; notice(error.message); } };
+$('#file-title').onblur = async event => { const tab = active(); if (!tab.file || tab.file.viewer === 'video' || tab.file.name === event.target.value) return; try { await renameTo(tab.file.path, event.target.value); } catch (error) { event.target.value = tab.file.name; notice(error.message); } };
 $('#energy').oninput = event => {
   const level = unlockedLevels(edition.unlocked)[Number(event.target.value)];
   setEnergy(level.energy).catch(error => notice(error.message));
@@ -2842,22 +2874,30 @@ document.addEventListener('keydown', event => {
   const initialSheet = overlay?.matches('.initial-shell-dialog');
   if (keysBlocked(event, initialSheet ? null : overlay)) return;
   const tab = active(), combo = fromEvent(event);
-  const pane = panePath(tab, event.target)[0];
-  const context = pane?.root.contains(event.target) ? pane.context : '';
+  const pane = focusedPane(tab, event.target), embedded = inlineVideo(event.target);
+  const context = embedded ? 'video' : pane?.context || '';
   const binding = bindingFor(tab.config, combo, context);
-  if (initialSheet && !isTabCommand(binding?.command)) return;
+  if (initialSheet && binding?.command === 'focus-up') {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat) { overlay.close(); restoreFocus(tab); }
+    return;
+  }
+  if (initialSheet && !isTabCommand(binding?.command) && !['focus-next', 'focus-previous'].includes(binding?.command)) return;
   if (binding?.kind === 'disabled') return;
   const field = event.target.closest('input, textarea, select');
   const nativeEternal = event.target.closest('#eternal-sessions');
   const composer = event.target.matches('#yhwh-chat-form textarea:not([readonly]):not(:disabled)') ? event.target : null;
   const promptStart = nativeEternal ? tab.eternalSession?.atPromptStart : composer?.value === '';
   const custom = customBinding(binding, tab.config);
-  if (context === 'video' && !custom && tab.viewer.root.contains(event.target)) {
-    const action = tab.viewer.handleKey(event);
+  if (context === 'video' && !custom) {
+    const id = embedded && videoActionForKey(event);
+    const action = embedded ? id && (event.repeat && !videoActions[id].repeat ? true : inlineVideoAction(embedded, id))
+      : tab.viewer?.root.contains(event.target) && tab.viewer.handleKey(event);
     if (action) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      rememberShortcut(event, context, action, 'Video playback', 'video');
+      if (typeof action === 'string') rememberShortcut(event, context, action, 'Video playback', 'video');
       return;
     }
   }
@@ -2890,8 +2930,8 @@ document.addEventListener('keydown', event => {
 document.addEventListener('keydown', event => {
   if (keysBlocked(event)) return;
   const tab = active();
-  const pane = panePath(tab, event.target).find(item => item.root.contains(event.target));
-  const context = pane?.context || '';
+  const pane = focusedPane(tab, event.target);
+  const context = inlineVideo(event.target) ? 'video' : pane?.context || '';
   if (bindingFor(tab.config, fromEvent(event), context)?.kind === 'disabled') return;
   if (event.key === 'Escape' && event.target.closest('[data-panel="yhwh-chat"], #inbox-view')) {
     event.preventDefault();

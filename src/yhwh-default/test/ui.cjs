@@ -983,12 +983,12 @@ process.stdin.on('data', chunk => {
     assert.equal(await page.locator('body').getAttribute('data-level'), 'exodus');
     assert.equal(await page.locator('#upgrade-button').innerText(), '曰');
     console.log('✓ free levels, Samuel runtime, the Exodus background, reversible upgrades, keyboard slider, open document and persistence');
-    await app.evaluate(({ shell }) => { globalThis.openedLinks = []; shell.openExternal = async url => { globalThis.openedLinks.push(url); }; });
-    await require('../../test/merch-ui.cjs')(page, {
-      opened: () => app.evaluate(() => globalThis.openedLinks),
+    const merchUI = require('../../test/merch-ui.cjs');
+    await merchUI(page, {
+      provider: await merchUI.prepareDesktop(app, temp),
       screenshot: path.join(artifacts, '18-merch-setup.png'),
     });
-    console.log('✓ both merch guides, external browser handoff, independent URL and progress persistence, local Inbox letter');
+    console.log('✓ embedded merch guides, signup and address autofill, email verification, progress, storefront previews and local Inbox letter');
     await quit();
     console.log('✓ settings persist across relaunch; compact layout fits; browsing creates no .yhwh; no renderer errors');
     console.log(`Screenshots: ${artifacts}`);

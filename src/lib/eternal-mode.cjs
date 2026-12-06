@@ -18,4 +18,4 @@ function eternalSession({
   };
 }
 
-module.exports = { eternalMode, eternalSession };
+module.exports = { eternalSession };

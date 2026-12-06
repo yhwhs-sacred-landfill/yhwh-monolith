@@ -1,8 +1,27 @@
 const { spawn } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
+const { createConnection } = require('node:net');
 const { createInterface } = require('node:readline');
+const { setTimeout: delay } = require('node:timers/promises');
 const { modeSongPlaylist, songStart } = require('../../lib/levels.cjs');
 
 const loop = enabled => enabled ? 'inf' : 'no';
+
+async function connectPipe(path, playing) {
+  for (let attempt = 0; attempt < 200 && playing(); attempt++) {
+    try {
+      return await new Promise((resolve, reject) => {
+        const connection = createConnection(path);
+        connection.once('connect', () => resolve(connection));
+        connection.once('error', reject);
+      });
+    } catch (error) {
+      if (!['ENOENT', 'ECONNREFUSED', 'EBUSY'].includes(error.code)) throw error;
+      await delay(25);
+    }
+  }
+  if (playing()) throw new Error('Timed out waiting for mpv.');
+}
 
 function createModeSongs(publish) {
   let current, state = null;
@@ -17,18 +36,23 @@ function createModeSongs(publish) {
     const playlist = modeSongPlaylist(id).map(({ id, song, label }) => ({ id, song, label, start: songStart(song) }));
     if (!playlist.length) return;
     if (!['all', 'one', 'once'].includes(repeat)) repeat = 'all';
-    if (process.platform === 'win32') throw new Error('Mode-song streaming needs mpv with Unix playback controls.');
+    // Unix uses a private inherited connection. Windows mpv listens on a named pipe.
+    const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\yhwh-song-${randomUUID()}` : null;
     const player = spawn('mpv', [
       '--no-config', '--no-load-scripts', '--no-autoload-files', '--no-terminal', '--vid=no',
       '--ytdl-format=bestaudio/best', '--script-opts=ytdl_hook-all_formats=no',
-      '--input-ipc-client=fd://3', `--loop-playlist=${loop(repeat === 'all')}`, `--loop-file=${loop(repeat === 'one')}`,
+      pipe ? `--input-ipc-server=${pipe}` : '--input-ipc-client=fd://3',
+      `--loop-playlist=${loop(repeat === 'all')}`, `--loop-file=${loop(repeat === 'one')}`,
       ...playlist.flatMap(({ song, start }) => start ? ['--{', `--start=${start}`, song, '--}'] : [song]),
-    ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe'] });
-    // Only the child inherits this connection. Closing it also shuts down mpv.
-    const connection = player.stdio[3];
+    ], { stdio: ['ignore', 'ignore', 'ignore', pipe ? 'ignore' : 'pipe'], windowsHide: true });
+    const queued = [];
     const playback = current = {
-      player, connection, playlist,
-      send: (...command) => connection?.write(JSON.stringify({ command }) + '\n'),
+      player, playlist,
+      send(...command) {
+        const message = JSON.stringify({ command }) + '\n';
+        if (playback.connection) playback.connection.write(message);
+        else queued.push(message);
+      },
     };
     state = { id, repeat, paused: false, position: 0, duration: 0 };
     publish(state);
@@ -43,30 +67,40 @@ function createModeSongs(publish) {
       ? 'Install mpv and yt-dlp to play YHWH songs.'
       : `Could not start song playback. ${error.message}`));
     player.once('close', code => finish(code ? 'Playback stopped. Check your connection and yt-dlp.' : undefined));
-    if (!connection) return;
-    connection.on('error', () => connection.destroy());
-    const reader = createInterface({ input: connection });
-    reader.on('line', line => {
-      if (current !== playback) return;
-      const { event, name, data, reason } = JSON.parse(line);
-      if (event === 'end-file' && reason === 'error') {
-        const track = playlist.find(track => track.id === state.id);
-        publish({ ...state, error: `Could not stream the ${track.label} YHWH song.` });
+    function attach(connection) {
+      if (!connection) return;
+      if (current !== playback) { connection.destroy(); return; }
+      playback.connection = connection;
+      connection.on('error', () => connection.destroy());
+      const reader = createInterface({ input: connection });
+      reader.on('line', line => {
+        if (current !== playback) return;
+        const { event, name, data, reason } = JSON.parse(line);
+        if (event === 'end-file' && reason === 'error') {
+          const track = playlist.find(track => track.id === state.id);
+          publish({ ...state, error: `Could not stream the ${track.label} YHWH song.` });
+        }
+        if (event !== 'property-change') return;
+        if (name === 'playlist-pos') {
+          const track = playlist[data];
+          if (track && track.id !== state.id) update({ id: track.id, position: 0, duration: 0 });
+        }
+        if (name === 'pause' && typeof data === 'boolean') update({ paused: data });
+        if (!Number.isFinite(data)) return;
+        const { start } = playlist.find(track => track.id === state.id);
+        if (name === 'duration') update({ duration: Math.max(0, data - start) });
+        if (name === 'time-pos') update({ position: Math.max(0, Math.floor(data - start)) });
+      });
+      for (const [index, name] of ['playlist-pos', 'pause', 'duration', 'time-pos'].entries()) {
+        playback.send('observe_property', index + 1, name);
       }
-      if (event !== 'property-change') return;
-      if (name === 'playlist-pos') {
-        const track = playlist[data];
-        if (track && track.id !== state.id) update({ id: track.id, position: 0, duration: 0 });
-      }
-      if (name === 'pause' && typeof data === 'boolean') update({ paused: data });
-      if (!Number.isFinite(data)) return;
-      const { start } = playlist.find(track => track.id === state.id);
-      if (name === 'duration') update({ duration: Math.max(0, data - start) });
-      if (name === 'time-pos') update({ position: Math.max(0, Math.floor(data - start)) });
-    });
-    for (const [index, name] of ['playlist-pos', 'pause', 'duration', 'time-pos'].entries()) {
-      playback.send('observe_property', index + 1, name);
+      for (const message of queued.splice(0)) connection.write(message);
     }
+    if (!pipe) attach(player.stdio[3]);
+    else connectPipe(pipe, () => current === playback).then(attach).catch(error => {
+      finish(error.message);
+      player.kill();
+    });
   }
 
   function control(action, value, repeat) {

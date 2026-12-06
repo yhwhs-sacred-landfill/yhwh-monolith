@@ -1,7 +1,9 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
-module.exports = async function checkMerch(page, { opened, screenshot }) {
+module.exports = async function checkMerch(page, { opened, screenshot, provider }) {
   const run = name => page.evaluate(name => window.YHWH.run(name), name);
   const dialog = page.locator('#dialog');
   const close = () => dialog.getByRole('button', { name: 'Close dialog' }).click();
@@ -15,6 +17,18 @@ module.exports = async function checkMerch(page, { opened, screenshot }) {
   const primary = 'https://yhwh-shop.example/';
   const secondary = 'https://yhwh-shirts.example/';
   async function openedBy(action, expected) {
+    if (provider) {
+      await action();
+      await dialog.locator('.merch-site-slot').waitFor();
+      let current;
+      for (let attempt = 0; attempt < 80; attempt++) {
+        current = await provider.url();
+        if (current === expected) break;
+        await delay(25);
+      }
+      assert.equal(current, expected);
+      return;
+    }
     const previous = await opened();
     await action();
     for (let attempt = 0; attempt < 40; attempt++) {
@@ -38,7 +52,35 @@ module.exports = async function checkMerch(page, { opened, screenshot }) {
   if (mobile) await fourthwall.tap();
   else await fourthwall.press('Enter');
   await dialog.getByRole('heading', { name: 'Fourthwall setup' }).waitFor();
-  await openedBy(() => button('Open Fourthwall ↗').click(), 'https://fourthwall.com/');
+  if (provider) {
+    await dialog.getByLabel('Shop account email').fill('abe@example.com');
+    await dialog.getByLabel('First name').fill('Abe');
+    await dialog.getByText('Verification mailbox', { exact: true }).click();
+    await dialog.getByLabel('Mailbox email').fill('abe@example.com');
+    await dialog.getByLabel('IMAP server').fill('imap.example.com');
+    await dialog.getByLabel('Mail app password').fill('test-mail-key');
+    await button('Connect mailbox').click();
+    await dialog.getByText(/Connected to abe@example.com/).waitFor();
+  }
+  await openedBy(() => button('Start Fourthwall signup').click(), provider ? 'https://auth.fourthwall.com/signup' : 'https://fourthwall.com/get-started');
+  if (provider) {
+    await dialog.getByRole('status').filter({ hasText: /Filled 3 fields/ }).waitFor();
+    assert.equal(await provider.read('document.querySelector("#email").value'), 'abe@example.com');
+    assert.equal(await provider.read('document.querySelector("#shopName").value'), 'We — The Nameless');
+    assert.equal(await provider.read('typeof window.yhwh'), 'undefined');
+    assert.equal(await provider.read('typeof require'), 'undefined');
+    await provider.read('document.querySelector("#untrusted").click()');
+    await dialog.getByRole('status').filter({ hasText: /outside this merch session/ }).waitFor();
+    assert.equal(await provider.url(), 'https://auth.fourthwall.com/signup');
+    await provider.read('document.querySelector("#challenge").click()');
+    await button('Use verification email').click();
+    await dialog.getByRole('status').filter({ hasText: /Verification code filled/ }).waitFor();
+    assert.equal(await provider.read('document.querySelector("#code").value'), '867530');
+    assert.doesNotMatch(await dialog.innerText(), /867530|test-mail-key/);
+    await button('Return to setup').click();
+  } else {
+    assert.match(await dialog.innerText(), /form filling and mailbox access use the desktop/);
+  }
   assert.equal(await check.isChecked(), false);
   await check.check();
   await button('Next').click();
@@ -47,9 +89,11 @@ module.exports = async function checkMerch(page, { opened, screenshot }) {
   await run('about');
   await shop('shopify').click();
   await dialog.getByRole('heading', { name: 'Printify + Shopify setup' }).waitFor();
-  await openedBy(() => button('Open Shopify ↗').click(), 'https://www.shopify.com/');
+  await openedBy(() => button('Start Shopify signup').click(), 'https://www.shopify.com/free-trial');
+  if (provider) await button('Return to setup').click();
   await button('Next').click();
-  await openedBy(() => button('Open Printify ↗').click(), 'https://printify.com/');
+  await openedBy(() => button('Start Printify signup').click(), 'https://printify.com/app/auth/register');
+  if (provider) await button('Return to setup').click();
   assert.equal(await dialog.locator('[data-merch-count]').textContent(), '0 complete');
   await button('Storefront URL').click();
   await url.fill(secondary);
@@ -65,6 +109,20 @@ module.exports = async function checkMerch(page, { opened, screenshot }) {
   await button('Back').click();
   assert.equal(await check.isChecked(), true);
   assert.equal(await dialog.locator('[data-merch-count]').textContent(), '1 complete');
+  if (provider) {
+    for (let count = 0; count < 4; count++) await button('Next').click();
+    await dialog.getByRole('heading', { name: 'Set up payouts and billing' }).waitFor();
+    await dialog.getByText('Address for this form', { exact: true }).click();
+    await dialog.getByLabel('Street address').fill('12 Example Way');
+    await dialog.getByLabel('City').fill('Austin');
+    await dialog.getByLabel(/Country code/).fill('US');
+    await openedBy(() => button('Open Fourthwall dashboard').click(), 'https://admin.fourthwall.com/');
+    await button('Fill address').click();
+    await dialog.getByRole('status').filter({ hasText: /Filled 3 fields/ }).waitFor();
+    assert.equal(await provider.read('document.querySelector("#address1").value'), '12 Example Way');
+    assert.equal(await provider.read('document.querySelector("#country").value'), 'US');
+    await button('Return to setup').click();
+  }
   await button('Storefront URL').click();
   for (const invalid of ['file:///tmp/shop', 'http://example.com/', 'https://login:secret@example.com/', 'https://admin.shopify.com/store/yhwh']) {
     await url.fill(invalid);
@@ -72,7 +130,8 @@ module.exports = async function checkMerch(page, { opened, screenshot }) {
     assert.equal(await url.getAttribute('aria-invalid'), 'true');
   }
   await url.fill(primary);
-  await openedBy(() => button('Test in browser ↗').click(), primary);
+  await openedBy(() => button('Preview storefront').click(), primary);
+  if (provider) await button('Return to setup').click();
   assert.equal(await page.evaluate(() => window.YHWH.active().config.values.merch_fourthwall_url || ''), '');
   await save.click();
   await status.filter({ hasText: /URL saved/ }).waitFor();
@@ -87,6 +146,7 @@ module.exports = async function checkMerch(page, { opened, screenshot }) {
   await page.waitForFunction(() => window.YHWH?.active());
   await run('about');
   await openedBy(() => shop('fourthwall').click(), primary);
+  if (provider) { await close(); await run('about'); }
   await openedBy(() => shop('shopify').click(), secondary);
   await close();
   await run('new-tab');
@@ -114,4 +174,40 @@ module.exports = async function checkMerch(page, { opened, screenshot }) {
   await dialog.getByRole('heading', { name: 'Fourthwall setup' }).waitFor();
   assert.equal(await url.inputValue(), '');
   await close();
+};
+
+module.exports.prepareDesktop = async (app, directory) => {
+  const pythonFixture = path.join(directory, 'merch-mail-fixture');
+  await fs.writeFile(pythonFixture, `#!${process.execPath}
+const data = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+if (data.email !== 'abe@example.com' || data.server !== 'imap.example.com' || data.password !== 'test-mail-key') process.exit(1);
+if (data.action === 'connect') console.log(JSON.stringify({ connected: true }));
+else if (data.recipient === 'abe@example.com' && data.domains.includes('fourthwall.com'))
+  console.log(JSON.stringify({ messages: [{ code: '867530', links: [] }] }));
+else console.log(JSON.stringify({ messages: [] }));
+`, { mode: 0o700 });
+  await app.evaluate(({ session }, pythonFixture) => {
+    process.env.YHWH_PYTHON = pythonFixture;
+    const register = `<input id="email" type="email" autocomplete="email"><input name="firstName"><input id="shopName" name="shopName">
+      <input type="password"><a href="https://not-a-provider.example/" id="untrusted">Other site</a><a href="/challenge" id="challenge">Challenge</a>`;
+    const address = `<input id="address1" autocomplete="address-line1"><input id="city" autocomplete="address-level2">
+      <select id="country" autocomplete="country"><option value="">Select</option><option value="US">United States</option></select>`;
+    const html = {
+      'https://auth.fourthwall.com/signup': register,
+      'https://auth.fourthwall.com/challenge': '<input id="code" autocomplete="one-time-code">',
+      'https://admin.fourthwall.com/': address,
+      'https://www.shopify.com/free-trial': register,
+      'https://printify.com/app/auth/register': register,
+    };
+    for (const partition of ['persist:yhwh-merch-fourthwall', 'persist:yhwh-merch-shopify', 'yhwh-merch-preview']) {
+      session.fromPartition(partition).protocol.handle('https', request => {
+        if (request.url === 'https://fourthwall.com/get-started') return Response.redirect('https://auth.fourthwall.com/signup', 302);
+        return new Response(`<html><body>${html[request.url] || 'Provider fixture'}</body></html>`, { headers: { 'content-type': 'text/html' } });
+      });
+    }
+  }, pythonFixture);
+  return {
+    url: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.at(-1).webContents.getURL()),
+    read: source => app.evaluate(({ BrowserWindow }, source) => BrowserWindow.getAllWindows()[0].contentView.children.at(-1).webContents.executeJavaScript(source), source),
+  };
 };

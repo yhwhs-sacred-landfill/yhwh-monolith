@@ -107,7 +107,7 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
         };
         const result = await call('name:create', tab.id, request);
         if (form.isConnected && dialog.open) dialog.close();
-        await open(result, tab);
+        await open(result, tab, { keepDirectory: request.type === 'skill' });
       } catch (error) {
         if (form.isConnected && dialog.open) report(form, error.message);
         else notice(error.message);

@@ -46,6 +46,10 @@ window.yhwh = createMobileBridge({
   songMediaURL: Capacitor.isNativePlatform() ? path => Capacitor.convertFileSrc(storage.mediaURI(path)) : undefined,
   builtinPlugins: [{ directory: 'hello-world', source: await (await fetch('./hello-world.js')).text() }],
   clipboard: string => Clipboard.write({ string }),
+  merchBrowser: url => {
+    if (Capacitor.isNativePlatform()) return Browser.open({ url });
+    window.open(url, '_blank', 'noopener');
+  },
   external: async url => {
     if (!Capacitor.isNativePlatform()) { window.open(url, '_blank', 'noopener'); return; }
     if (url.startsWith('mailto:')) { const result = await AppLauncher.openUrl({ url }); if (!result.completed) throw new Error('No mail app could open this link.'); }

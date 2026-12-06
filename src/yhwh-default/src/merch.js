@@ -1,28 +1,30 @@
 import stores from '../../../etc/default/merch.json';
+import { publicStoreUrl } from '../../lib/merch-sites.cjs';
+import { showMerchPage } from './merch-page.js';
+import { bindMerchMailbox, setupDetailsMarkup } from './merch-details.js';
 
 const progressKey = 'yhwh:merch-setup:v1';
-const publicHostname = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/i;
 const connect = {
   id: 'connect',
   title: 'Connect the public storefront',
-  body: 'Paste the public HTTPS shop address. Use Test in browser to check what shoppers see before saving.',
+  body: 'Paste the public HTTPS shop address and preview what visitors see before saving.',
 };
 
-function publicStoreUrl(value) {
-  if (typeof value !== 'string' || !/^https:\/\/[^\s\\]+$/i.test(value.trim())) return '';
-  try {
-    const url = new URL(value.trim());
-    if (!publicHostname.test(url.hostname) || url.username || url.password || url.search || url.hash ||
-      /^(?:admin\.(?:shopify|fourthwall)\.com|my-shop\.fourthwall\.com)\.?$/i.test(url.hostname) ||
-      /^\/admin(?:\/|$)/i.test(url.pathname)) return '';
-    return url.href;
-  } catch { return ''; }
-}
-
-export function createMerch({ modal, escape, call, settings, saveSettings }) {
+export function createMerch({ modal, escape, call, on, notice, settings, saveSettings }) {
   const entries = Object.entries(stores);
   const urlFor = store => publicStoreUrl(settings()[store.setting]);
-  const labelFor = store => urlFor(store) ? `${store.label} storefront (opens in browser)` : `${store.label} setup guide`;
+  const labelFor = store => urlFor(store) ? `${store.label} storefront` : `${store.label} setup`;
+  const service = (action, ...args) => call('merch', action, ...args);
+  const details = { profile: { shopName: 'We — The Nameless' }, address: {} };
+  const getDetails = kind => kind === 'address' ? { phone: details.profile.phone, ...details.address } : details.profile;
+  let browserMode;
+  const mode = () => browserMode ||= service('mode');
+  async function openPage(id, request, onReturn) {
+    const support = await mode();
+    if (support === 'embedded') showMerchPage({ modal, escape, service, on, id, request, getDetails, onReturn });
+    else if (support === 'sheet') await service('open', id, request);
+    else throw new Error('The merch service browser is available in YHWH desktop and mobile.');
+  }
   let progress;
   try { progress = JSON.parse(localStorage.getItem(progressKey)); } catch {}
   progress ||= {};
@@ -32,17 +34,19 @@ export function createMerch({ modal, escape, call, settings, saveSettings }) {
     progress = next;
   }
 
-  function guide(id) {
+  async function guide(id, editedUrl) {
+    const support = await mode();
     const store = stores[id], steps = [...store.steps, connect];
     const previous = progress[id];
     let index = Math.max(0, steps.findIndex(step => step.id === previous?.step));
     let completed = new Set(Array.isArray(previous?.completed) ? previous.completed : []);
-    let draft = settings()[store.setting] || '';
+    let draft = editedUrl ?? (settings()[store.setting] || '');
     const dialog = modal(`${store.label} setup`, `<div class="merch-guide"></div>`);
     const host = dialog.querySelector('.merch-guide');
     const render = () => {
       const step = steps[index], final = step === connect;
       const count = steps.filter(item => completed.has(item.id)).length;
+      const assisted = support === 'embedded' && step.assist;
       host.innerHTML = `${index === 0 ? `<p class="merch-intro">${escape(store.intro)}</p>` : ''}
         <p class="merch-progress"><small>Step ${index + 1} of ${steps.length} · <span data-merch-count aria-live="polite">${count} complete</span></small></p>
         <div class="setup-step">
@@ -50,8 +54,15 @@ export function createMerch({ modal, escape, call, settings, saveSettings }) {
           <p>${escape(final && store.launch ? `${store.launch} ${step.body}` : step.body)}</p>
           ${final ? `<form data-merch-form novalidate>
             <label class="field"><span>Public storefront URL</span><input name="storefront" type="url" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="merch-status" value="${escape(draft)}"></label>
-            <div class="merch-actions"><button type="button" data-merch-test>Test in browser ↗</button><button type="submit" class="primary">Save URL</button><button type="button" data-merch-clear ${settings()[store.setting] ? '' : 'disabled'}>Clear saved URL</button></div>
-          </form>` : `<div class="merch-actions">${step.links.map(([label, url]) => `<button type="button" data-url="${escape(url)}">${escape(label)} ↗</button>`).join('')}</div>`}
+            <div class="merch-actions"><button type="button" data-merch-test>Preview storefront</button><button type="submit" class="primary">Save URL</button><button type="button" data-merch-clear ${settings()[store.setting] ? '' : 'disabled'}>Clear saved URL</button></div>
+          </form>` : `
+            ${assisted ? setupDetailsMarkup(step.assist, getDetails(step.assist), escape) : ''}
+            <div class="merch-actions">
+              ${step.work ? `<button type="button" class="primary" data-merch-visit="">${escape(step.work[0])}</button>` : ''}
+              ${step.links.map(([label], link) => `<button type="button" data-merch-visit="${link}">${escape(label)}</button>`).join('')}
+            </div>
+            ${step.assist && support !== 'embedded' ? '<p><small>You can use the provider’s own forms here. YHWH’s form filling and mailbox access use the desktop service browser.</small></p>' : ''}
+            ${support === 'embedded' && step.assist ? '<details class="merch-details"><summary>Verification mailbox</summary><div data-merch-mailbox></div></details>' : ''}`}
           <label class="merch-check"><input type="checkbox" ${completed.has(step.id) ? 'checked' : ''}> Mark step complete</label>
           <small id="merch-status" data-merch-status role="status"></small>
         </div>
@@ -61,7 +72,20 @@ export function createMerch({ modal, escape, call, settings, saveSettings }) {
         </div>`;
       const status = host.querySelector('[data-merch-status]');
       const report = (message, error = false) => { status.textContent = message; status.classList.toggle('warning', error); };
+      const returnToGuide = () => guide(id, draft).catch(noticeError);
+      const page = request => openPage(id, request, returnToGuide).catch(error => report(error.message, true));
       const heading = host.querySelector('h3');
+      for (const field of host.querySelectorAll('.merch-form-grid input')) field.oninput = () => { details[step.assist][field.name] = field.value; };
+      for (const button of host.querySelectorAll('[data-merch-visit]')) button.onclick = () => {
+        const link = button.dataset.merchVisit;
+        void page({ step: step.id, ...(link !== '' && { link: Number(link) }) });
+      };
+      const mailbox = host.querySelector('[data-merch-mailbox]');
+      if (mailbox) mailbox.closest('details').addEventListener('toggle', () => {
+        if (mailbox.closest('details').open && !mailbox.hasChildNodes()) bindMerchMailbox(mailbox, {
+          service, escape, signupEmail: () => details.profile.email || '',
+        });
+      });
       const check = host.querySelector('.merch-check input');
       check.onchange = () => {
         const next = new Set(completed);
@@ -91,9 +115,9 @@ export function createMerch({ modal, escape, call, settings, saveSettings }) {
           report('Enter a public HTTPS storefront URL without sign-in details, query parameters, or a fragment.', true);
           input.focus();
         };
-        form.querySelector('[data-merch-test]').onclick = async () => {
+        form.querySelector('[data-merch-test]').onclick = () => {
           const url = validated();
-          if (url) try { await call('external', url); } catch (error) { report(error.message, true); }
+          if (url) void page({ preview: url });
         };
         const save = async url => {
           const controls = host.querySelectorAll('input:not(:disabled), button:not(:disabled)');
@@ -103,7 +127,7 @@ export function createMerch({ modal, escape, call, settings, saveSettings }) {
             draft = input.value = settings()[store.setting] || '';
             input.removeAttribute('aria-invalid');
             if (draft !== url) report('Saved the default URL. This workspace has a configuration override.', true);
-            else report(url ? `URL saved. “${store.word}” now opens it in your browser.` : 'Storefront URL cleared.');
+            else report(url ? `URL saved. “${store.word}” now opens it here.` : 'Storefront URL cleared.');
           } catch (error) { report(error.message, true); }
           finally {
             controls.forEach(control => { control.disabled = false; });
@@ -120,17 +144,18 @@ export function createMerch({ modal, escape, call, settings, saveSettings }) {
     render();
   }
 
+  const noticeError = error => notice(error.message);
   return {
     links: () => `<p class="merch-links">${entries.map(([id, store]) => `<button type="button" data-merch-store="${id}" title="${escape(labelFor(store))}" aria-label="${escape(store.word + ' · ' + labelFor(store))}">${store.word}</button>`).join(' ')}!</p>`,
     configured: () => entries.some(([, store]) => urlFor(store)),
     async open(id) {
       if (!Object.hasOwn(stores, id)) return;
       const url = urlFor(stores[id]);
-      if (url) await call('external', url);
-      else guide(id);
+      if (url) await openPage(id, { preview: url });
+      else await guide(id);
     },
     setup: () => modal('Merch store setup', `<div class="menu-list">${entries.map(([id, store]) => `<button type="button" data-merch-guide="${id}">${escape(store.label)} <span>Setup guide${urlFor(store) ? ' · Edit URL' : ''}</span></button>`).join('')}</div>`, dialog => {
-      for (const button of dialog.querySelectorAll('[data-merch-guide]')) button.onclick = () => guide(button.dataset.merchGuide);
+      for (const button of dialog.querySelectorAll('[data-merch-guide]')) button.onclick = () => guide(button.dataset.merchGuide).catch(noticeError);
     }),
   };
 }

@@ -14,15 +14,14 @@ to the project so fulfillment can change without taking the brand with it.
   reachable control with a tooltip. The space and exclamation point are plain
   text.
 - Each word opens its setup guide until it has a valid public HTTPS URL. It
-  then opens that address in the system browser on desktop or the platform
-  browser on mobile. The two settings are independent and the app works with
-  either or both unset.
+  then opens a visitor view inside YHWH. The two settings are independent and
+  the app works with either or both unset.
 - Once a URL is configured, one letter from YHWH can surface the same phrase
   during actual work. It follows the existing local Inbox spacing, sender
   block, presence modes, and master switch. It lives in the local Inbox.
 - Settings → Presence → Merch store setup always opens the guides. Checkmarks
   and the current step persist independently for each guide. Checkmarks reflect
-  the user’s choices. External links leave progress alone.
+  the user’s choices. Returning from a provider page resumes the current step.
 
 ## Launch
 
@@ -37,12 +36,24 @@ to the project so fulfillment can change without taking the brand with it.
   URL. Shopify hosts the storefront and checkout. Printify makes and ships the
   goods. The shop owner supplies the art, branding, and prices and handles
   merchant obligations.
-- Account creation, authentication, verification, payment and payout details,
-  orders, and DNS take place on the provider and DNS sites. The app guides
-  those steps with links to official resources. It stores the two public URLs
-  in ordinary settings under `merch_fourthwall_url` and `merch_shopify_url`.
-  Each URL can be tested in the browser, saved, changed, or cleared. The
-  operator confirms the URL works as a visitor. The app validates its format.
+- Signup, dashboards, help, and storefront previews open inside desktop YHWH.
+  Signup can reuse the email, name, and shop name from the current session.
+  The address action fills supported provider address fields for review.
+  The owner handles passwords, terms, phone prompts, payout credentials,
+  orders, and publishing on provider pages. Unfamiliar forms can be filled
+  in the same view. Custom DNS still depends on the operator’s DNS provider.
+- The desktop verification action searches a connected TLS IMAP inbox for
+  recent mail from the current provider to the signup address. It fills a
+  supported email code field or follows a recognized verification link inside
+  the provider session. The Inbox lookup is read-only. Signup details and
+  addresses last for the app session. The mailbox can be remembered through
+  the OS keyring. Android and iOS use the platform’s in-app browser sheet with
+  direct entry on provider forms. The GTK interface reports that the Electron
+  service browser is required.
+- The app stores the two public URLs in ordinary settings under
+  `merch_fourthwall_url` and `merch_shopify_url`. Each URL can be previewed,
+  saved, changed, or cleared. The operator confirms the URL works as a
+  visitor. The app validates its format.
 - The same designs can be offered through both stores to compare actual
   contribution after production, shipping, payment fees, and other costs. A
   branded subdomain is optional. Simultaneously active stores use distinct

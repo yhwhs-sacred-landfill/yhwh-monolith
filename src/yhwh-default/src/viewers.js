@@ -1,5 +1,6 @@
 import { mountPDF } from './pdf-viewer.js';
 import { mountVideo } from './video-player.js';
+import { videoActionForKey } from '../../lib/video-keys.cjs';
 import { registerWheelZoom } from './wheel-zoom.js';
 
 function button(label, action, text = label) {
@@ -12,7 +13,7 @@ function button(label, action, text = label) {
   return control;
 }
 
-export function mountViewer(host, file, { source, external, adjacent, mobile }) {
+export function mountViewer(host, file, { source, external, adjacent, mobile, close }) {
   const controller = new AbortController(), { signal } = controller;
   const root = document.createElement('section');
   root.className = `file-viewer viewer-${file.viewer}`;
@@ -69,7 +70,7 @@ export function mountViewer(host, file, { source, external, adjacent, mobile }) 
     if (file.bytes) objectURL = URL.createObjectURL(new Blob([file.bytes], { type: file.mime }));
     const url = source || objectURL;
     if (url && file.viewer === 'video') {
-      player = mountVideo(root, tools, heading, url, file, { button, error, external, mobile, signal, toggleFullscreen, exitFullscreen });
+      player = mountVideo(root, tools, heading, url, file, { button, close, error, external, mobile, signal, toggleFullscreen, exitFullscreen });
     } else {
       viewerActions();
       if (!url) error('This file is too large for the browser preview. Use Open or share.');
@@ -77,11 +78,16 @@ export function mountViewer(host, file, { source, external, adjacent, mobile }) 
     }
   }
 
+  function runKeyAction(id) {
+    if (player) return player.runKeyAction(id);
+    return file.viewer === 'video' && id === 'video-close' && close && close() !== false ? id : false;
+  }
   return {
     root,
-    runKeyAction(id) { return player?.runKeyAction(id) || false; },
+    runKeyAction,
     handleKey(event) {
       if (player) return player.handleKey(event);
+      if (file.viewer === 'video' && !event.repeat && videoActionForKey(event) === 'video-close') return runKeyAction('video-close');
       if (event.key === 'Escape' && isFullscreen()) { leaveFullscreen(); return true; }
       if (event.key.toLowerCase() === 'f' && !event.ctrlKey && !event.metaKey && !event.altKey && file.viewer !== 'pdf') {
         if (!event.repeat) toggleFullscreen();

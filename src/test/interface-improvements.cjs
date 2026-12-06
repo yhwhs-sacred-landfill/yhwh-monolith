@@ -84,7 +84,10 @@ module.exports = async function ({ app, page, run, open, directory, artifacts })
   await page.keyboard.press('m');
   assert.equal(await player.locator('video').evaluate(video => video.muted), true);
   await page.keyboard.press('Space');
-  await page.waitForFunction(() => document.querySelector('.viewer-video:focus video')?.paused === false);
+  await page.waitForFunction(() => {
+    const playing = document.querySelector('.viewer-video:focus video');
+    return playing && (!playing.paused || playing.ended);
+  });
   // The short media fixture exercises the controls. Substitute a longer clock
   // for the chord checks so all jump lengths can be asserted independently.
   const video = player.locator('video');
@@ -102,13 +105,26 @@ module.exports = async function ({ app, page, run, open, directory, artifacts })
     await page.keyboard.press(chord);
     assert.equal(await video.evaluate(element => element.currentTime), expected, chord);
   }
+  await page.keyboard.press('Shift+Slash');
+  await page.getByRole('button', { name: 'Help rebinding recently triggered key combos' }).click();
+  await page.locator('[data-recent-list]').getByRole('button', { name: /Alt\+Right.*Seek forward 10 seconds/ }).click();
+  assert.equal(await page.locator('[data-when]').inputValue(), 'video');
+  await page.locator('[data-action]').selectOption('video-seek-forward-3');
+  await page.locator('[data-bind]').click();
+  await page.getByRole('status').filter({ hasText: 'Alt+Right saved.' }).waitFor();
+  await page.locator('[data-close]').click();
+  await player.focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await page.waitForFunction(() => document.querySelector('.viewer-video:focus video')?.currentTime === 63);
+  await fileList.focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  assert.equal(await video.evaluate(element => element.currentTime), 63);
+  await player.focus();
   await video.evaluate(element => { delete element.duration; delete element.currentTime; });
   const hiddenBefore = await page.evaluate(() => window.YHWH.active().config.values.show_hidden);
   await page.keyboard.press('Control+h');
-  await page.waitForFunction(before => window.YHWH.active().config.values.show_hidden !== before, hiddenBefore);
+  assert.equal(await page.evaluate(() => window.YHWH.active().config.values.show_hidden), hiddenBefore);
   assert.equal(await player.evaluate(view => view === document.activeElement), true);
-  await page.keyboard.press('Control+h');
-  await page.waitForFunction(before => window.YHWH.active().config.values.show_hidden === before, hiddenBefore);
   await page.keyboard.press('Control+w');
   await page.waitForFunction(filename => window.YHWH.active().file?.path === filename, videos[0]);
   await page.keyboard.press('Control+w');

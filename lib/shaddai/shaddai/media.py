@@ -25,6 +25,7 @@ VIDEO_SUFFIXES = {
     ".mxf", ".ogv", ".vob", ".webm", ".wmv",
 }
 MEDIA_SUFFIXES = IMAGE_SUFFIXES | VIDEO_SUFFIXES
+VIDEO_RATES = (0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4)
 
 
 def video_keys():
@@ -33,9 +34,9 @@ def video_keys():
         "m": ("video-toggle-mute", ["cycle", "mute"]),
         "f": ("video-toggle-fullscreen", None),
         "q": ("video-close", None),
-        "escape": ("video-close", None),
-        "bracketleft": ("video-speed-down", ["multiply", "speed", 1 / 1.25]),
-        "bracketright": ("video-speed-up", ["multiply", "speed", 1.25]),
+        "escape": ("video-exit-fullscreen", None),
+        "bracketleft": ("video-speed-down", None),
+        "bracketright": ("video-speed-up", None),
         "backspace": ("video-speed-reset", ["set", "speed", 1]),
         "n": ("video-next", ["playlist-next", "weak"]),
         "p": ("video-previous", ["playlist-prev", "weak"]),
@@ -53,6 +54,7 @@ def video_keys():
 
 
 VIDEO_BINDINGS = video_keys()
+VIDEO_ACTIONS = dict(VIDEO_BINDINGS.values())
 
 
 def media_kind(path, *, inspect_contents=False):
@@ -162,7 +164,7 @@ def player_command(program, paths, environment, bindings, *, console=False, addr
         f"--vo={outputs}",
         f"--vo-tct-256={'yes' if terminal == 'linux' or not true_color else 'no'}",
         "--msg-level=all=error", "--osc=no", "--term-osd=no", "--osd-level=0",
-        *(["--input-terminal=no", "--input-default-bindings=no", "--keep-open=yes"] if embedded
+        *(["--input-terminal=no", "--input-default-bindings=no", "--keep-open=yes", "--volume-max=100"] if embedded
           else ["--input-terminal=yes", f"--input-conf={bindings}"]),
         "--image-display-duration=inf",
         *([f"--input-ipc-server={address}"] if address else []),

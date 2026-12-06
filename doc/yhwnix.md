@@ -41,8 +41,8 @@ manager, a distribution, and an operating system; those are directions, not
 claims about what today's Electron app already implements.
 
 Nemo and Cinnamon on Linux are the intended desktop base for a future LD / LM
-distribution. YHWH's Files pane uses Nemo's Ctrl+1 and Ctrl+2 view shortcuts
-and combines them with Obsidian's in-place folder expansion.
+distribution. YHWH's Files pane pairs Nemo-style icon and list views with
+Obsidian's in-place folder expansion.
 
 The Protestant Reformation / Tyndale Bible analogy is about access: people
 reading and changing their own computing instead of relying forever on a

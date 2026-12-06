@@ -363,7 +363,10 @@ async function main() {
       await player.getByRole('slider', { name: 'Seek', exact: true }).fill('0.2');
       assert.ok(await player.locator('video').evaluate(video => video.currentTime > 0));
       await player.getByRole('button', { name: 'Play', exact: true }).tap();
-      await page.waitForFunction(() => !document.querySelector('.viewer-video video').paused);
+      await page.waitForFunction(() => {
+        const video = document.querySelector('.viewer-video video');
+        return video && (!video.paused || video.ended);
+      });
       await page.evaluate(() => window.YHWH.openFile('/scroll.pdf'));
       assert.equal(await page.evaluate(() => window.YHWH.active().config.values.pdf_open), 'preview');
       await improvements.pdf({ page, artifacts: deviceArtifacts });

@@ -44,6 +44,7 @@ const definitions = {
   'video-toggle-mute': ['Mute or unmute video', ['m'], false, video => { video.muted = !video.muted; }],
   'video-toggle-fullscreen': ['Toggle video fullscreen', ['f'], false, (video, options) => (options.toggleFullscreen || fullscreen)(video)],
   'video-exit-fullscreen': ['Exit video fullscreen', ['escape'], false, (video, options) => (options.exitFullscreen || exitFullscreen)(video)],
+  'video-close': ['Close video', ['q'], false, (video, options) => options.close ? options.close(video) : false],
   'video-speed-up': ['Speed up video', ['bracketright'], true, video => stepSpeed(video, true)],
   'video-speed-down': ['Slow down video', ['bracketleft'], true, video => stepSpeed(video, false)],
   'video-speed-reset': ['Reset video speed', ['backspace'], false, video => { video.playbackRate = 1; }],

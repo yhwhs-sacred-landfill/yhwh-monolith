@@ -98,9 +98,12 @@ the editing route for those files.
 when the host delivers the combination. Search by command or shortcut. Use **+**
 to add a combination, select an existing key to edit it, or use **×** to
 disable it. **Capture key** looks up a combination directly. Escape exits
-capture. **Restore inherited** removes your override. Press `?` in Files or
-at an empty Eternal prompt for the shortcut guide. Changes use the same
-directives you can enter in a text editor.
+capture. **Restore inherited** removes your override. Press `?` in Files,
+in the video player, or at an empty Eternal prompt for the shortcut guide.
+**Help rebinding recently triggered key combos** opens the latest chords
+and the full session history. Select an entry to edit that chord in Hotkeys.
+The history clears when the interface closes. Changes use the same directives
+you can enter in a text editor.
 
 ```sh
 # yhwh-key ctrl/alt/k hotkeys
@@ -108,8 +111,9 @@ directives you can enter in a text editor.
 # yhwh-key ctrl/shift/b off
 ```
 
-The optional last word limits a shortcut to `files`, `editor`, or `terminal`.
-`off` removes the app binding for the chord. Delete the directive or choose
+The optional last word limits a shortcut to `files`, `editor`, `terminal`, or
+`video` and keeps inherited shortcuts available in other panes.
+`off` removes the app binding for the chord in that scope. Delete the directive or choose
 **Restore inherited** to reveal the lower layers. Each interface can run
 the commands it provides. On Android and iOS, edit `/.bshrc` at the workspace root.
 
@@ -227,11 +231,11 @@ Reopening starts a new shell, since the closed shell process has exited.
 | Move focus left, down, up, right | Alt+H/J/K/L |
 | Move the divider left, down, up, right | Alt+Shift+H/J/K/L |
 | Focus Editor, Files, Terminal | Ctrl+Alt+1/2/3 |
-| Cycle panes | Ctrl+F6 / Ctrl+Shift+F6 |
-| Maximize or restore the focused pane | F6 / Alt+Enter |
+| Cycle Files, Shell, and main pane | F6 / Shift+F6 or Ctrl+F6 / Ctrl+Shift+F6 |
+| Maximize or restore the focused pane | Alt+Enter |
 | Edit the Files location | Alt+O |
-| Go back or forward in folder history | Alt+`[` / Alt+`]` |
-| Visit the parent from Files | Alt+Backspace |
+| Go back or forward in folder history | Alt+Left / Alt+Right or Alt+`[` / Alt+`]` |
+| Visit the parent from Files | Alt+Up or Alt+Backspace |
 
 The divider moves with focus and the draft still in place. Ctrl and Alt
 arrows go to the focused control. Shell and agent input also receives
@@ -239,12 +243,15 @@ Ctrl+H/J/K/L. Alt+`[` returns one level from a letter, catalog, or inbox.
 Ctrl bindings are literal. A `meta` file can define a separate Command binding
 on macOS.
 
-Desktop, Three, and mobile keep a keyboard PATH per tab. App-wide bindings
-still apply throughout the workspace. Pane shortcuts try the focused pane first
-and then the visible panes in order of recent use. Opening an image, video,
-or PDF puts that viewer first. Closing a pane restores focus from the PATH.
-Closing the active tab returns to the most recently used open tab. Text fields,
-the terminal, and modal dialogs retain their normal input behavior.
+App-wide bindings work throughout the workspace. Pane shortcuts use the
+focused pane. When a video has focus, Left and Right seek 10 seconds with or
+without Alt. Shift changes the jump to 3 seconds, Ctrl to 60 seconds, and
+Ctrl+Alt to 5 minutes. Up and Down adjust volume, Space toggles playback,
+`M` toggles mute, `[` and `]` change speed, `F` toggles fullscreen, and `Q`
+closes the video in the main pane.
+Opening a viewer focuses it. Closing a pane or tab restores the most recently
+used visible surface. Text fields, the terminal, and modal dialogs retain
+their normal input behavior.
 
 Android and iOS share key capture, search, bundled defaults and tab behavior
 when their hardware keyboard delivers the combination. Shell pipelines and

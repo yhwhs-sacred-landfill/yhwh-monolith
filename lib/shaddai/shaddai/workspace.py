@@ -52,7 +52,10 @@ from .files import BinaryFile, Document, fuzzy
 from .fonts import ConsoleFonts
 from .key_input import COMPAT_ALIASES, EXTENDED, capture, stroke
 from .markdown import HEADING, LivePreview
-from .media import EmbeddedVideo, Playback, VIDEO_BINDINGS, find_player, install_player, media_kind, media_list
+from .media import (
+    EmbeddedVideo, Playback, VIDEO_ACTIONS, VIDEO_BINDINGS, VIDEO_RATES,
+    find_player, install_player, media_kind, media_list,
+)
 from .navigation import serve_paths
 from .terminal import Shell, TerminalControl
 from .services import SENDER, WALK, Services, address_letter, web_links
@@ -66,11 +69,11 @@ DIRECTIONS = ("left", "down", "up", "right")
 TAB_ACTIONS = {f"tab-{index}" for index in range(1, 10)} | {"next-tab", "previous-tab"}
 MOVE_ACTIONS = {"move-" + direction for direction in DIRECTIONS}
 VIDEO_KEYS = [
-    "Space  Play/pause    n / p  Next/previous file    q / Esc  Close player",
+    "Space  Play/pause    n / p  Next/previous file    q  Close player",
     "Left / Right  Seek 10 seconds. Add Shift for 3s, Alt for 10s, Ctrl for 60s, Ctrl+Alt for 5m.",
     "If your terminal limits modifier keys, use h/l for 3s, j/k for 10s, H/L for 60s.",
     "Ctrl+Up/Down  Volume",
-    "M  Mute    [ / ]  Speed    Backspace  Normal speed    F  Fullscreen in workspace",
+    "M  Mute    [ / ]  Speed    Backspace  Normal speed    F / Esc  Enter or exit fullscreen",
 ]
 PANEL_KEYS = {
     name: (panel["label"], panel["key"],
@@ -219,6 +222,7 @@ class Workspace:
         self.startup_media = None
         self.startup_pdf = None
         self.playback = None
+        self.video_install = asyncio.Lock()
         self.key_history = []
         document = Document()
         if file:
@@ -727,8 +731,12 @@ class Workspace:
             short = f"{minutes}:{seconds % 60:02}"
             return f"{hours}:{short.zfill(5)}" if hours else short
 
+        def interact(action):
+            self.focus("editor")
+            action()
+
         def control(text, action):
-            return ("class:heading", f" {text} ", clickable(partial(self.video_action, action)))
+            return ("class:heading", f" {text} ", clickable(partial(interact, partial(self.video_action, action))))
 
         now = state.get("time-pos") or 0
         duration = state.get("duration") or 0
@@ -736,7 +744,7 @@ class Workspace:
         parts = [control("▶" if state.get("pause") else "Ⅱ", "video-toggle-playback"),
                  ("", time_label),
                  control("Mute" if state.get("mute") else f"{state.get('volume') or 0:.0f}%", "video-toggle-mute"),
-                 control(f"{state.get('speed') or 1:.2g}×", "video-speed-up"),
+                 ("class:heading", f" {state.get('speed') or 1:g}× ", clickable(partial(interact, self.video_speed))),
                  control("↙" if self.zoom == "editor" else "↗", "video-toggle-fullscreen"),
                  control("×", "video-close")]
         width = self.columns - (self.file_width() + 1 if self.visible("files") else 0)
@@ -745,7 +753,8 @@ class Workspace:
             for index in range(room):
                 fraction = (index + 1) / room
                 seek = partial(video.send, ["seek", fraction * 100, "absolute-percent+exact"])
-                parts.insert(1 + index, ("class:media", "━" if fraction <= now / duration else "─", clickable(seek)))
+                parts.insert(1 + index, ("class:media", "━" if fraction <= now / duration else "─",
+                                        clickable(partial(interact, seek))))
         return parts
 
     def shell_bar(self):
@@ -769,11 +778,8 @@ class Workspace:
         code = f" · Exit {shell.returncode}" if shell.returncode is not None else ""
         parts = self.terminal_modes() if pane == "terminal" else []
         parts.append(("class:heading", " × ", clickable(partial(self.close_program, pane))))
-        if self.program_slot(pane, self.tab) != "eternal":
-            parts.append(("class:active" if self.pane == pane else "", f" {label(shell.program)}{code} ",
-                          clickable(partial(self.focus, pane))))
-        elif code:
-            parts.append(("", code))
+        parts.append(("class:active" if self.pane == pane else "", f" {label(shell.program)}{code} ",
+                      clickable(partial(self.focus, pane))))
         return parts
 
     @staticmethod
@@ -796,7 +802,7 @@ class Workspace:
             return " Next key goes directly to the pane"
         program = self.pane_program(self.pane)
         if self.pane == "editor" and self.tab.video:
-            return " Space Play/Pause   ←/→ Seek   F Fullscreen   ? Keys   Esc Close"
+            return " Space Play/Pause   ←/→ Seek   F Fullscreen   ? Keys   q Close"
         if program:
             if program.exited:
                 result = f"Exit {program.returncode}   " if program.returncode is not None else ""
@@ -937,7 +943,7 @@ class Workspace:
             self.maximize(PANES[PANES.index(self.zoom) + 1])
 
     def cycle_focus(self, step=1, reveal=True):
-        panes = [pane for pane in FOCUS_ORDER if reveal or pane == "editor"
+        panes = [pane for pane in (FOCUS_ORDER if reveal else PANES) if reveal or pane == "editor"
                  or pane == "files" and self.tree_visible or pane == "terminal" and self.terminal_visible]
         index = panes.index(self.pane) if self.pane in panes else panes.index("editor")
         self.focus(panes[(index + step) % len(panes)])
@@ -1892,13 +1898,18 @@ class Workspace:
         else:
             async def install():
                 try:
-                    async with in_terminal():
-                        if self.console_mouse:
-                            self.console_mouse.sync(False)
-                        program = await install_player(environment, profile)
+                    async with self.video_install:
+                        program = find_player(environment, profile)
+                        if not program:
+                            async with in_terminal():
+                                if self.console_mouse:
+                                    self.console_mouse.sync(False)
+                                program = await install_player(environment, profile)
                     start(program)
                 except OSError as error:
                     self.message = str(error)
+                finally:
+                    get_app().invalidate()
 
             get_app().create_background_task(install())
         return True
@@ -1921,12 +1932,28 @@ class Workspace:
     def video_action(self, action):
         if not (video := self.tab.video):
             return
-        if action == "video-close":
+        self.message = ""
+        if action == "video-exit-fullscreen" and self.zoom == "editor":
+            self.maximize("editor")
+        elif action == "video-close":
             self.close_embedded_video()
         elif action == "video-toggle-fullscreen":
             self.maximize("editor")
-        elif command := next((data for name, data in VIDEO_BINDINGS.values() if name == action), None):
+        elif action in {"video-speed-down", "video-speed-up"}:
+            current = video.state.get("speed") or 1
+            if action == "video-speed-up":
+                rate = next((rate for rate in VIDEO_RATES if rate > current), current)
+            else:
+                rate = next((rate for rate in reversed(VIDEO_RATES) if rate < current), current)
+            video.send(["set", "speed", rate])
+        elif command := VIDEO_ACTIONS.get(action):
+            if action in {"video-volume-up", "video-volume-down"}:
+                video.send(["set", "mute", False])
             video.send(command)
+
+    def video_speed(self):
+        if video := self.tab.video:
+            self.pick("Video speed", {f"{rate:g}×": partial(video.send, ["set", "speed", rate]) for rate in VIDEO_RATES})
 
     def open_pdf(self, path):
         other = partial(self.external, path)
@@ -3034,7 +3061,7 @@ class Workspace:
             aliases[f"resize-{direction}"] = partial(self.resize, direction)
         for name, (_, _, direction, incremental) in PANEL_KEYS.items():
             aliases[name.replace("_", "-")] = partial(self.move_split, direction, incremental)
-        for action, _ in VIDEO_BINDINGS.values():
+        for action in VIDEO_ACTIONS:
             aliases[action] = partial(self.video_action, action)
         return {**{name.replace("_", "-"): run for name, _, run, _ in self.commands if name}, **aliases}
 
@@ -3112,7 +3139,7 @@ class Workspace:
 
         actions = {}
         if preferred and preferred in self.key_actions():
-            actions[f"Move {preferred} to another combination"] = partial(self.capture_binding, preferred, context)
+            actions[f"Assign {preferred} to another combination"] = partial(self.capture_binding, preferred, context)
             actions[f"Bind {preferred}"] = partial(save, preferred)
         actions.update({"Disable combination": partial(save, "off"),
                         "Use inherited binding": partial(save, None),
@@ -3498,8 +3525,9 @@ class Workspace:
                         active &= ~emacs
                     if group == "markdown":
                         active &= markdown
-                    default_key(combination, active,
-                                lambda event, combo=combo: self.edit_with_shared_editor(combo), "Edit document")
+                    keys.add(*combination, filter=active)(
+                        lambda event, combo=combo: self.trigger_key(event, partial(self.edit_with_shared_editor, combo),
+                                                                   "Edit document", combo=combo))
         for key, step in (("font_smaller", -1), ("font_larger", 1)):
             bind(key, lambda event, step=step: self.attempt(self.fonts.step, step, self.config["fonts"]), True)
         actions = self.key_actions()

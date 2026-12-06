@@ -141,7 +141,9 @@ test('numbered tabs, Vim directions and terminal input share one default keymap'
     }
     for (const modifiers of ['ctrl', 'alt', 'ctrl/shift', 'alt/shift', 'ctrl/alt/shift']) {
       for (const direction of ['left', 'down', 'up', 'right']) {
-        assert.equal(bindingFor(config, `${modifiers}/${direction}`, context), undefined);
+        const command = modifiers === 'alt' && context !== 'terminal'
+          ? { left: 'back', right: 'forward', up: context === 'files' ? 'parent' : undefined }[direction] : undefined;
+        assert.equal(bindingFor(config, `${modifiers}/${direction}`, context)?.command, command);
       }
     }
   }
@@ -151,6 +153,21 @@ test('numbered tabs, Vim directions and terminal input share one default keymap'
   assert.equal(bindingFor(config, 'alt/k', 'terminal').command, 'focus-up');
   assert.equal(bindingFor(config, 'alt/shift/k', 'terminal').command, 'terminal-grow');
   assert.equal(bindingFor(config, 'alt/shift/h', 'document', { terminal: false }).command, 'files-shrink');
+  assert.equal(bindingFor(config, 'f6', 'terminal').command, 'focus-next');
+  assert.equal(bindingFor(config, 'shift/f6', 'terminal').command, 'focus-previous');
+});
+
+test('a video-scoped override preserves the inherited workspace shortcut outside the player', () => {
+  const { parseBindings, updateBinding } = require('../../lib/bshrc-format.cjs');
+  const workspace = { combo: 'alt/right', command: 'forward' };
+  const source = updateBinding('', 'alt/right', 'bind', 'video-seek-forward-60', 'video');
+  const override = parseBindings(source, '/home/abe/.bshrc')[0];
+  const bindings = [names.inheritScoped(override, workspace)];
+  assert.equal(names.match(bindings, 'alt/right', 'files'), workspace);
+  assert.equal(names.match(bindings, 'alt/right', 'video').command, 'video-seek-forward-60');
+  const masked = parseBindings(updateBinding(source, 'alt/right', 'disable', '', 'video'), '/home/abe/.bshrc')[0];
+  assert.equal(masked.when, 'video');
+  assert.equal(masked.kind, 'disabled');
 });
 
 test('retired defaults upgrade without changing customized, executable or symlink bindings', async t => {
@@ -176,7 +193,7 @@ test('retired defaults upgrade without changing customized, executable or symlin
   assert.equal(await fs.readFile(source, 'utf8'), legacy);
   const loaded = await keys.load({ userDirectory: base, prefixes: [base], values: {} });
   assert.equal(loaded.bindings.find(binding => binding.combo === 'alt/1').command, 'tab-1');
-  assert.equal(loaded.bindings.find(binding => binding.combo === 'alt/up'), undefined);
+  assert.equal(loaded.bindings.find(binding => binding.combo === 'alt/up').when, 'files');
 });
 
 test('Bash tabs read the host bashrc before bshrc and discover its live commands', async t => {

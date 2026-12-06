@@ -255,6 +255,7 @@ export default class YHWH extends Plugin {
     // Obsidian shares the split between document tabs. Change its visibility
     // without detaching its live console view or hiding other host views.
     if (leaf && ![NAV, CONSOLE, 'video'].includes(leaf.view.getViewType())) this.videoHidesConsole = undefined;
+    if (!this.videoHidesConsole?.view.containerEl.isConnected) this.videoHidesConsole = undefined;
     this.restoreConsole();
     if (!this.videoHidesConsole || leaf?.view.getViewType() === CONSOLE) return;
     for (const consoleLeaf of this.app.workspace.getLeavesOfType(CONSOLE)) {

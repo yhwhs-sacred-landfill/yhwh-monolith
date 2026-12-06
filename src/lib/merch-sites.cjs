@@ -69,6 +69,7 @@ function navigationAllowed(target, value) {
 function automationProvider(target, value, action) {
   const url = httpsURL(value);
   if (target.preview || !url || !navigationAllowed(target, value)) return;
+  if (action === 'address' && target.step === 'payouts' && url.hostname === 'connect.stripe.com') return 'fourthwall';
   const provider = providerFor(url);
   if (provider === 'printify' && url.hostname === 'printify.com' && !/^\/app(?:\/|$)/.test(url.pathname)) return;
   if (provider === 'shopify' && action === 'profile' && url.hostname === 'www.shopify.com' && url.pathname === '/free-trial') return provider;

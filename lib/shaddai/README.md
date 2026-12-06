@@ -2,8 +2,8 @@
 
 Open a directory or file in a terminal workspace with a file browser, editor,
 shell, and media playback. Press F1 for Help & keys or Alt+P for commands.
-Alt+1, Alt+2, and Alt+3 focus Files, Editor, and Terminal. Alt+arrows or
-Alt+`h/j/k/l` move between panes. Alt+X runs a command in the focused pane and
+Ctrl+1–9 and Alt+1–9 select workspace tabs. Alt+H/J/K/L moves between panes
+and Alt+Shift+H/J/K/L moves dividers. F12 opens Hotkeys. Alt+X runs a command in the focused pane and
 Alt+W closes it. F10 quits Shaddai. See the [workspace guide](../../doc/tty.md)
 for more shortcuts.
 
@@ -46,22 +46,27 @@ Settings to see which paths the workspace reads.
 
 ## Images and video
 
-Press Enter on an image or video in Files, use `:open PATH`, or launch
-`shaddai PATH` directly. Play a list with `shaddai play -- FILE ...` or
-`:play FILE ...` in Files. Opening a video installs `mpv` if needed, then plays it
-in the same terminal. Shaddai supports apt, pacman, dnf, zypper, apk, Homebrew,
+Press Enter on a video in Files, use `:open PATH`, or launch
+`shaddai PATH` to open it in the main pane and hide that tab’s shell.
+`:play FILE ...` makes an in-pane playlist. Opening a video installs `mpv`
+if needed. Shaddai supports apt, pacman, dnf, zypper, apk, Homebrew,
 and Nix. Follow any package manager prompts in the terminal. Nix installs into
 the Shaddai prefix at `var/mpv-profile`. On other hosts, put an `mpv` build with
 terminal video output on `PATH`. Images use an available `mpv`.
 
-A Linux virtual console can display pixels through DRM and falls back to
-colored character cells. Kitty and Ghostty can display pixels when mpv
-supports their graphics protocol. Try **Pixel demos** in Commands to check
-which output your terminal uses.
+Embedded video uses colored character cells. Images, **Pixel demos**, and
+`shaddai play -- FILE ...` can use DRM pixels on a Linux virtual console or
+the Kitty graphics protocol in a supported terminal.
 
-Press **Space** to pause, **n/p** to change tracks, and **q** to close the player.
-The **Video** guide lists VLC-style seek shortcuts and a `find` and `xargs`
-example. A still image stays open until you close it or skip to another file.
+Press **Space** to play or pause, **n/p** to change tracks, **f** to fill the
+workspace, and **q** to close the player. The **Video** guide lists VLC-style
+seek shortcuts and a `find` and `xargs` example. A still image stays open until
+you close it or skip to another file.
+
+**F6** and **Shift+F6** move focus between Files, the shell, and the main pane.
+**Ctrl+Tab** and **Ctrl+Shift+Tab** switch workspace tabs on terminals that report
+those chords. Press **?** in Files or video to get keyboard help and rebind a
+shortcut from the current session’s history.
 
 ## Editor keys
 

@@ -5,22 +5,24 @@ const paths = require('../../lib/paths.cjs');
 const ui = require('../../lib/text.cjs').text(require('../../../etc/default/text-main.json'));
 const { userDirectory } = require('./config.cjs');
 const createSession = require('./session.cjs');
+const { createMerchBrowser } = require('./merch-browser.cjs');
 
 const three = process.env.YHWH_INTERFACE === 'three';
 const development = process.env.YHWH_DESKTOP_FLAVOR === 'development';
 const profile = (three ? process.env.YHWH_THREE_DATA_DIR : process.env.YHWH_DATA_DIR) || path.join(userDirectory(), three ? 'state-three' : development ? 'state-development' : 'state');
 const entry = pathToFileURL(paths.etc('default', 'index.html')).href;
 let window;
+const merch = createMerchBrowser({ window: () => window, profile });
 
 const session = createSession({
   handle(name, callback) {
     ipcMain.handle(name, (event, ...args) => {
-      if (event.senderFrame.url !== entry) throw new Error(ui("untrusted-window-"));
+      if (event.sender !== window?.webContents || event.senderFrame?.url !== entry || event.senderFrame !== window.webContents.mainFrame) throw new Error(ui("untrusted-window-"));
       return callback(...args);
     });
   },
   send(channel, message) { if (window && !window.isDestroyed()) window.webContents.send(channel, message); },
-  shell, clipboard,
+  shell, clipboard, merch: merch.call,
   async choose(kind, directory, title) {
     const result = await dialog.showOpenDialog(window, { title, defaultPath: directory, properties: [kind === 'directory' ? 'openDirectory' : 'openFile'] });
     return result.canceled ? null : result.filePaths[0];
@@ -67,9 +69,10 @@ async function launch() {
   if (maximized) window.maximize();
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
+  window.webContents.on('did-start-navigation', event => { if (event.isMainFrame && !event.isSameDocument) merch.close(); });
   function confirmQuit(event) { if (!session.quit()) event.preventDefault(); }
   window.on('close', confirmQuit);
   app.on('before-quit', confirmQuit);
-  window.on('closed', () => app.quit());
+  window.on('closed', () => { merch.close(); app.quit(); });
   await window.loadURL(entry);
 }

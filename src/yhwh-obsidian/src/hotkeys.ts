@@ -1,4 +1,4 @@
-import { MarkdownView, Modal, Platform, Setting } from 'obsidian';
+import { FileView, MarkdownView, Modal, Platform, Setting } from 'obsidian';
 import type YHWH from './main';
 import { parent } from './core';
 import { CONSOLE, NAV, Navigator } from './views';
@@ -9,7 +9,7 @@ type Scope = Pane | 'video';
 type Edit = 'bind' | 'disable' | 'reset';
 type Binding = { combo: string; filename: string; command: string; kind: 'disabled' | 'js'; when: Scope };
 type Location = { pane: Pane; navigator?: Navigator; mailBack?: () => void; target?: HTMLElement; video?: HTMLVideoElement };
-type Trigger = { combo: string; command: string; context: Scope; scope: Scope; user: boolean };
+type Trigger = { combo: string; command: string; context: Scope; scope: Scope; user: boolean; time: number };
 
 const { fromEvent, keyLabel } = require('../../lib/key-names.cjs') as { fromEvent(event: KeyboardEvent): string; keyLabel(combo: string): string };
 const { parseBindings, updateBinding } = require('../../lib/bshrc-format.cjs') as {
@@ -27,9 +27,15 @@ const inherited = new Map<string, [string, Pane]>([
   ['shift/f6', ['focus-previous', '']],
   ['ctrl/f6', ['focus-next', '']],
   ['ctrl/shift/f6', ['focus-previous', '']],
+  ['ctrl/alt/1', ['focus-editor', '']],
+  ['ctrl/alt/2', ['focus-files', '']],
+  ['ctrl/alt/3', ['focus-terminal', '']],
+  ['alt/left', ['back', 'files']],
+  ['alt/right', ['forward', 'files']],
   ['alt/bracketleft', ['back', 'files']],
   ['alt/bracketright', ['forward', 'files']],
   ['alt/backspace', ['parent', 'files']],
+  ['alt/up', ['parent', 'files']],
   ['alt/home', ['home', 'files']],
   ['ctrl/shift/n', ['new-directory', 'files']],
   ['f2', ['files-rename', 'files']],
@@ -79,7 +85,8 @@ export function installHotkeys(plugin: YHWH) {
   async function save(combo: string, action: Edit, command: string, pane: Scope, expected: Binding | null) {
     if (host) {
       const args = [action, combo];
-      if (action === 'bind') args.push(command, ...(pane ? [pane] : []));
+      if (action === 'bind') args.push(command);
+      if ((action === 'bind' || action === 'disable') && pane) args.push(pane);
       await cli([...args, '--expect=' + JSON.stringify(expected)]);
     } else {
       const adapter = app.vault.adapter;
@@ -97,6 +104,12 @@ export function installHotkeys(plugin: YHWH) {
       }
     }
     await reload();
+  }
+
+  function runPlayback(video: HTMLVideoElement, command: string) {
+    const view = app.workspace.getActiveViewOfType(FileView);
+    const close = view?.getViewType() === 'video' && view.containerEl.contains(video) ? () => view.leaf.detach() : undefined;
+    return runVideoAction(video, command, { close });
   }
 
   const actions: Record<string, [string, (location: Location) => unknown]> = {
@@ -123,7 +136,7 @@ export function installHotkeys(plugin: YHWH) {
     'files-rename': ['Rename selected file', ({ navigator }) => navigator?.renameSelected()],
   };
   for (const [id, { label }] of Object.entries(videoActions)) {
-    actions[id] = [label, ({ video }) => video && runVideoAction(video, id)];
+    actions[id] = [label, ({ video }) => video && runPlayback(video, id)];
   }
   for (let index = 1; index <= 9; index++) actions['tab-' + index] = [`Switch to tab ${index}`, () => plugin.focusTab(index)];
   actions['focus-left'] = ['Focus pane left', location => location.pane !== 'files' && actions['focus-files'][1](location)];
@@ -144,13 +157,13 @@ export function installHotkeys(plugin: YHWH) {
   }
 
   const overrideFor = (combo: string, { pane, video }: Location) => bindings.find(binding =>
-    binding.combo === combo && (!binding.when || binding.when === pane || Boolean(video) && binding.when === 'video'));
+    binding.combo === combo && (!binding.when || binding.when === (video ? 'video' : pane)));
 
   function resolve(combo: string, location: Location, videoAction?: string) {
     const override = overrideFor(combo, location);
     if (override) return override.command;
     if (videoAction) return videoAction;
-    if (combo === 'alt/bracketleft' && location.mailBack) return 'back';
+    if (['alt/left', 'alt/bracketleft'].includes(combo) && location.mailBack) return 'back';
     const fallback = inherited.get(combo);
     return fallback && (!fallback[1] || fallback[1] === location.pane) ? fallback[0] : '';
   }
@@ -162,7 +175,7 @@ export function installHotkeys(plugin: YHWH) {
     modal.onClose = () => { dialog = undefined; };
     const el = modal.contentEl;
     el.createEl('p', { text: host ? 'Bindings are saved in ~/.bshrc.' : 'Bindings are saved in .bshrc at the vault root.' });
-    let combo = '', expected: Binding | null = null, loading = true, preferred = '';
+    let combo = '', expected: Binding | null = null, loading = true, editing = false, preferred = '';
     const search = el.createEl('input', { type: 'search', attr: { 'aria-label': 'Search YHWH hotkeys', placeholder: 'Search commands or keys…' } });
     new Setting(el)
       .addButton(button => button.setButtonText('Capture key').onClick(() => start('')))
@@ -176,7 +189,7 @@ export function installHotkeys(plugin: YHWH) {
       const key = `${trigger.context}:${trigger.combo}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const label = `${trigger.context || 'workspace'} · ${trigger.user ? 'User binding' : 'Default binding'}`;
+      const label = `${trigger.context || 'workspace'} · ${trigger.user ? 'User binding' : 'Default binding'} · ${new Date(trigger.time).toLocaleTimeString()}`;
       new Setting(recent).setName(`${keyLabel(trigger.combo)} · ${actions[trigger.command][0]}`).setDesc(label)
         .addButton(button => button.setButtonText('Rebind').onClick(() => start(trigger.command, trigger.combo, trigger.scope)));
     }
@@ -206,20 +219,24 @@ export function installHotkeys(plugin: YHWH) {
     const results = el.createDiv();
     function renderResults() {
       results.empty();
-      const effective = new Map([...inherited].map(([key, [action]]) => [key, action]));
-      for (const [id, { combos }] of Object.entries(videoActions)) for (const key of combos) effective.set(key, id);
-      for (const binding of bindings) effective.set(binding.combo, binding.command);
+      const defaults = [...inherited].map(([combo, [command, when]]) => ({ combo, command, when: when as Scope }));
+      for (const [command, { combos }] of Object.entries(videoActions)) {
+        for (const combo of combos) defaults.push({ combo, command, when: 'video' });
+      }
+      const effective = [...bindings, ...defaults.filter(({ combo, when }) => !bindings.some(binding =>
+        binding.combo === combo && (!binding.when || binding.when === when)))];
       const query = search.value.trim().toLowerCase();
       for (const [id, [name]] of orderedActions) {
-        const keys = [...effective].filter(([, action]) => action === id).map(([key]) => key);
-        if (![name, id, ...keys, ...keys.map(keyLabel)].some(value => value.toLowerCase().includes(query))) continue;
+        const keys = effective.filter(binding => binding.command === id);
+        if (![name, id, ...keys.flatMap(({ combo }) => [combo, keyLabel(combo)])].some(value => value.toLowerCase().includes(query))) continue;
         const setting = new Setting(results).setName(name);
-        for (const key of keys) setting.addButton(button => button.setButtonText(keyLabel(key)).onClick(() => start(id, key)));
+        for (const { combo, when } of keys) setting.addButton(button => button.setButtonText(keyLabel(combo)).onClick(() => start(id, combo, when)));
         setting.addExtraButton(button => button.setIcon('plus').setTooltip('Add hotkey for ' + name).onClick(() => start(id)));
       }
     }
     let scope: Scope | undefined;
     function start(action: string, key = '', when: Scope | undefined = videoActions[action] ? 'video' : undefined) {
+      editing = true;
       preferred = action; combo = key;
       scope = when;
       capture.value = keyLabel(combo);
@@ -231,14 +248,14 @@ export function installHotkeys(plugin: YHWH) {
       expected = bindings.find(binding => binding.combo === combo) || null;
       const videoAction = Object.keys(videoActions).find(id => videoActions[id].combos.includes(combo));
       const command = resolve(combo, location, videoAction);
-      const prior = expected?.command || inherited.get(combo)?.[0] || command;
+      const prior = expected?.command || (scope === 'video' ? videoAction : inherited.get(combo)?.[0]) || command;
       status.textContent = !combo ? '' : expected?.kind === 'disabled' ? 'Disabled'
         : prior ? actions[prior]?.[0] || prior : 'No binding';
       if (prior && preferred && prior !== preferred) status.append(' · Saving replaces this binding.');
       if (expected) status.append(' · ' + expected.filename);
       actionSelect.value = preferred || (Object.hasOwn(actions, prior) ? prior : 'focus-files');
       paneSelect.value = expected?.when ?? scope ?? inherited.get(combo)?.[1] ?? '';
-      controls.hidden = loading;
+      controls.hidden = loading || !editing;
       renderResults();
     }
     async function refresh() {
@@ -248,14 +265,14 @@ export function installHotkeys(plugin: YHWH) {
         await reload();
         loading = false;
         render();
-        if (combo) actionSelect.focus();
+        if (editing) (combo ? actionSelect : capture).focus();
       } catch (error) { status.textContent = (error as Error).message; }
     }
     search.addEventListener('input', renderResults);
     capture.addEventListener('keydown', event => {
       if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return;
       event.preventDefault(); event.stopImmediatePropagation();
-      if (event.key === 'Escape') { controls.hidden = true; search.focus(); return; }
+      if (event.key === 'Escape') { editing = false; controls.hidden = true; search.focus(); return; }
       const key = fromEvent(event);
       if (key) {
         combo = key;
@@ -268,7 +285,6 @@ export function installHotkeys(plugin: YHWH) {
     modal.open();
     search.focus();
     await refresh();
-    controls.hidden = true;
   }
 
   function dispatch(event: KeyboardEvent, location: Location) {
@@ -284,10 +300,10 @@ export function installHotkeys(plugin: YHWH) {
     if (moving && (location.pane !== 'files' && location.pane !== 'editor'
       || target.closest('input, textarea, select') || location.pane === 'editor' && !app.workspace.getActiveViewOfType(MarkdownView))) return true;
     if (!event.repeat || moving || media?.repeat) {
-      if (media && !runVideoAction(location.video!, command)) return true;
+      if (media && !runPlayback(location.video!, command)) return true;
       const override = overrideFor(combo, location);
       history.push({ combo, command, context: location.video ? 'video' : location.pane,
-        scope: override?.when ?? (media ? 'video' : inherited.get(combo)?.[1] ?? ''), user: Boolean(override) });
+        scope: override?.when ?? (media ? 'video' : inherited.get(combo)?.[1] ?? ''), user: Boolean(override), time: Date.now() });
       if (!media) plugin.run(() => actions[command][1]({ ...location, target }));
     }
     event.preventDefault();

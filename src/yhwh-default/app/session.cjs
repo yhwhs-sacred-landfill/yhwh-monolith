@@ -567,6 +567,10 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       return plugins;
     });
     handle('circus', () => require('../../lib/circus.cjs').nextPair());
+    handle('merch', platform.merch || (action => {
+      if (action === 'mode') return 'unavailable';
+      throw new Error('This interface needs an in-app service browser for merch. Use YHWH desktop or mobile.');
+    }));
     handle('external', async url => {
       const parsed = new URL(url);
       if (!['https:', 'http:', 'mailto:'].includes(parsed.protocol)) throw new Error(ui("only-web-and-email-links-can-open-externally-"));

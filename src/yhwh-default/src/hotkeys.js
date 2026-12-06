@@ -63,7 +63,7 @@ export function mountHotkeys(root, { active, call, refresh, commands, escape, no
   }
   const scopedBinding = (key, scope) => bindings().find(binding => binding.combo === key && binding.when === scope)
     || match(raw(), key, scope) || bindings().find(binding => binding.combo === key && !binding.when);
-  const parts = key => keyLabel(key).split('+').map(part => `<kbd>${escape(part)}</kbd>`).join('');
+  const parts = key => key.split('/').map(part => `<kbd>${escape(keyLabel(part))}</kbd>`).join('');
   const button = (type, value, label, symbol, scope = '') => `<button type="button" class="key-icon" data-${type}="${escape(value)}" data-key-scope="${escape(scope)}" title="${escape(label)}" aria-label="${escape(label)}">${symbol}</button>`;
   const badge = binding => {
     const key = keyLabel(binding.combo), label = title(binding);
@@ -168,7 +168,10 @@ export function mountHotkeys(root, { active, call, refresh, commands, escape, no
   query.oninput = () => { output.hidden = true; renderAdvanced(); };
   for (const input of [search, query]) input.onkeydown = event => { if (event.key === 'Enter') event.preventDefault(); };
   advanced.ontoggle = () => { if (advanced.open) renderAdvanced(); };
-  command.onchange = updateEdit;
+  command.onchange = () => {
+    if (commands.get(command.value)?.when) when.value = commands.get(command.value).when;
+    updateEdit();
+  };
   when.onchange = updateEdit;
   capture.onkeydown = event => {
     if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return;

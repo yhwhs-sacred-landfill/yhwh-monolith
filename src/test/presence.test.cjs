@@ -47,6 +47,9 @@ test('Exodus is free and older preview unlocks and selections migrate', () => {
   assert.deepEqual(editionState({ unlocked: 140, selected: 140 }), { unlocked: 140, selected: 140 });
   assert.deepEqual(editionState({ unlocked: 120, selected: 140 }), { unlocked: 120, selected: undefined });
   assert.equal(levelAt(freeEnergy({})).id, 'genesis');
+  assert.equal(levelAt(freeEnergy({ theme: 'yhwh', energy: '100' }, 'exodus')).id, 'exodus');
+  assert.equal(levelAt(freeEnergy({ mode: 'genesis' }, 'exodus')).id, 'genesis');
+  assert.equal(levelAt(freeEnergy({ mode: 'auto' }, 'exodus')).id, 'exodus');
   assert.equal(levelAt(freeEnergy({ theme: 'nietzsche', energy: 90 })).id, 'nietzsche');
   assert.equal(levelAt(freeEnergy({ theme: 'samuel' })).id, 'genesis');
   assert.equal(freeEnergy({ theme: 'dawkins', mode: 'samuel', energy: '84' }), 100);

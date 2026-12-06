@@ -7,10 +7,10 @@ const callChannels = [
   'file:move', 'file:copy', 'file:trash', 'file:external', 'file:reveal', 'clipboard:path', 'clipboard:text', 'choose',
   'editor:language-rule', 'editor:language-feedback',
   'choose:save', 'settings:save', 'config:open', 'config:reload', 'words:save', 'plugins', 'circus',
-  'external', 'mail', 'words:read', 'offering:piece', 'window:close', 'verse:catalog', 'verse:chapter', 'verse:get',
+  'external', 'mail', 'merch', 'words:read', 'offering:piece', 'window:close', 'verse:catalog', 'verse:chapter', 'verse:get',
   'verse:random', 'verse:commentary', 'keys:run', 'keys:shell', 'keys:save',
   'terminal:open', 'terminal:close', 'terminal:run', 'eternal:open', 'shell:prefix', 'shell:covenant',
   'name:create', 'prefix:list', 'prefix:set', 'exodus:first-root', 'song:control',
 ];
-const eventChannels = ['command', 'open', 'terminal', 'navigation', 'anchor-changed', 'directory-changed', 'error', 'song:state'];
+const eventChannels = ['command', 'open', 'terminal', 'navigation', 'anchor-changed', 'directory-changed', 'error', 'song:state', 'merch:page'];
 module.exports = { callChannels, eventChannels };

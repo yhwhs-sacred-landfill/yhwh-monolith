@@ -15,12 +15,14 @@ The app opens in a normal window. Each **app tab** owns a current directory, zer
 | Show/hide terminal | Ctrl+B, Ctrl+backtick, Ctrl+Shift+backtick, Ctrl+Alt+Shift+T |
 | Expand/restore terminal | Ctrl+Shift+B |
 | Show/hide files and terminal together | Ctrl+Shift+D |
+| Move within a pane / move focus / move a divider | Ctrl+H/J/K/L / Alt+H/J/K/L / Alt+Shift+H/J/K/L |
 | Focus editor / files / terminal | Ctrl+Alt+1 / Ctrl+Alt+2 / Ctrl+Alt+3 |
+| Switch to tab by number | Ctrl+1–9 or Alt+1–9 |
 | New / close app tab | Ctrl+T / Ctrl+W |
 | Next / previous app tab | Ctrl+Tab / Ctrl+Shift+Tab; Ctrl+PageDown / PageUp |
-| Parent directory | Alt+Up; Left or Backspace in the file list |
-| Back / forward | Alt+Left / Alt+Right |
-| Type a directory path | Ctrl+L |
+| Parent directory | Alt+Backspace, Left, or Backspace in Files |
+| Back / forward | Alt+`[` / Alt+`]` |
+| Type a directory path | Alt+O |
 | New file / open file | Ctrl+N / Ctrl+O |
 | Choose a directory | Ctrl+Shift+O |
 | Save / Save as | Ctrl+S / Ctrl+Shift+S |
@@ -28,13 +30,13 @@ The app opens in a normal window. Each **app tab** owns a current directory, zer
 | Commands | Ctrl+P, Ctrl+Shift+P |
 | Settings / help | Ctrl+, / F1 |
 
-Ctrl+1–8 select tabs; Ctrl+9 selects the last tab. Ctrl+Shift+T reopens a closed app tab; Ctrl+Shift+PageUp/PageDown move it. Middle-click closes tabs and dragging reorders them. Closing the final tab returns to the welcome screen after checking unsaved edits. Escape restores an expanded pane. Ctrl+E belongs to terminal editing.
+Ctrl+Shift+T reopens a closed app tab. Ctrl+Shift+PageUp/PageDown move it. Middle-click closes tabs and dragging reorders them. Closing the final tab returns to the welcome screen after checking unsaved edits. Escape restores an expanded pane. A focused shell or Eternal session receives modified arrows and Ctrl+H/J/K/L as terminal input.
 
-Ctrl+Alt+Shift+K opens key capture and advanced text, wildcard, regex and shell searches. Bindings are ordinary files under `~/.config/yhwh/etc/keys` and ancestor `.yhwh` prefixes. [Keyboard system and prefix configuration](../../doc/keys.md) describes editing, executable bindings and reloads. `yhwh keys list` prints the same effective list for Unix tools. The defaults use literal Ctrl bindings; separate `meta` bindings can configure Command on macOS.
+Open **Settings → Hotkeys** or press **F12** to search commands and add, disable, or restore shortcuts. Advanced includes wildcard and regex search and a shell view. Edits use `# yhwh-key` directives in `~/.bshrc`. Unix tools can also manage bindings through prefix files and `yhwh keys list`. [Keyboard system and prefix configuration](../../doc/keys.md)
 
 The bottom bar’s **logos** button lists live shell aliases and functions and executable files in `$PREFIX/bin` (default `~/.global/bin`). Choose a command to fill the prompt, then press **Run**.
 
-Click a file to open it. Click a folder to select and unfold it. Press Enter or click it again to enter it, even after a pause. The first row, `..`, opens the parent directory. With Files focused, Ctrl+1 switches to icons and Ctrl+2 switches to the list. The toolbar offers the same views. Paths use `~` for home. The center `@` button returns to the tab’s working bookmark, initially its opening directory. **Copy Full Path** and **Copy Relative Path** remain available from the context menu. Files also supports arrow keys, type-to-select, filtering, Ctrl/Shift selection, Ctrl+A, copy/cut/paste, new directories, F2 rename, desktop Trash, and Ctrl+H to show hidden files. Drag the divider to resize the pane.
+Click a file to open it. Click a folder to select and unfold it. Press Enter or click it again to enter it, even after a pause. The first row, `..`, opens the parent directory. The Files toolbar switches between icons and the list. Paths use `~` for home. The center `@` button returns to the tab’s working bookmark, initially its opening directory. **Copy Full Path** and **Copy Relative Path** are in the context menu. Files also supports arrow keys, type-to-select, filtering, Ctrl/Shift selection, Ctrl+A, copy/cut/paste, new directories, F2 rename, desktop Trash, and Ctrl+Shift+H to show hidden files. Drag the divider to resize the pane.
 
 Drag files, folders or a selection onto a folder, `..`, or blank space in the file list to move them. Blank space means the current directory; empty space inside an expanded folder means that folder. Existing destinations and moves into a folder's own descendants are refused. Open documents keep their buffers and follow the new paths, including when a containing folder moves. **Move to folder…** in File actions also opens a destination picker.
 
@@ -237,10 +239,16 @@ payment page when `stripe_payment_link` is configured; otherwise it says checkou
 is not connected. About YHWH → About Us contains Our Team and Roadmap.
 
 **About YHWH → YHWH merch!** opens the Fourthwall guide from **YHWH** and
-the Printify + Shopify guide from **merch**. Each word opens the public shop in
-your browser once you save its URL. **Settings → Presence → Merch store setup**
-reopens either guide, with its checklist and place intact. A shop can turn up
-once in the local Inbox during work.
+the Printify + Shopify guide from **merch**. Signup, dashboards, and shop
+previews open in the workspace window. Enter **Signup details** once per
+session and use **Fill address** when the provider opens its address form.
+Use **Verification mailbox** to connect the shop’s inbox with a TLS IMAP app
+password, then **Use verification email** after the provider sends a message.
+Mail verification uses Python 3 on the host (`YHWH_PYTHON` can select it).
+Enter any phone code directly on the provider page. **Settings → Presence →
+Merch store setup** reopens either guide where you left off. After you save a
+public URL, its word in **YHWH merch!** opens the shop. A shop can turn up once
+in the local Inbox during work.
 
 From the repo root, `make world-develop` registers a desktop launcher for the
 live checkout. `make world-install` registers one for the dedicated package.
@@ -257,11 +265,15 @@ prefix, opens its app log, and provides an editor for `~/.bshrc`.
 
 Inbox uses a newest-first message list. Click a letter to read it, then return with **← Inbox**. Opening the list leaves unread letters unread. The Inbox and archived conversations open in the central reading area. **Focus document** returns to the preserved editor buffer.
 
-Choose **Eternal** in the terminal pane menu to talk to YHWH in the current
-directory. Terminal, Initial, and Eternal share the same pane size.
+Choose **Talk to YHWH** on Welcome or **Eternal** in the terminal menu to
+start a session in the current directory. At an empty prompt, `?` shows
+the shortcuts and `/` opens `/name` and `/place`. Terminal, Initial,
+and Eternal share the same pane size.
 **Settings → Eternal** configures the backend agent, permissions, and reasoning.
-Codex, YOLO mode, and Maximum are the defaults. **Saved conversations** opens
-transcripts and drafts from the old app composer. See [Eternal](../../doc/presence.md#eternal).
+Codex, YOLO mode, and Maximum are the defaults. A regular account gets
+Genesis, effective UID 0 gets Exodus, and a sandbox gets Samuel. Linux
+root launches the shared desktop UI through Sinammon. **Saved conversations**
+opens transcripts and drafts from the old app composer. See [Eternal](../../doc/presence.md#eternal).
 
 During work, each section of [YHWH Emails](../../var/declarative/yhwh-emails.md)
 and then [YHWH Emails Next](../../var/declarative/yhwh-emails-next.md)

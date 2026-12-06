@@ -44,7 +44,7 @@ function fillProviderFields(expectedOrigin, kind, values) {
   function set(field, value) {
     if (field instanceof HTMLSelectElement) {
       const variants = [value];
-      if (supported(field, 'country')) {
+      if (kind === 'address' && supported(field, 'country')) {
         try { variants.push(new Intl.DisplayNames([document.documentElement.lang || 'en'], { type: 'region' }).of(value)); } catch {}
         try { variants.push(new Intl.DisplayNames(['en'], { type: 'region' }).of(value)); } catch {}
       }

@@ -413,6 +413,19 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 .merch-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .merch-check { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
 [data-merch-status]:not(:empty) { display: block; margin-top: 8px; }
+.merch-details { margin: 12px 0; }
+.merch-details summary { cursor: pointer; }
+.merch-details p { margin: 6px 0; }
+.merch-details [role="status"]:not(:empty) { display: block; margin-top: 6px; }
+.merch-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 10px; }
+.merch-form-grid .field { min-width: 0; margin: 0 0 8px; }
+.merch-form-grid input { width: 100%; }
+#dialog:has(.merch-browser) { width: min(1440px, 96vw); max-height: 96vh; }
+.dialog-body:has(.merch-browser) { max-height: none; overflow: hidden; padding: 0; }
+.merch-browser-bar { padding: 8px 14px; border-bottom: 1px solid var(--border); }
+.merch-site { margin-inline-start: auto; color: var(--muted); overflow-wrap: anywhere; }
+.merch-browser-bar [role="status"]:not(:empty) { display: block; margin-top: 4px; }
+.merch-site-slot { height: min(69vh, 970px); background: #fff; }
 .warning { color: var(--gold) !important; }
 ::-webkit-scrollbar { width: 7px; height: 7px; }
 ::-webkit-scrollbar-thumb { background: #ffffff15; border-radius: 8px; }

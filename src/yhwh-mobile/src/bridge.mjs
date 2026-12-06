@@ -8,6 +8,7 @@ import { draft, message, pieceOfferingDraft } from '../../lib/mail-message.cjs';
 import { planName } from '../../lib/names.mjs';
 import { parseBooks } from '../../lib/world-books.cjs';
 import { createLocalModeSongs } from './mode-songs.mjs';
+import { merchTarget } from '../../lib/merch-sites.cjs';
 
 export const HOME = '/';
 const homeRc = '/.bshrc';
@@ -48,7 +49,7 @@ function version(stat, bytes) {
 // here: the renderer, CodeMirror, Markdown, commands and verse model are shared.
 export function createMobileBridge({
   storage, defaults, words, verses, builtinPlugins = [], external, clipboard, share, choose, platform, circus, prepareMedia,
-  fanMail, bookLists, songMediaURL,
+  fanMail, bookLists, songMediaURL, merchBrowser = external,
 }) {
   const home = () => storage.home || HOME;
   const samuel = () => storage.samuel ?? platform === 'android';
@@ -419,6 +420,11 @@ export function createMobileBridge({
       return circus();
     },
     external: url => { if (!/^(https?:|mailto:)/i.test(url)) throw new Error('Unsupported link.'); return external(url); },
+    merch: (action, id, request) => {
+      if (action === 'mode') return 'sheet';
+      if (action === 'open') return merchBrowser(merchTarget(id, request).url);
+      throw new Error('Provider form filling and mail verification require the desktop service browser.');
+    },
     'world:quotes': () => fanMail,
     'world:books': name => {
       if (!Object.hasOwn(bookLists, name)) throw new Error('Unknown library.');

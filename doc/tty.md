@@ -5,7 +5,7 @@ terminal. Use `make tty OPEN=PATH` to open a directory or file, `make tty-build`
 to build the console diagnostic, and `make tty-check` to run the PTY tests.
 
 **F1 Help** opens the scrollable key guide from any pane. In Files, `:help`
-and `:keys` open the same guide, and `?` captures a key binding. Esc returns
+and `:keys` open the same guide. F12 opens the searchable Hotkeys list. Esc returns
 to where you were.
 **Alt+P Commands** searches workspace actions from any pane. Type part of an
 action's name, choose with the arrow keys, and press Enter. **Ctrl+,** opens
@@ -14,39 +14,38 @@ Files, `q` and `:quit` also work.
 
 - **Files.** Use the arrow keys or `h/j/k/l` to browse, Enter to open a file or
   enter a directory, Space to unfold a folder, and `/` to filter the listing.
-  Ctrl+1 selects icons and Ctrl+2 returns to the list. Ctrl+A selects visible
+  Choose **Files: Icon view** or **Files: List view** from Commands. Ctrl+A selects visible
   files and folders. Enter opens a multiple selection in separate tabs.
   Press `e` to open the selected file in Vim in Files. The built-in editor
   defaults to Vim keys.
-- **Focus.** Use Alt+`h/j/k/l` to move between panes, or Alt+1,
-  Alt+2, and Alt+3 to open and focus Files, Editor, and Terminal. Tab in Files
-  cycles forward. Shift+Tab cycles back. Plain Tab in the shell completes
-  commands and paths. Ctrl+Alt+1/2/3 opens Editor, Files, or Terminal as it does
-  on desktop.
-- **Tabs and editing.** Ctrl+T opens a tab, Ctrl+W closes it, and
+- **Focus.** Ctrl+H/J/K/L moves within Files and the default editor.
+  Alt+H/J/K/L moves between panes. F6 and Shift+F6 cycle visible panes.
+  Ctrl+Alt+1/2/3 opens Editor, Files, or Terminal. Plain Tab completes
+  commands and paths in the shell.
+- **Tabs and editing.** Ctrl+1–9 and Alt+1–9 select workspace tabs by
+  position. Ctrl+T opens a tab, Ctrl+W closes it, and
   Ctrl+Shift+T reopens a closed document tab. Ctrl+O opens a file into the
   active tab. Ctrl+S saves and Ctrl+Shift+S opens Save As. In Markdown,
   Ctrl+E switches Source and Live Preview and Ctrl+R opens or leaves Reading.
   Markdown formatting and line movement use the desktop's CodeMirror
   commands when the shared JavaScript dependencies are installed.
-- **Layout.** F3 toggles Files, F4 toggles Terminal, and F6 maximizes or restores
+- **Layout.** F3 toggles Files, F4 toggles Terminal, and Alt+Enter maximizes or restores
   the focused pane. A hidden shell keeps running. Alt+Shift+T opens another
   shell, and Alt+`[` and Alt+`]` switch shell tabs while Terminal has focus.
 - **Programs.** Press Alt+X to run a command in whichever pane has focus.
   In Files, `:run COMMAND` does the same. The program can be interactive or
-  use pipes and redirects. Switch panes with Alt+1/2/3 while it runs. Alt+W
+  use pipes and redirects. Switch panes with Alt+H/J/K/L while it runs. Alt+W
   closes the program and restores the pane. Completed commands leave their
   output visible until you press Enter or `q`. Full-screen programs such as Vim
   return to the pane on a successful exit.
 
 The file manager stays on the left and the terminal docks under the editor.
 The expanded file manager shows a Ranger-style listing with a file preview and
-a Places column when the terminal is wide enough. Use
-Ctrl+Up/Down for the terminal and Ctrl+Right/Left for the file manager to step
-between hidden, split and maximized. Add Shift for smaller moves. Alt+Shift
-still works with the default bindings. **Settings → Keys** uses the same
-step in pixels as desktop. Shaddai rounds it to cells. The keyboard guide
-shows the bindings, and the outer terminal supplies the actual key sequences.
+a Places column when the terminal is wide enough. Use Alt+Shift+H/J/K/L to
+move an open divider. **Settings → Pane sizing** specifies the step in pixels,
+which Shaddai rounds to cells. The outer terminal supplies the actual key
+sequences. Ctrl+number requires distinct modified key sequences, such as
+CSI-u or modifyOtherKeys.
 A mouse click opens a file or unfolds and selects a directory. A second click
 on the same directory or Enter enters it. Ctrl-click toggles a selection,
 Shift-click selects a range, and right-click opens the row menu. The editor
@@ -117,10 +116,15 @@ same level copy and Stripe guide as the desktop.
 
 Choose **Eternal** in the Terminal header or command palette, or type
 `:eternal` from Files. It opens the configured backend in the current folder.
-Choose **Terminal** or press Alt+3 to return to the shell while Eternal keeps
-running. F6 maximizes the pane and Alt+W closes the session.
+At an empty prompt, press `?` for shortcuts and key configuration, or
+`/` for `/name` and `/place`. A name opens a skill in the editor.
+A place can be an ordinary directory or a Unix prefix.
+Choose **Terminal** to return to the shell while Eternal keeps running.
+Alt+Enter maximizes the pane and Alt+W closes the session.
 **Settings → Eternal** sets the backend agent, permissions, and reasoning.
-The defaults are Codex, YOLO mode, and Maximum. Samuel uses read-only Codex.
+The defaults are Codex, YOLO mode, and Maximum. Genesis is regular-user
+YOLO and Exodus is root YOLO. Samuel runs Codex under the selected sandbox.
+OS confinement forces read-only Samuel.
 **Saved conversations** opens older Shaddai transcripts from the current folder.
 
 Shaddai has its own [package and install guide](../lib/shaddai/README.md).

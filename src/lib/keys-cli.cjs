@@ -16,9 +16,9 @@ async function main(args) {
   return 0;
 }
 async function homeBindings(args) {
-  const usage = 'Usage: yhwh keys bshrc list\n       yhwh keys bshrc bind COMBO COMMAND [files|editor|terminal|video]\n       yhwh keys bshrc disable|reset COMBO';
+  const usage = 'Usage: yhwh keys bshrc list\n       yhwh keys bshrc bind COMBO COMMAND [files|editor|terminal|video]\n       yhwh keys bshrc disable COMBO [files|editor|terminal|video]\n       yhwh keys bshrc reset COMBO';
   const expectedArg = args.at(-1)?.startsWith('--expect=') ? args.pop().slice('--expect='.length) : undefined;
-  const [action, combo, command, when, ...extra] = args;
+  const [action, combo, command, scope, ...extra] = args;
   if (!action || ['--help', '-h', 'help'].includes(action)) { console.log(usage); return 0; }
   const { bshrcFile, readBshrc, changeBshrc } = require('./bshrc.cjs');
   const { parseBindings, updateBinding } = require('./bshrc-format.cjs');
@@ -27,8 +27,11 @@ async function homeBindings(args) {
     console.log(JSON.stringify(parseBindings(await readBshrc(filename) || '', filename)));
     return 0;
   }
-  if (!combo || extra.length || (action === 'bind' ? !command : !['disable', 'reset'].includes(action) || command !== undefined))
-    throw new Error(usage);
+  if (!combo || extra.length || !['bind', 'disable', 'reset'].includes(action)
+      || (action === 'bind' && !command)
+      || (action === 'disable' && scope !== undefined)
+      || (action === 'reset' && command !== undefined)) throw new Error(usage);
+  const when = action === 'disable' ? command : scope;
   const filename = bshrcFile();
   const key = require('./key-names.cjs').canonical(combo);
   const expected = expectedArg === undefined ? undefined : JSON.stringify(JSON.parse(expectedArg));

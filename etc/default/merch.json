@@ -11,7 +11,7 @@
         "body": "Let me fill the name and email. Choose email signup and set your password on Fourthwall’s page. Once they send verification mail, give me a go at it. We’re done when your verified shop dashboard opens.",
         "work": ["Start Fourthwall signup", "https://fourthwall.com/get-started"],
         "assist": "profile",
-        "links": [["Sign in to Fourthwall", "https://admin.fourthwall.com/"], ["Account guide", "https://help.fourthwall.com/getting-started/setting-up-your-shop/get-started/create-your-fourthwall-account"]]
+        "links": [["Sign in to Fourthwall", "https://admin.fourthwall.com/", "profile"], ["Account guide", "https://help.fourthwall.com/getting-started/setting-up-your-shop/get-started/create-your-fourthwall-account"]]
       },
       {
         "id": "artwork",
@@ -72,7 +72,7 @@
         "body": "I can fill your email and shop details. Choose your country and finish Shopify’s signup on its page. Choose a paid plan when you’re ready to launch.",
         "work": ["Start Shopify signup", "https://www.shopify.com/free-trial"],
         "assist": "profile",
-        "links": [["Sign in to Shopify", "https://admin.shopify.com/"], ["Shopify plans", "https://www.shopify.com/pricing"]]
+        "links": [["Sign in to Shopify", "https://admin.shopify.com/", "profile"], ["Shopify plans", "https://www.shopify.com/pricing"]]
       },
       {
         "id": "printify-account",
@@ -80,7 +80,7 @@
         "body": "Start with an email signup and set your password on Printify’s page. I can reuse the details you gave me for Shopify. The free plan is enough to start.",
         "work": ["Start Printify signup", "https://printify.com/app/auth/register"],
         "assist": "profile",
-        "links": [["Sign in to Printify", "https://printify.com/app/"], ["Printify plans", "https://printify.com/pricing/"]]
+        "links": [["Sign in to Printify", "https://printify.com/app/", "profile"], ["Printify plans", "https://printify.com/pricing/"]]
       },
       {
         "id": "shopify-address",

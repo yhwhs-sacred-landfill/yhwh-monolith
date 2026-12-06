@@ -88,7 +88,9 @@ const path = require('node:path');
     for (const key of ['Control+ArrowLeft', 'Alt+ArrowUp', 'Control+Shift+ArrowUp', 'Alt+Shift+ArrowDown']) {
       await page.keyboard.press(key);
     }
-    assert.deepEqual(await page.evaluate(() => window.testTerminalKeys), ['\x1b[1;5D', '\x1b[1;3A', '\x1b[1;6A', '\x1b[1;4B']);
+    // xterm maps Alt+Up to its Ctrl+Up sequence on non-Mac hosts.
+    const altUp = process.platform === 'darwin' ? '\x1b[1;3A' : '\x1b[1;5A';
+    assert.deepEqual(await page.evaluate(() => window.testTerminalKeys), ['\x1b[1;5D', altUp, '\x1b[1;6A', '\x1b[1;4B']);
     assert.equal((await terminal.boundingBox()).height, initialHeight);
     await page.keyboard.press('Alt+Shift+k');
     assert.ok((await terminal.boundingBox()).height > initialHeight);
@@ -152,6 +154,14 @@ const path = require('node:path');
     await page.keyboard.press('Control+j');
     await page.waitForFunction(() => document.querySelector('#file-list [aria-selected="true"]') !== null);
     await page.keyboard.press('F6');
+    await page.waitForFunction(() => document.activeElement === window.YHWH.active().terminal.textarea);
+    await page.keyboard.press('F6');
+    await page.waitForFunction(() => document.activeElement.closest('#document'));
+    await page.keyboard.press('Shift+F6');
+    await page.waitForFunction(() => document.activeElement === window.YHWH.active().terminal.textarea);
+    await page.keyboard.press('Shift+F6');
+    await page.waitForFunction(() => document.activeElement.id === 'file-list');
+    await page.keyboard.press('Alt+Enter');
     await page.waitForFunction(() => window.YHWH.active().expanded === 'files');
     await page.keyboard.press('Alt+Enter');
     await page.waitForFunction(() => window.YHWH.active().expanded === '');
@@ -174,6 +184,12 @@ const path = require('node:path');
     await page.keyboard.press('Alt+1');
     await page.keyboard.press('F8');
     await page.waitForFunction(id => window.YHWH.active().id === id, remappedTab);
+    await page.keyboard.press('Shift+Slash');
+    await page.getByRole('button', { name: 'Help rebinding recently triggered key combos' }).click();
+    await page.locator('[data-recent-list]').getByRole('button', { name: /F8.*Switch to tab 2/ }).click();
+    assert.equal(await page.locator('[data-capture]').inputValue(), 'F8');
+    assert.equal(await page.locator('[data-action]').inputValue(), 'tab-2');
+    await page.locator('[data-close]').click();
     await page.locator(`#tabs [data-tab="${current}"]`).click();
 
     await page.keyboard.press('Control+Alt+Shift+k');

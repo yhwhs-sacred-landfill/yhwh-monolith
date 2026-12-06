@@ -29,7 +29,7 @@ const replacedDefaults = {
   'ctrl/b.js': commandSource('toggle-terminal'),
   'ctrl/h.js': commandSource('toggle-hidden', 'files'),
   'ctrl/l.js': commandSource('location'),
-  'alt/up.js': commandSource('parent'),
+  'alt/up.js': [commandSource('parent'), commandSource('parent', 'files')],
   'alt/left.js': commandSource('back'),
   'alt/right.js': commandSource('forward'),
   'alt/shift/up.js': commandSource('terminal-grow'),
@@ -98,7 +98,7 @@ async function load(config) {
     for (const binding of (await scan(directory, warnings)).sort((a, b) => rank(a) - rank(b) || a.filename.localeCompare(b.filename))) {
       // Old copies in the user prefix inherit the current defaults.
       if (prefix === config.userDirectory && binding.kind === 'js'
-          && binding.source === replacedDefaults[path.relative(directory, binding.filename)]
+          && [].concat(replacedDefaults[path.relative(directory, binding.filename)] || []).includes(binding.source)
           && (await fs.lstat(binding.filename).catch(() => null))?.isFile()) continue;
       if (seen.has(binding.combo)) { warnings.push(`Duplicate ${binding.combo} in ${directory}; ${binding.filename} wins.`); }
       seen.add(binding.combo);

@@ -175,7 +175,9 @@ async function suggestion(words, { interfaces, commands, prompts, tabs }) {
         const filename = bshrcFile();
         return choices(parseBindings(await readBshrc(filename) || '', filename).map(binding => binding.combo));
       }
-      if (args.length === 4 && args[1] === 'bind') return choices(['files', 'editor', 'terminal', 'video']);
+      if (args.length === 4 && args[1] === 'bind' || args.length === 3 && args[1] === 'disable') {
+        return choices(require('./bshrc-format.cjs').bindingScopes);
+      }
       return [];
     }
     if (args[0] === 'cd' && args.length === 1) return choices(['shift', 'ctrl', 'alt', 'super']);

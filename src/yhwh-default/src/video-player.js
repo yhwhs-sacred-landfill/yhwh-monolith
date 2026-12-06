@@ -28,7 +28,7 @@ function time(value) {
   return minutes < 60 ? clock : `${Math.floor(minutes / 60)}:${clock.padStart(5, '0')}`;
 }
 
-export function mountVideo(root, tools, heading, url, file, { button, error, external, mobile, signal, toggleFullscreen, exitFullscreen }) {
+export function mountVideo(root, tools, heading, url, file, { button, close, error, external, mobile, signal, toggleFullscreen, exitFullscreen }) {
   const video = document.createElement('video');
   video.playsInline = true;
   video.preload = 'metadata';
@@ -131,10 +131,10 @@ export function mountVideo(root, tools, heading, url, file, { button, error, ext
   video.src = url;
 
   function runKeyAction(id) {
-    if (video.error && !['video-toggle-fullscreen', 'video-exit-fullscreen'].includes(id)) return false;
+    if (video.error && !['video-close', 'video-toggle-fullscreen', 'video-exit-fullscreen'].includes(id)) return false;
     if (!softwareVolume && ['video-volume-down', 'video-volume-up'].includes(id)) return false;
-    const handled = runVideoAction(video, id, { togglePlayback, toggleFullscreen, exitFullscreen });
-    if (handled) showControls();
+    const handled = runVideoAction(video, id, { close, togglePlayback, toggleFullscreen, exitFullscreen });
+    if (handled && !signal.aborted) showControls();
     return handled;
   }
   return {
