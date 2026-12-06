@@ -2,6 +2,7 @@ export function mountBinnamon({ sync, showWelcome, newTab }) {
   const appTabs = document.getElementById('tabs');
   const workspace = document.getElementById('workspace');
   const focusArea = document.getElementById('focus-area');
+  const readingStack = document.getElementById('reading-stack');
   const tabList = document.createElement('nav');
   tabList.className = 'binnamon-tabs';
   tabList.setAttribute('aria-label', 'Native applications');
@@ -20,8 +21,9 @@ export function mountBinnamon({ sync, showWelcome, newTab }) {
     const first = state.windows?.[0];
     if (first && state.active === null && !state.desktop) actions.push({ action: 'activate', id: first.id });
   });
+  appTabs.addEventListener('yhwh:desktop-action', event => actions.push({ action: event.detail }));
   document.addEventListener('click', event => {
-    if (tabList.contains(event.target) || event.target.closest('#tabs [data-close-tab]')) return;
+    if (tabList.contains(event.target) || event.target.closest('#tabs [data-close-tab], #navigation-area, #terminal-panel, [data-command="toggle-files"], [data-command="toggle-terminal"]')) return;
     if (state.active !== null || state.desktop || event.target.closest('#tabs [data-tab]'))
       actions.push({ action: 'home', ifNative: document.hasFocus() });
   }, true);
@@ -61,16 +63,21 @@ export function mountBinnamon({ sync, showWelcome, newTab }) {
 
   async function update() {
     try {
+      const externalTab = state.desktop ? 'desktop' : state.active;
+      const surface = readingStack.getBoundingClientRect();
+      const nativeVisible = externalTab === null || (surface.width > 0 && surface.height > 0);
       const pane = focusArea.getClientRects().length ? focusArea : workspace;
-      const { x, y, width, height } = pane.getBoundingClientRect();
-      const layout = { x, y, width, height, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight, desktopShape: true, tabKeySerial };
+      const { x, y, width, height } = externalTab !== null && nativeVisible ? surface : pane.getBoundingClientRect();
+      const layout = {
+        x, y, width, height, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
+        desktopShape: true, tabKeySerial, externalTab, nativeVisible,
+      };
       const report = await sync(layout, actions[0]);
       if (report.sent) actions.shift();
       state = report.state;
       const nextSignature = JSON.stringify([state.active, state.desktop, state.windows]);
       if (nextSignature !== signature) {
         signature = nextSignature;
-        workspace.classList.toggle('binnamon-desktop', Boolean(state.desktop));
         appTabs.parentElement.classList.toggle('binnamon-native-active', state.active !== null || Boolean(state.desktop));
         const tabs = state.windows.map(({ id, title }) => makeTab(title, id === state.active,
           () => actions.push({ action: 'activate', id }), () => actions.push({ action: 'close', id })));
@@ -78,6 +85,11 @@ export function mountBinnamon({ sync, showWelcome, newTab }) {
           tabs.unshift(makeTab('Desktop', true, null, () => actions.push({ action: 'welcome' })));
         tabList.replaceChildren(...tabs);
         tabList.hidden = tabs.length === 0;
+        const ids = state.windows.map(window => window.id);
+        if (state.desktop) ids.unshift('desktop');
+        appTabs.dispatchEvent(new CustomEvent('yhwh:desktop-tab-state', {
+          detail: JSON.stringify({ selected: state.desktop ? 'desktop' : state.active, tabs: ids }),
+        }));
       }
 
       const open = Boolean(document.querySelector('dialog[open]'));

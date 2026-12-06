@@ -39,7 +39,7 @@ module.exports = function connectBinnamon(directory, setFocusShape) {
         lastLayout = serialized;
       }
 
-      const shape = state.desktop ? serialized : null;
+      const shape = state.desktop && layout?.nativeVisible !== false ? serialized : null;
       if (shape !== lastShape) {
         await setFocusShape(shape ? layout : null);
         lastShape = shape;

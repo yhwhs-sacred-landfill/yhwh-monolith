@@ -364,8 +364,8 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 .terminal-panel:is([data-area='left'], [data-area='right'], [data-area='center']) #terminal-cwd { display: none; }
 .plugin-panel { min-width: 200px; padding: 18px; overflow: auto; }
 .plugin-panel > header { color: var(--muted); font-size: .9375rem; margin-bottom: 16px; }
-#workspace[data-expanded='files']:not(.binnamon-desktop) .navigation-area { flex: 1; width: auto; }
-#workspace[data-expanded='files']:not(.binnamon-desktop) :is(.focus-area, .right-panels) { display: none; }
+#workspace[data-expanded='files'] .navigation-area { flex: 1; width: auto; }
+#workspace[data-expanded='files'] :is(.focus-area, .right-panels) { display: none; }
 #workspace[data-expanded='files'] .file-row { padding-block: 6px; }
 #workspace[data-expanded='files'] #file-list[data-view='list'] .file-size { display: block; width: 80px; }
 #workspace[data-expanded='files'] #file-list[data-view='list'] .file-date { display: block; width: 160px; }
