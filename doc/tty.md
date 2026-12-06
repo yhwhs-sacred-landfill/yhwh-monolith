@@ -85,6 +85,17 @@ seconds, Ctrl for 60 seconds, or Ctrl+Alt for 5 minutes. Use `h/l`, `j/k`, or
 arrows. Ctrl+Up/Down adjusts volume. Customize
 the bindings in `etc/mpv-input.conf` under your Shaddai config prefix.
 
+## Graphical console
+
+From an active Linux virtual console, `yhwh tty` draws the workspace in full
+color through mpv's DRM/KMS output. Files, editing, shell tabs, mouse input,
+and the usual shortcuts work in this mode. `vision` from the embedded shell
+borrows the display and returns it on exit.
+
+Use `yhwh tty --text` for the character-cell interface. Shaddai also uses
+the text interface if DRM output is unavailable or when launched inside a
+terminal emulator.
+
 ## Console fonts
 
 On a numbered Linux console, use F7 and F8 or **Browse console fonts** in

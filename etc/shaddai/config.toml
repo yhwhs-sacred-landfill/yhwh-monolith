@@ -8,7 +8,7 @@ terminal_visible = false
 tree_visible = true
 agent_visible = false
 mouse = true
-theme = "auto" # Use the 16-color console theme on a Linux VT, dark elsewhere.
+theme = "auto" # Use the graphical palette on a KMS display, with a 16-color Linux console fallback.
 
 [editor]
 # Auto starts in Vim Normal mode unless $EDITOR selects Emacs or Nano.

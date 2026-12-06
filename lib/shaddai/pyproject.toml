@@ -8,6 +8,7 @@ dependencies = [
     "prompt_toolkit",
     "pyte",
     "Pygments",
+    "Pillow>=10.1",
 ]
 
 [project.scripts]

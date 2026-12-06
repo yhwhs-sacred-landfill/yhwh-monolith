@@ -12,7 +12,7 @@ from . import __version__
 from .config import Config
 from .fonts import ConsoleFonts
 from .media import Playback, media_list
-from .navigation import send_path, send_playlist
+from .navigation import exec_on_console, send_path, send_playlist
 from .yhwh import Prefixes
 
 
@@ -42,6 +42,13 @@ def main(argv: list[str] | None = None) -> int:
     if argv == ["--help"] and os.environ.get("YHWH_INTROSPECTION") == "1":
         print("yhwh-tty — Shaddai, the terminal workspace")
         return 0
+    if argv[:2] == ["console", "--"]:
+        if len(argv) == 2:
+            sys.exit("shaddai: console needs a command after --.")
+        try:
+            exec_on_console(argv[2:])
+        except (OSError, ValueError) as error:
+            sys.exit(f"shaddai: {error}")
 
     if argv[:1] == ["play"]:
         argv = ["--play", *argv[1:]]
@@ -51,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("paths", nargs="*", type=Path, metavar="PATH", help="workspace path or media files for play")
     parser.add_argument("--play", action="store_true", help="play the given images or videos as a playlist")
+    parser.add_argument("--text", action="store_true", help="use the text workspace on a Linux console")
     parser.add_argument("--smooth", action="store_true", help="use antialiased Linux console fonts through FbTerm")
     parser.add_argument("--font-size", metavar="PIXELS", type=int, help="FbTerm font size (default 16)")
     parser.add_argument("--launcher", action="store_true", help="start in the configured default directory")
@@ -130,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         parser.exit(1, "shaddai: an interactive terminal is required. Use --doctor to check startup.\n")
-    workspace.run()
+    workspace.run(graphics=not args.text)
     return 0
 
 

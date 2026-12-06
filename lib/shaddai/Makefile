@@ -21,7 +21,7 @@ endif
 
 .venv/.ready: pyproject.toml shaddai/__init__.py
 	"$(PYTHON)" -m venv --system-site-packages .venv
-	.venv/bin/python -c 'import prompt_toolkit, pyte, pygments' || $(MAKE) python-develop PYTHON=.venv/bin/python
+	.venv/bin/python -c 'import prompt_toolkit, pyte, pygments; from PIL import ImageFont; ImageFont.load_default(size=12)' || $(MAKE) python-develop PYTHON=.venv/bin/python
 	touch "$@"
 
 python-develop:

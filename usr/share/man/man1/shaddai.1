@@ -3,12 +3,16 @@
 shaddai \- YHWH's terminal workspace
 .SH SYNOPSIS
 .B shaddai
-.RI [ path ]
+.RI [ --text ] " [path]"
 .br
 .B shaddai play
 .BI -- " file ..."
 .SH DESCRIPTION
 Open Files, an editor, and a shell in the current terminal.
+On an active Linux virtual console, use DRM/KMS graphics when available.
+Use
+.B --text
+to open the character-cell workspace.
 Press F1 for keys and F10 to quit. In Files, type
 .B :settings
 to open workspace settings or

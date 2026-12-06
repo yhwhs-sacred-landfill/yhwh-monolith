@@ -27,12 +27,15 @@ same in the active Python environment.
 the Python code into `lib/shaddai/`, defaults into `etc/`, and the manual
 into `usr/share/man/` under the shared `PREFIX`. `make develop` uses links to
 the checkout. Make supports `DESTDIR` for staging. Put a `python3` with
-`prompt_toolkit`, `pyte`, and `Pygments` on `PATH`, or point `SHADDAI_PYTHON`
+`prompt_toolkit`, `pyte`, `Pygments`, and Pillow on `PATH`, or point `SHADDAI_PYTHON`
 at one, such as the `.venv/bin/python` created by `make deps`.
 
-On a numbered Linux console, `setfont` from kbd provides bitmap fonts and a
-running GPM service provides mouse input. If FbTerm and a framebuffer are
-available, `shaddai --smooth --font-size 18` uses antialiased fonts.
+On an active Linux console, Shaddai uses mpv with DRM/KMS output to draw the
+workspace with antialiased text, full-color controls, and a navigation grid.
+Use `yhwh tty --text` to start the text workspace. Shaddai falls back to text
+when it cannot open the display. A running GPM service provides mouse input.
+`shaddai --smooth --font-size 18` also supports FbTerm with an accessible
+framebuffer.
 
 Bash reads `~/.bashrc`, `~/.bshrc`, and YHWH profiles. The terminal and Files
 follow each other's working directory. The full YHWH prefix shares scoped

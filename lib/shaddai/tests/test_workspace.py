@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import pyte
+from prompt_toolkit.data_structures import Point
 from prompt_toolkit.layout.mouse_handlers import MouseHandlers
 from prompt_toolkit.mouse_events import MouseButton, MouseEventType, MouseModifier
 
@@ -882,6 +883,7 @@ class TerminalScreenTests(unittest.TestCase):
         handlers.set_mouse_handler_for_range(0, 10, 0, 10, handler)
         mouse = ConsoleMouse.__new__(ConsoleMouse)
         mouse.number, mouse.pointer = 2, False
+        mouse.project = lambda x, y: (Point(x - 1, y - 1), False)
         mouse.app = SimpleNamespace(renderer=SimpleNamespace(last_rendered_screen=SimpleNamespace(height=10), mouse_handlers=handlers),
                                     output=SimpleNamespace(get_size=lambda: SimpleNamespace(columns=10)), invalidate=Mock())
         mouse.dispatch(EVENT.unpack(EVENT.pack(4, 4, 2, 0, 0, 5, 3, UP, 0, 0, 0, 0)))

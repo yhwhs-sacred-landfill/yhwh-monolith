@@ -1,8 +1,9 @@
 """The file browser, document tabs, and shell tabs share one workspace."""
 
+import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import partial
-import asyncio
 import json
 import os
 from pathlib import Path
@@ -48,6 +49,7 @@ from .command_line import CommandCompleter, command_source
 from .common import PANELS, SETTINGS, VALUES, call, runtime_root
 from .config import Config, DEFAULTS, EDITOR_MODES, atomic_write
 from .console import ConsoleMouse
+from .console_display import ConsoleDisplay
 from .demos import write_demos
 from .files import BinaryFile, Document, fuzzy
 from .fonts import ConsoleFonts
@@ -218,6 +220,7 @@ class Workspace:
         self.poke_timer = None
         self.fonts = ConsoleFonts()
         self.console_mouse = None
+        self.graphics = None
         self.open_socket = ""
         self.window_session = None
         self.startup_media = None
@@ -436,12 +439,18 @@ class Workspace:
             return pane == "editor"
         return self.columns >= 56 or pane == self.upper_pane
 
-    def run(self):
+    def run(self, *, graphics=True):
         mouse = Condition(lambda: self.config["ui"]["mouse"])
         app = Application(layout=self.layout, key_bindings=DynamicKeyBindings(lambda: self.keys), full_screen=True,
                           mouse_support=mouse & ~Condition(lambda: self.fonts.console), min_redraw_interval=1 / 60,
                           style=DynamicStyle(self.style),
                           before_render=self.before_render, after_render=self.after_render)
+        if graphics and self.fonts.console:
+            program = find_player(self.config.yhwh.environment, self.config.prefix / "var/mpv-profile")
+            if program:
+                self.graphics = ConsoleDisplay(self.fonts.device, program, self.display_error)
+                text_size = app.output.get_size
+                app.output.get_size = lambda: self.graphics.size or text_size()
         app.timeoutlen, app.ttimeoutlen = 0.25, 0.08
         if self.fonts.console and self.config["fonts"]["apply_on_start"]:
             self.attempt(self.fonts.apply, self.config["fonts"]["default"], self.config["fonts"])
@@ -451,8 +460,13 @@ class Workspace:
             self.window_session = self.attempt(WindowSession)
             self.attempt(self.poke_mail)
             if self.fonts.console:
-                self.console_mouse = ConsoleMouse(app, self.fonts.device, mouse)
+                self.console_mouse = ConsoleMouse(app, self.fonts.device, mouse, self.console_point)
             try:
+                if self.graphics:
+                    try:
+                        await self.graphics.start()
+                    except (ImportError, OSError, ValueError) as error:
+                        self.display_error(error)
                 if self.window_session:
                     app.create_background_task(self.watch_registered_tabs(app))
                 def open_initial():
@@ -464,12 +478,14 @@ class Workspace:
 
                 await app.run_async(pre_run=open_initial)
             finally:
+                if self.graphics:
+                    await self.graphics.stop()
                 if self.console_mouse:
                     self.console_mouse.close()
 
         try:
             with set_app(app):
-                asyncio.run(serve_paths(interface, self.open_request, self.play_request))
+                asyncio.run(serve_paths(interface, self.open_request, self.play_request, self.console_lease))
         finally:
             self.flush_edits()
             if self.window_session:
@@ -482,6 +498,50 @@ class Workspace:
                 if tab.shell_state:
                     tab.shell_state.cleanup()
             self.fonts.close()
+
+    def display_error(self, error):
+        self.message = f"Console graphics unavailable ({error})"
+
+    @asynccontextmanager
+    async def pause_display(self):
+        if self.graphics:
+            async with self.graphics.suspend(get_app()):
+                yield
+        else:
+            yield
+
+    @asynccontextmanager
+    async def console_lease(self, identifier):
+        if not any(tab.identifier == identifier for tab in self.tabs):
+            raise ValueError("This shell is no longer attached to a workspace tab.")
+        if self.graphics and self.graphics.paused.locked():
+            raise OSError("The console display is already in use.")
+        async with self.pause_display():
+            if self.console_mouse:
+                self.console_mouse.sync(False)
+            yield
+        get_app().invalidate()
+
+    @asynccontextmanager
+    async def host_terminal(self):
+        async with self.pause_display(), in_terminal():
+            if self.console_mouse:
+                self.console_mouse.sync(False)
+            yield
+
+    def console_point(self, x, y):
+        paint = self.graphics.paint if self.graphics else None
+        if paint is None:
+            return Point(x - 1, y - 1), False
+        columns, rows = os.get_terminal_size(sys.stdout.fileno())
+        pixel_x = (x - 0.5) * paint.width / max(1, columns)
+        pixel_y = (y - 0.5) * paint.height / max(1, rows)
+        column = int((pixel_x - paint.left) // paint.cell_width)
+        row = int((pixel_y - paint.top) // paint.cell_height)
+        point = Point(column, row)
+        self.graphics.pointer = point if 0 <= column < paint.size.columns and 0 <= row < paint.size.rows else None
+        get_app().invalidate()
+        return point, True
 
     def style(self):
         theme = self.config["ui"]["theme"]
@@ -509,13 +569,15 @@ class Workspace:
         for control in self.program_controls.values():
             control.size = None
         if self.console_mouse:
-            self.console_mouse.sync(self.config["ui"]["mouse"])
+            self.console_mouse.sync(self.config["ui"]["mouse"] and not (self.graphics and self.graphics.paused.locked()))
         self.sync_editor_keys(app)
         if self.layout.current_control is self.tab.editor.control and self.pane != "editor":
             self.pane = self.upper_pane = "editor"
             self.quoted = False
 
     def after_render(self, app):
+        if self.graphics:
+            self.graphics.present(app, palette=self.config["ui"]["theme"] == "auto")
         if self.window_session:
             self.attempt(self.publish_tab_session)
         for tab in self.tabs:
@@ -1364,6 +1426,13 @@ class Workspace:
                "YHWH_TAB": self.tab.identifier, "YHWH_INTERFACE": "tty", "YHWH_TTY_SOCKET": self.open_socket,
                "YHWH_TAB_ANCHOR": str(anchor), "YHWH_CWAT": str(self.tab.anchor), "YHWH_ROOT": "/",
                "YHWH_USER_PREFIX": str(self.config.yhwh.user)}
+        env.pop("YHWH_CONSOLE_LAUNCHER", None)
+        if self.graphics:
+            launcher = runtime_root() / "bin/shaddai"
+            if launcher.is_file():
+                env["YHWH_CONSOLE_LAUNCHER"] = str(launcher)
+            elif launcher := shutil.which("shaddai"):
+                env["YHWH_CONSOLE_LAUNCHER"] = launcher
         if self.window_session:
             env["YHWH_WINDOW"] = self.window_session.id
         if (yhwh := library.command) and Path(yhwh).name == "yhwh" and Path(yhwh).is_absolute():
@@ -1888,8 +1957,6 @@ class Workspace:
 
     def tty_command(self, argv, *, pause=False, directory=None, finished=None):
         def run():
-            if self.console_mouse:
-                self.console_mouse.sync(False)
             try:
                 result = subprocess.run(argv, cwd=directory or self.browser.physical(self.browser.cwd),
                                         env=self.config.yhwh.environment)
@@ -1902,7 +1969,13 @@ class Workspace:
             except (OSError, KeyboardInterrupt) as error:
                 self.message = str(error) or "Cancelled"
 
-        run_in_terminal(run)
+        async def launch():
+            async with self.pause_display():
+                if self.console_mouse:
+                    self.console_mouse.sync(False)
+                await run_in_terminal(run)
+
+        get_app().create_background_task(launch())
 
     def open_media(self, path, kind):
         return self.open_embedded_video([path]) if kind == "video" else self.open_playlist([path], video=False)
@@ -1937,9 +2010,7 @@ class Workspace:
                     async with self.video_install:
                         program = find_player(environment, profile)
                         if not program:
-                            async with in_terminal():
-                                if self.console_mouse:
-                                    self.console_mouse.sync(False)
+                            async with self.host_terminal():
                                 program = await install_player(environment, profile)
                     start(program)
                 except OSError as error:
@@ -2029,9 +2100,7 @@ class Workspace:
             try:
                 if self.tab.video:
                     self.tab.video.set_visible(False)
-                async with in_terminal():
-                    if self.console_mouse:
-                        self.console_mouse.sync(False)
+                async with self.host_terminal():
                     await playback.run(environment, prefix, console=self.fonts.console, remote=bool(self.open_socket))
             except OSError as error:
                 self.message = str(error)

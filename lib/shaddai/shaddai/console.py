@@ -6,7 +6,6 @@ import os
 import socket
 import struct
 
-from prompt_toolkit.data_structures import Point
 from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType, MouseModifier
 
 
@@ -19,8 +18,9 @@ MODIFIERS = [(1, MouseModifier.SHIFT), (4, MouseModifier.CONTROL), (8, MouseModi
 
 
 class ConsoleMouse:
-    def __init__(self, app, device, enabled):
+    def __init__(self, app, device, enabled, project):
         self.app, self.enabled = app, enabled
+        self.project = project
         self.number = int(device.removeprefix("/dev/tty"))
         self.loop = asyncio.get_running_loop()
         self.socket = None
@@ -81,7 +81,10 @@ class ConsoleMouse:
     def dispatch(self, event):
         buttons, mods, vt, _, _, x, y, kind, _, _, _, wheel = event
         screen = self.app.renderer.last_rendered_screen
-        if vt != self.number or not (1 <= x <= self.app.output.get_size().columns and 1 <= y <= screen.height):
+        if vt != self.number:
+            return
+        point, graphics = self.project(x, y)
+        if not (0 <= point.x < self.app.output.get_size().columns and 0 <= point.y < screen.height):
             return
         if wheel:
             action = MouseEventType.SCROLL_UP if wheel > 0 else MouseEventType.SCROLL_DOWN
@@ -94,11 +97,11 @@ class ConsoleMouse:
 
         button = next((button for bit, button in BUTTONS if buttons & bit), MouseButton.NONE)
         modifiers = frozenset(modifier for bit, modifier in MODIFIERS if mods & bit)
-        handler = self.app.renderer.mouse_handlers.mouse_handlers[y - 1][x - 1]
-        if handler(MouseEvent(Point(x - 1, y - 1), action, button, modifiers)) is not NotImplemented:
+        handler = self.app.renderer.mouse_handlers.mouse_handlers[point.y][point.x]
+        if handler(MouseEvent(point, action, button, modifiers)) is not NotImplemented:
             self.app.invalidate()
 
-        if self.pointer:
+        if self.pointer and not graphics:
             # TIOCLINUX / TIOCL_SETSEL / TIOCL_SELPOINTER highlights one console cell.
             try:
                 fcntl.ioctl(self.app.output.fileno(), 0x541c, struct.pack("=B5H", 2, x, y, x, y, 3))
