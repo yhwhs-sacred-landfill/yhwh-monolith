@@ -49,6 +49,7 @@ async function stagePrefix(directory, prefix, build) {
   // Local builds can include new app source before it is staged in Git.
   const newSource = run('git', ['ls-files', '-z', '--others', '--exclude-standard', '--',
     ':(glob)etc/keys/**/*.js', ':(glob)src/lib/**/*.cjs', ':(glob)src/yhwh-obsidian/src/**/*.ts',
+    'src/yhwh-default/app',
     ':(glob)src/lib/*.mjs', 'src/lib/welcome-background.d.mts', 'src/tools/shaddai.cjs',
     'src/lib/nsh.css', 'src/lib/nsh.d.cts', 'lib/shaddai/shaddai', 'etc/nsh.json',
     'etc/chat/AGENTS.md', 'etc/default/workspace-settings.json', 'usr/share/man'], root, capture);
@@ -87,7 +88,7 @@ async function main() {
   const source = 'src/python/yhwh';
   const artifacts = ['yhwh-' + version + '.tar.gz', 'yhwh-' + version + '-py3-none-any.whl'];
   try {
-    for (const file of ['README.md', 'pyproject.toml', 'setup.py', 'MANIFEST.in',
+    for (const file of ['README.md', 'pyproject.toml',
       source + '/__init__.py', source + '/launch.py']) await copyFile(project, file);
     await fs.writeFile(path.join(project, source, '_version.py'), '__version__ = ' + JSON.stringify(version) + '\n');
     const build = path.join(directory, 'build');
