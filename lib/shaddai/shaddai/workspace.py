@@ -407,8 +407,8 @@ class Workspace:
         def divider():
             return Window(char="│", width=1, style="class:divider")
 
-        def bar(content, cursor=None):
-            return Window(FormattedTextControl(content, get_cursor_position=cursor), height=1, style="class:bar",
+        def bar(content, cursor=None, *, style="class:bar"):
+            return Window(FormattedTextControl(content, get_cursor_position=cursor), height=1, style=style,
                           wrap_lines=False, always_hide_cursor=True)
 
         def with_program(pane, normal, **size):
@@ -456,22 +456,25 @@ class Workspace:
             bar(lambda: [("class:heading", " YHWH songs "), ("", " Back ", clickable(self.close_song_picker))]),
             DynamicContainer(lambda: self.tab.song_picker.window),
         ])
-        self.document_tab_bar = bar(self.document_bar, lambda: self.tab_position(self.document_bar()))
         editor = HSplit([
-            self.document_tab_bar,
+            when(bar(self.editor_bar), lambda: self.tab.video is None),
             DynamicContainer(lambda: song_picker if self.tab.song_picker else video if self.tab.video else editor_contents),
         ])
-        terminal = HSplit([
+        shell = HSplit([
             bar(self.shell_bar, lambda: self.tab_position(self.shell_bar())),
             Window(self.terminal, style="class:terminal", wrap_lines=False),
         ])
-        terminal = HSplit([with_program("terminal", terminal)],
+        terminal = HSplit([bar(self.terminal_bar), with_program("terminal", shell)],
                           height=lambda: None if self.zoom == "terminal" or self.rows < 15
                           else Dimension.exact(min(self.terminal_height, max(3, self.rows - 6))))
         files_visible = lambda: self.visible("files")
         center_visible = lambda: self.visible("editor") or self.visible("terminal")
+        in_workspace = lambda: self.help_return is None
+        self.document_tab_bar = bar(self.document_bar, lambda: self.tab_position(self.document_bar()),
+                                    style="class:sidebar")
         base = HSplit([
             bar(self.workspace_bar),
+            when(self.document_tab_bar, in_workspace),
             when(VSplit([
                 when(files, files_visible),
                 when(divider(), lambda: files_visible() and center_visible()),
@@ -479,7 +482,7 @@ class Workspace:
                     when(editor, lambda: self.visible("editor")),
                     when(terminal, lambda: self.visible("terminal")),
                 ]), center_visible),
-            ]), lambda: self.help_return is None),
+            ]), in_workspace),
             when(self.help_page, lambda: self.help_return is not None),
             when(self.answer, lambda: self.answer_action is not None),
             Window(FormattedTextControl(self.status_bar), height=1,
@@ -510,8 +513,9 @@ class Workspace:
         if graphics and self.fonts.console:
             program = find_player(self.config.yhwh.environment, self.config.prefix / "var/mpv-profile")
             if program:
-                self.graphics = ConsoleDisplay(self.fonts.device, program, self.display_error, self.record_frame)
                 text_size = app.output.get_size
+                self.graphics = ConsoleDisplay(self.fonts.device, program, self.display_error, self.record_frame,
+                                               console_size=text_size)
                 app.output.get_size = lambda: self.graphics.size or text_size()
         app.timeoutlen, app.ttimeoutlen = 0.25, 0.08
         if self.fonts.console and self.config["fonts"]["apply_on_start"]:
@@ -598,16 +602,9 @@ class Workspace:
             yield
 
     def console_point(self, x, y):
-        paint = self.graphics.paint if self.graphics else None
-        if paint is None:
+        if not self.graphics or not self.graphics.ready:
             return Point(x - 1, y - 1), False
-        columns, rows = os.get_terminal_size(sys.stdout.fileno())
-        pixel_x = (x - 0.5) * paint.width / max(1, columns)
-        pixel_y = (y - 0.5) * paint.height / max(1, rows)
-        column = int((pixel_x - paint.left) // paint.cell_width)
-        row = int((pixel_y - paint.top) // paint.cell_height)
-        point = Point(column, row)
-        self.graphics.pointer = point if 0 <= column < paint.size.columns and 0 <= row < paint.size.rows else None
+        point = self.graphics.move_pointer(x, y)
         get_app().invalidate()
         return point, True
 
@@ -631,6 +628,8 @@ class Workspace:
         app.editing_mode = EditingMode.VI if vim and in_editor else EditingMode.EMACS
 
     def before_render(self, app):
+        if self.graphics and self.graphics.ready:
+            self.graphics.fit_mouse_grid()
         self.rows, self.columns = app.output.get_size()
         self.terminal.size = None
         self.video_control.size = None
@@ -925,8 +924,11 @@ class Workspace:
                 parts.append((style, title))
         parts.append(("class:heading", " + ", clickable(self.new_tab)))
         parts.append(("class:muted", " × ", clickable(self.close_document)))
-        parts.append(("class:heading", " ↙ " if self.zoom == "editor" else " ↗ ",
-                      clickable(lambda: self.maximize("editor"))))
+        return parts
+
+    def editor_bar(self):
+        parts = [("class:heading", " ↙ " if self.zoom == "editor" else " ↗ ",
+                  clickable(lambda: self.maximize("editor")))]
         path = self.tab.document.path
         if path:
             parent = path.parent
@@ -1000,14 +1002,26 @@ class Workspace:
             start += width
         return None, len(self.tabs)
 
-    def terminal_modes(self):
-        mode = self.tab.terminal_mode
-        parts = [("class:heading" if mode == "terminal" else "", " Terminal ", clickable(self.show_terminal))]
-        if self.config.yhwh.bridge:
-            parts.append(("", " Initial ", clickable(partial(self.attempt, self.initial_prompt))))
-        parts.append(("class:heading" if mode == "eternal" else "", " Eternal ",
-                      clickable(partial(self.attempt, self.eternal_terminal))))
-        return parts
+    def terminal_bar(self):
+        bridge = self.config.yhwh.bridge
+        current = self.tab.terminal_mode.capitalize()
+        modes = {"Terminal": self.show_terminal}
+        if bridge:
+            modes["Initial"] = partial(self.attempt, self.initial_prompt)
+        modes["Eternal"] = partial(self.attempt, self.eternal_terminal)
+        mode_buttons = [("class:heading" if name == current else "", f" {name} ", clickable(action))
+                        for name, action in modes.items()]
+        controls = [("", " Add name ", clickable(self.add_name))] if bridge else []
+        controls.extend([
+            ("class:muted", " ↙ " if self.zoom == "terminal" else " ↗ ",
+             clickable(lambda: self.maximize("terminal"))),
+            ("class:muted", " × ", clickable(self.toggle_terminal)),
+        ])
+        width = self.columns - (self.file_width() + 1 if self.visible("files") else 0)
+        if sum(get_cwidth(text) for _, text, _ in mode_buttons + controls) > width:
+            mode_buttons = [("class:heading", f" {current} ▾ ",
+                             clickable(partial(self.pick, "Terminal interface", modes)))]
+        return mode_buttons + controls
 
     def video_bar(self):
         video = self.tab.video
@@ -1046,29 +1060,22 @@ class Workspace:
         return parts
 
     def shell_bar(self):
-        parts = self.terminal_modes()
-        if self.config.yhwh.bridge:
-            parts.append(("", " Add name ", clickable(self.add_name)))
+        parts = []
         for index, shell in enumerate(self.shells):
             style = "class:active" if shell is self.shell else ""
             mark = " (exited)" if shell.exited else ""
             parts.append((style, f" Shell {shell.number}{mark} ", clickable(partial(self.switch_shell, index))))
-        parts.extend([
-            ("class:heading", " + ", clickable(self.new_shell)),
-            ("class:muted", " ↗ " if self.zoom != "terminal" else " ↙ ",
-             clickable(lambda: self.maximize("terminal"))),
-            ("class:muted", " × ", clickable(self.toggle_terminal)),
-        ])
+        parts.append(("class:heading", " + ", clickable(self.new_shell)))
         return parts
 
     def program_bar(self, pane):
         shell = self.pane_program(pane)
         code = f" · Exit {shell.returncode}" if shell.returncode is not None else ""
-        parts = self.terminal_modes() if pane == "terminal" else []
-        parts.append(("class:heading", " × ", clickable(partial(self.close_program, pane))))
-        parts.append(("class:active" if self.pane == pane else "", f" {label(shell.program)}{code} ",
-                      clickable(partial(self.focus, pane))))
-        return parts
+        return [
+            ("class:heading", " × ", clickable(partial(self.close_program, pane))),
+            ("class:active" if self.pane == pane else "", f" {label(shell.program)}{code} ",
+             clickable(partial(self.focus, pane))),
+        ]
 
     @staticmethod
     def tab_position(fragments):

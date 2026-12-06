@@ -25,9 +25,11 @@ Files, `q` and `:quit` also work.
   Alt+H/J/K/L moves between panes. F6 and Shift+F6 cycle visible panes.
   Ctrl+Alt+1/2/3 opens Editor, Files, or Terminal. Plain Tab completes
   commands and paths in the shell.
-- **Tabs and editing.** Ctrl+1–9 and Alt+1–9 select workspace tabs by
-  position. Drag a tab to the marked gap to reorder it when mouse input is
-  enabled. Press Esc or release outside the tab bar to cancel. Ctrl+T opens a tab, Ctrl+W closes it, and
+- **Tabs and editing.** Workspace tabs sit just below the Shaddai header,
+  above Files and the main pane, even when a pane is maximized. Ctrl+1–9 and
+  Alt+1–9 select them from left to right. Drag a tab to the marked gap to
+  reorder it when mouse input is enabled. Press Esc or release outside the
+  tab bar to cancel. Ctrl+T opens a tab, Ctrl+W closes it, and
   Ctrl+Shift+T reopens a closed document tab. Ctrl+O opens a file into the
   active tab. Ctrl+S saves and Ctrl+Shift+S opens Save As. In Markdown,
   Ctrl+E switches Source and Live Preview and Alt+R opens or leaves Reading.
@@ -62,9 +64,12 @@ and shell support drag selection. A numbered console uses the host's GPM
 service. A PTY uses the outer terminal's mouse protocol. Settings → Appearance
 can toggle mouse input and change the theme.
 
-The Terminal header's **Initial** opens the shared interpreter with a typed
-command prompt. `:initial` opens it from Files. It reads `~/.initialrc` and
-Logos in `~/bin`, and runs the same pipelines as the graphical Initial.
+The Terminal pane header contains **Terminal**, **Initial**, **Eternal**, and
+**Add name**. In a narrow pane, choose the mode from the current mode's menu.
+Individual shell tabs sit below that header. **Initial** opens the shared
+interpreter with a typed command prompt. `:initial` opens it from Files. It
+reads `~/.initialrc` and Logos in `~/bin`, and runs the same pipelines as the
+graphical Initial.
 PDFs can open in the system viewer or show selectable text through `pdftotext`.
 
 ## Video and pixel demos

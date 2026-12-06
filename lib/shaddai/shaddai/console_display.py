@@ -7,13 +7,17 @@ import os
 from pathlib import Path
 import socket
 
+from prompt_toolkit.data_structures import Point
+
 
 class ConsoleDisplay:
-    def __init__(self, device, program, on_error, on_frame):
+    def __init__(self, device, program, on_error, on_frame, *, console_size):
         self.device = device
         self.program = program
         self.on_error = on_error
         self.on_frame = on_frame
+        self.console_size = console_size
+        self.mouse_grid = None
         self.paint = None
         self.player = None
         self.ready = False
@@ -27,6 +31,29 @@ class ConsoleDisplay:
     @property
     def size(self):
         return self.paint.size if self.paint else None
+
+    def fit_mouse_grid(self):
+        from .console_paint import ConsolePaint
+
+        grid = self.console_size()
+        if self.paint is None or (self.paint.width, self.paint.height) != self.frame_pixels or self.mouse_grid != grid:
+            # GPM has one position per kernel console cell. Keep every painted cell reachable.
+            self.paint = ConsolePaint(*self.frame_pixels, max_grid=grid)
+            self.mouse_grid = grid
+            self.pointer = None
+
+    def move_pointer(self, x, y):
+        paint = self.paint
+        columns, rows = self.mouse_grid.columns, self.mouse_grid.rows
+        if not (1 <= x <= columns and 1 <= y <= rows):
+            self.pointer = None
+            return Point(-1, -1)
+
+        # Map the center of each GPM cell into the painted grid, inside the gutters.
+        px = (2 * x - 1) * (paint.right - paint.left) // (2 * columns)
+        py = (2 * y - 1) * (paint.bottom - paint.top) // (2 * rows)
+        self.pointer = Point(paint.left + px, paint.top + py)
+        return Point(px // paint.cell_width, py // paint.cell_height)
 
     async def command(self, command):
         self.writer.write(json.dumps({"command": command, "request_id": 1}).encode() + b"\n")
@@ -44,8 +71,6 @@ class ConsoleDisplay:
             active = Path("/sys/class/tty/tty0/active").read_text().strip()
             if active != Path(self.device).name:
                 raise OSError("this console is inactive")
-            from .console_paint import ConsolePaint
-
             self.frame = os.memfd_create("shaddai-frame")
             client, player_socket = socket.socketpair()
             with client, player_socket:
@@ -68,9 +93,8 @@ class ConsoleDisplay:
                     await asyncio.sleep(0.06)
             self.screen_pixels = width, height
             scale = min(1, 1920 / width, 1200 / height)
-            pixels = round(width * scale), round(height * scale)
-            if self.paint is None or (self.paint.width, self.paint.height) != pixels:
-                self.paint = ConsolePaint(*pixels)
+            self.frame_pixels = round(width * scale), round(height * scale)
+            self.fit_mouse_grid()
             self.ready = True
         except TimeoutError as error:
             await self.stop()

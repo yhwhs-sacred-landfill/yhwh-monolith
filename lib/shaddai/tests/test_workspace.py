@@ -17,11 +17,12 @@ import unittest
 from unittest.mock import Mock, patch
 
 import pyte
-from prompt_toolkit.data_structures import Point
+from prompt_toolkit.data_structures import Point, Size
 from prompt_toolkit.layout.mouse_handlers import MouseHandlers
 from prompt_toolkit.mouse_events import MouseButton, MouseEventType, MouseModifier
 
 from shaddai.console import ConsoleMouse, EVENT, UP
+from shaddai.console_display import ConsoleDisplay
 from shaddai.terminal import TerminalScreen, TerminalStream
 from shaddai.config import Config
 from shaddai.workspace import Workspace
@@ -992,6 +993,29 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
 
 
 class TerminalScreenTests(unittest.TestCase):
+    def test_gpm_pointer_can_reach_every_graphical_cell(self):
+        grid = Size(rows=33, columns=120)
+        display = ConsoleDisplay("/dev/tty2", "mpv", Mock(), Mock(), console_size=lambda: grid)
+        display.frame_pixels = (1920, 1080)
+        display.fit_mouse_grid()
+
+        self.assertEqual(display.move_pointer(1, 1), Point(0, 0))
+        start = display.pointer
+        self.assertEqual(display.move_pointer(2, 1), Point(1, 0))
+        self.assertLessEqual(display.pointer.x - start.x, display.paint.cell_width)
+        self.assertEqual({display.move_pointer(x, 1).x for x in range(1, grid.columns + 1)},
+                         set(range(display.size.columns)))
+        self.assertEqual({display.move_pointer(1, y).y for y in range(1, grid.rows + 1)},
+                         set(range(display.size.rows)))
+
+        grid = Size(rows=25, columns=80)
+        display.fit_mouse_grid()
+        self.assertEqual(display.size, grid)
+        self.assertIsNone(display.pointer)
+        self.assertEqual(display.move_pointer(80, 25), Point(79, 24))
+        self.assertEqual(display.move_pointer(81, 25), Point(-1, -1))
+        self.assertIsNone(display.pointer)
+
     def test_gpm_release_and_wheel_dispatch_mouse_events(self):
         handler = Mock()
         handlers = MouseHandlers()

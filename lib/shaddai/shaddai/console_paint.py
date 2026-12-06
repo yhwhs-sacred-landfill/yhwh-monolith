@@ -71,7 +71,7 @@ def color(value, default):
 
 
 class ConsolePaint:
-    def __init__(self, width, height, *, grid=None):
+    def __init__(self, width, height, *, grid=None, max_grid=None):
         self.width, self.height = width, height
         if grid:
             self.font_size = max(5, min(30, height * 3 // (4 * grid.rows), width * 3 // (2 * grid.columns)))
@@ -85,9 +85,8 @@ class ConsolePaint:
         self.missing = {face: bytes(face.getmask("\uffff")) for face in
                         (self.regular, self.bold, self.italic, self.symbols, self.wide)}
         self.cell_width = max(1, round(self.regular.getlength("M")))
-        self.cell_height = self.font_size + max(5, self.font_size // 3)
-        ascent, descent = self.regular.getmetrics()
-        self.baseline = (self.cell_height + ascent - descent) // 2
+        text_height = self.font_size + max(5, self.font_size // 3)
+        self.cell_height = text_height
         gutter = max(12, height // 45)
         if grid:
             rows, columns = grid
@@ -96,6 +95,13 @@ class ConsolePaint:
         else:
             columns = max(1, (width - 2 * gutter) // self.cell_width)
             rows = max(1, (height - 2 * gutter) // self.cell_height)
+            if max_grid:
+                columns = min(columns, max_grid.columns)
+                rows = min(rows, max_grid.rows)
+                self.cell_width = max(self.cell_width, (width - 2 * gutter) // columns)
+                self.cell_height = max(self.cell_height, (height - 2 * gutter) // rows)
+        ascent, descent = self.regular.getmetrics()
+        self.baseline = ((text_height if grid else self.cell_height) + ascent - descent) // 2
         self.size = Size(rows=rows, columns=columns)
         self.left = (width - columns * self.cell_width) // 2
         self.top = (height - rows * self.cell_height) // 2
@@ -256,6 +262,6 @@ class ConsolePaint:
             else:
                 draw.rectangle((x, y + 2, x + 1, y + self.cell_height - 3), fill=cursor_color)
         if pointer is not None:
-            x, y = self.cell_position(*pointer)
+            x, y = pointer
             draw.polygon(((x, y), (x + 3, y + 15), (x + 6, y + 10), (x + 11, y + 9)), fill=accent, outline=background)
         return frame
