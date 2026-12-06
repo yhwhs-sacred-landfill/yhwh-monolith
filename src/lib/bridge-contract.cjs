@@ -10,8 +10,8 @@ const callChannels = [
   'external', 'mail', 'merch', 'words:read', 'offering:piece', 'window:close', 'verse:catalog', 'verse:chapter', 'verse:get',
   'verse:random', 'verse:commentary', 'keys:run', 'keys:shell', 'keys:save',
   'terminal:open', 'terminal:close', 'terminal:run', 'eternal:open', 'shell:prefix', 'shell:covenant',
-  'name:create', 'prefix:list', 'prefix:set', 'exodus:first-root', 'song:control',
+  'name:create', 'prefix:list', 'prefix:set', 'exodus:first-root', 'song:control', 'screen-recording:toggle',
   'binnamon:sync',
 ];
-const eventChannels = ['command', 'open', 'terminal', 'navigation', 'anchor-changed', 'directory-changed', 'error', 'song:state', 'merch:page'];
+const eventChannels = ['command', 'open', 'terminal', 'navigation', 'anchor-changed', 'directory-changed', 'error', 'song:state', 'merch:page', 'screen-recording:status'];
 module.exports = { callChannels, eventChannels };

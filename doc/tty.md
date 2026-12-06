@@ -96,6 +96,21 @@ Use `yhwh tty --text` for the character-cell interface. Shaddai also uses
 the text interface if DRM output is unavailable or when launched inside a
 terminal emulator.
 
+## Screen recording
+
+Press **Ctrl+Shift+Alt+R** to record the whole Shaddai workspace and its
+embedded programs. A red dot appears at the lower left while recording.
+Press the shortcut again to save the MP4 in the XDG Videos directory or
+`~/Videos`. Shaddai also saves when it exits or hands the console to a
+foreground program. Text mode records a rendering of the character grid.
+Recording uses FFmpeg with PulseAudio or PipeWire's PulseAudio-compatible
+server and captures the default audio output.
+
+A numbered Linux console needs a keymap that sends `ESC [ 114 ; 8 u` for
+the chord. The project's NixOS console keymap includes this binding. Use
+`:record` or **Toggle screen recording** in Commands on other keymaps or
+terminals that consume the chord.
+
 ## Console fonts
 
 On a numbered Linux console, use F7 and F8 or **Browse console fonts** in

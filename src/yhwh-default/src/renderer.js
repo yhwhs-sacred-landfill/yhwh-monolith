@@ -2105,6 +2105,7 @@ const definitions = [
   ['places', 'Places', '', names.places],
   ...['bin', 'lib', 'etc'].map(type => [`names-${type}`, `Find names in ${type}`, '', () => names.browse(type)]),
   ['cvnt', 'cvnt · Covenant · Open a root shell', '', () => call('shell:covenant')],
+  ['toggle-screen-recording', 'Toggle full-screen recording', '', async () => notice(await call('screen-recording:toggle'))],
   ['open-file', ui("open-file-"), ui("ctrl-o"), async () => { const filename = await call('choose', 'file', active().cwd); if (filename) await openFile(filename); }],
   ['open-directory', ui("go-to-directory-"), ui("ctrl-shift-o"), async () => { const directory = await call('choose', 'directory', active().cwd); if (directory) await navigateFiles(directory); }],
   ['save', ui("save-file"), ui("ctrl-s"), () => save()],
@@ -2575,6 +2576,7 @@ bridge.on('anchor-changed', ({ id, anchor }) => {
   emit('anchor', { id, anchor });
 });
 bridge.on('error', notice);
+bridge.on('screen-recording:status', notice);
 bridge.on('command', run);
 bridge.on('open', opening => openRequest(opening).catch(error => notice(error.message)));
 async function openRequest(opening) {
@@ -2921,7 +2923,7 @@ document.addEventListener('keydown', event => {
     if (!event.repeat) { overlay.close(); restoreFocus(tab); }
     return;
   }
-  if (initialSheet && !isTabCommand(binding?.command) && !['focus-next', 'focus-previous'].includes(binding?.command)) return;
+  if (initialSheet && !isTabCommand(binding?.command) && !['focus-next', 'focus-previous', 'toggle-screen-recording'].includes(binding?.command)) return;
   if (binding?.kind === 'disabled') return;
   const field = event.target.closest('input, textarea, select');
   const nativeEternal = event.target.closest('#eternal-sessions');
@@ -2949,7 +2951,7 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (!binding) return;
-  const workspaceControl = isWorkspaceNavigation(binding.command) || binding.kind === 'panel' || binding.command === 'cycle-terminal';
+  const workspaceControl = isWorkspaceNavigation(binding.command) || binding.kind === 'panel' || ['cycle-terminal', 'toggle-screen-recording'].includes(binding.command);
   const native = ownsNativeKey(event);
   if (!custom) {
     if (nativeEternal && !workspaceControl &&

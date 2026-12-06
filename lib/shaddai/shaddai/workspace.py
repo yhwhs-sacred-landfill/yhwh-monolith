@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from time import time
+from time import monotonic, time
 from urllib.parse import unquote, urlencode, urlsplit
 from uuid import uuid4
 
@@ -60,6 +60,7 @@ from .media import (
     find_player, install_player, media_kind, media_list,
 )
 from .navigation import serve_paths
+from .recording import ConsoleRecording
 from .terminal import Shell, TerminalControl
 from .services import SENDER, WALK, Services, address_letter, web_links
 from .tab_sessions import WindowSession
@@ -221,6 +222,10 @@ class Workspace:
         self.fonts = ConsoleFonts()
         self.console_mouse = None
         self.graphics = None
+        self.recording = None
+        self.recording_task = None
+        self.recording_paint = None
+        self.last_record_key = 0
         self.open_socket = ""
         self.window_session = None
         self.startup_media = None
@@ -420,7 +425,7 @@ class Workspace:
             ]), lambda: self.help_return is None),
             when(self.help_page, lambda: self.help_return is not None),
             when(self.answer, lambda: self.answer_action is not None),
-            Window(FormattedTextControl(self.status), height=1,
+            Window(FormattedTextControl(self.status_bar), height=1,
                    style=lambda: "class:attention" if self.message else "class:bar", wrap_lines=False),
         ])
         return FloatContainer(base, [Float(xcursor=True, ycursor=True,
@@ -448,7 +453,7 @@ class Workspace:
         if graphics and self.fonts.console:
             program = find_player(self.config.yhwh.environment, self.config.prefix / "var/mpv-profile")
             if program:
-                self.graphics = ConsoleDisplay(self.fonts.device, program, self.display_error)
+                self.graphics = ConsoleDisplay(self.fonts.device, program, self.display_error, self.record_frame)
                 text_size = app.output.get_size
                 app.output.get_size = lambda: self.graphics.size or text_size()
         app.timeoutlen, app.ttimeoutlen = 0.25, 0.08
@@ -478,6 +483,7 @@ class Workspace:
 
                 await app.run_async(pre_run=open_initial)
             finally:
+                await self.stop_recording()
                 if self.graphics:
                     await self.graphics.stop()
                 if self.console_mouse:
@@ -500,10 +506,13 @@ class Workspace:
             self.fonts.close()
 
     def display_error(self, error):
+        if self.recording:
+            self.recording.stopping.set()
         self.message = f"Console graphics unavailable ({error})"
 
     @asynccontextmanager
     async def pause_display(self):
+        await self.stop_recording()
         if self.graphics:
             async with self.graphics.suspend(get_app()):
                 yield
@@ -578,6 +587,8 @@ class Workspace:
     def after_render(self, app):
         if self.graphics:
             self.graphics.present(app, palette=self.config["ui"]["theme"] == "auto")
+        if self.recording and self.recording_paint:
+            self.record_frame(self.paint_recording(app))
         if self.window_session:
             self.attempt(self.publish_tab_session)
         for tab in self.tabs:
@@ -593,6 +604,59 @@ class Workspace:
         for pane, control in self.program_controls.items():
             if control.size and (shell := self.pane_program(pane)):
                 shell.fit(*control.size, app.invalidate)
+
+    def paint_recording(self, app):
+        from .console_paint import ConsolePaint
+
+        size = app.output.get_size()
+        paint = self.recording_paint
+        if paint is None:
+            dimensions = min(1920, max(320, size.columns * 12)), min(1200, max(180, size.rows * 20))
+            paint = ConsolePaint(*dimensions, grid=size)
+        elif paint.size != size:
+            paint = ConsolePaint(paint.width, paint.height, grid=size)
+        self.recording_paint = paint
+        return paint.paint(app, palette=False)
+
+    def record_frame(self, frame):
+        if self.recording and frame.size == self.recording.frame.size:
+            self.recording.frame = frame
+
+    def toggle_screen_recording(self):
+        if self.recording:
+            self.recording.stopping.set()
+            return
+        if not (program := shutil.which("ffmpeg")):
+            raise OSError("Install FFmpeg with PulseAudio input to record the console.")
+        app = get_app()
+        if self.graphics and self.graphics.ready:
+            frame = self.graphics.paint.paint(app, self.graphics.pointer, palette=self.config["ui"]["theme"] == "auto")
+        else:
+            frame = self.paint_recording(app)
+        self.message = "Starting screen recording…"
+
+        def recording_started():
+            if self.message == "Starting screen recording…":
+                self.message = ""
+            app.invalidate()
+
+        self.recording = ConsoleRecording(program, frame, recording_started)
+        self.recording_task = asyncio.create_task(self.write_recording(app))
+
+    async def write_recording(self, app):
+        try:
+            path = await self.recording.run()
+            self.message = f"Recording saved to {path}" if path else "Screen recording canceled."
+        except OSError as error:
+            self.message = f"Screen recording failed: {error}"
+        finally:
+            self.recording = self.recording_task = self.recording_paint = None
+            app.invalidate()
+
+    async def stop_recording(self):
+        if self.recording:
+            self.recording.stopping.set()
+            await self.recording_task
 
     def publish_tab_session(self):
         rows = []
@@ -935,6 +999,12 @@ class Workspace:
             candidate = f"{status}   │   {part}"
             if get_cwidth(candidate) <= self.columns:
                 status = candidate
+        return status
+
+    def status_bar(self):
+        status = self.status()
+        if self.recording and self.recording.active:
+            return [("ansibrightred bg:ansiblack", " ● "), ("", status.lstrip())]
         return status
 
     def focus(self, pane):
@@ -1725,6 +1795,7 @@ class Workspace:
         shortcut("hotkeys", "Find and edit hotkeys")
         shortcut("run_program", "Run a program in the focused pane")
         shortcut("close_shell", "Close the program or shell tab")
+        shortcut("toggle-screen-recording", "Start or stop screen recording")
         shortcut("settings", "Open Settings")
         shortcut("quit", "Quit Shaddai")
         lines += ["", "Files · arrows or h/j/k/l", ""]
@@ -1742,6 +1813,7 @@ class Workspace:
                   ":eternal   Open Eternal here", "Eternal · at an empty prompt, ? shows keys and / opens slash commands",
                   ":terminal   Return to the shell",
                   ":play FILE [FILE ...]   Play a list of videos", ":demo   Open the pixel demos",
+                  ":record   Start or stop screen recording",
                   "", "Panes and tabs"]
         for action, description, _, _ in self.commands:
             if action in {"toggle_tree", "toggle_terminal", "maximize", "maximize_files", "cycle_maximize",
@@ -3104,6 +3176,7 @@ class Workspace:
             "help": self.show_help, "keys": self.show_help, "dict": self.dictionary_help,
             "commands": self.palette, "settings": self.settings,
             "eternal": self.eternal_terminal, "chat": self.eternal_terminal, "terminal": self.show_terminal,
+            "record": self.toggle_screen_recording,
             "/name": partial(self.add_name, "skill"), "/place": partial(self.add_name, "place"),
             "q": self.quit, "quit": self.quit, "demo": self.pixel_demos, "add name": self.add_name,
             "cd": lambda: self.browser.navigate(self.shell_path("~")), "cwat": print_anchor,
@@ -3366,6 +3439,7 @@ class Workspace:
             (None, "Edit in Vim", self.edit_in_vim, True),
             (None, "Video · how to play", self.video_help, True),
             (None, "Play videos or images", self.media_prompt, True),
+            ("toggle_screen_recording", "Toggle screen recording", self.toggle_screen_recording, True),
             (None, "Pixel demos · desktop and colors", self.pixel_demos, True),
             ("quick_open", "Quick open file", self.quick_open, False),
             ("new", "New document", self.new_document, False),
@@ -3701,7 +3775,7 @@ class Workspace:
                 default_key(combination, video & ~answering & ~helping, lambda event, action=action: self.video_action(action),
                             action.removeprefix("video-").replace("-", " ").capitalize(), action)
         navigation = TAB_ACTIONS | {"focus-" + item for item in (*DIRECTIONS, *PANES, "next", "previous")} | {"maximize"}
-        eternal_commands = navigation | {"help", "shortcut-guide", "slash-commands", "hotkeys"}
+        eternal_commands = navigation | {"help", "shortcut-guide", "slash-commands", "hotkeys", "toggle-screen-recording"}
         pty_commands = eternal_commands | {"quit", "palette"}
         emacs_keys = {"ctrl/b", "ctrl/d", "ctrl/e", "ctrl/f", "ctrl/h", "ctrl/n", "ctrl/o", "ctrl/p",
                       "ctrl/r", "ctrl/w", "ctrl/x", "ctrl/y"}
@@ -3727,7 +3801,7 @@ class Workspace:
                 panel = binding.kind == "panel" or command == "cycle-terminal"
                 if not panel and command not in eternal_commands and binding.path.name != ".bshrc":
                     active &= ~eternal
-                if command not in ("help", "quit") and command not in MOVE_ACTIONS:
+                if command not in ("help", "quit", "toggle-screen-recording") and command not in MOVE_ACTIONS:
                     active &= ~helping
                 if not panel and command not in pty_commands and binding.path.name != ".bshrc":
                     active &= ~program
@@ -3745,8 +3819,14 @@ class Workspace:
                 origin = "default" if built_in or panel else "custom"
                 title = command.replace("-", " ").capitalize() or binding.path.name
                 def invoke(event, handler=handler, title=title, command=command, binding=binding, origin=origin):
+                    if command == "toggle-screen-recording":
+                        previous, self.last_record_key = self.last_record_key, monotonic()
+                        if event.is_repeat and self.last_record_key - previous < 0.5:
+                            return
                     self.trigger_key(event, handler, title, command=command, combo=binding.name, origin=origin)
                 keys.add(*combination, filter=active)(invoke)
+                if command == "toggle-screen-recording" and context == "document":
+                    keys.add(*combination, filter=answering & ~capturing)(invoke)
                 for alias, combo in COMPAT_ALIASES.items():
                     if combo == binding.name:
                         keys.add(alias, filter=active)(invoke)

@@ -9,10 +9,11 @@ import socket
 
 
 class ConsoleDisplay:
-    def __init__(self, device, program, on_error):
+    def __init__(self, device, program, on_error, on_frame):
         self.device = device
         self.program = program
         self.on_error = on_error
+        self.on_frame = on_frame
         self.paint = None
         self.player = None
         self.ready = False
@@ -152,6 +153,7 @@ class ConsoleDisplay:
                 })
                 if result.get("error") != "success":
                     raise OSError(f"mpv could not draw the overlay ({result.get('error', 'no response')})")
+                self.on_frame(image)
                 await asyncio.sleep(1 / 30)
         except (OSError, ValueError) as error:
             await self.stop()

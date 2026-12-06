@@ -6,13 +6,14 @@ const ui = require('../../lib/text.cjs').text(require('../../../etc/default/text
 const { userDirectory } = require('./config.cjs');
 const createSession = require('./session.cjs');
 const { createMerchBrowser } = require('./merch-browser.cjs');
+const { createScreenRecorder } = require('./screen-recorder.cjs');
 const { binnamonWindowShape } = require('../../lib/binnamon-shape.mjs');
 
 const three = process.env.YHWH_INTERFACE === 'three';
 const development = process.env.YHWH_DESKTOP_FLAVOR === 'development';
 const profile = (three ? process.env.YHWH_THREE_DATA_DIR : process.env.YHWH_DATA_DIR) || path.join(userDirectory(), three ? 'state-three' : development ? 'state-development' : 'state');
 const entry = pathToFileURL(paths.etc('default', 'index.html')).href;
-let window;
+let window, recorder;
 const merch = createMerchBrowser({ window: () => window, profile });
 
 const session = createSession({
@@ -24,6 +25,7 @@ const session = createSession({
   },
   send(channel, message) { if (window && !window.isDestroyed()) window.webContents.send(channel, message); },
   shell, clipboard, merch: merch.call,
+  record: () => recorder.toggle(),
   async choose(kind, directory, title) {
     const result = await dialog.showOpenDialog(window, { title, defaultPath: directory, properties: [kind === 'directory' ? 'openDirectory' : 'openFile'] });
     return result.canceled ? null : result.filePaths[0];
@@ -32,7 +34,11 @@ const session = createSession({
     const result = await dialog.showSaveDialog(window, { defaultPath: path.join(directory, name) });
     return result.canceled ? null : result.filePath;
   },
-  close() { window.close(); },
+  async close() {
+    try { await recorder.finish(); }
+    catch (error) { dialog.showErrorBox('Screen recording', error.message); }
+    window.close();
+  },
   setFocusShape(layout) {
     const [width, height] = window.getContentSize();
     window.setShape(binnamonWindowShape(layout, width, height));
@@ -58,6 +64,9 @@ else {
 app.on('will-quit', session.stop);
 
 async function launch() {
+  recorder = createScreenRecorder(message => {
+    if (window && !window.isDestroyed()) window.webContents.send('screen-recording:status', message);
+  });
   await session.start(process.argv, process.cwd());
   for (const type of ['write', 'resize']) {
     ipcMain.on(`terminal:${type}`, (event, message) => { if (event.senderFrame.url === entry) session.terminal(type, message); });
@@ -81,9 +90,16 @@ async function launch() {
     }
   });
   window.webContents.on('render-process-gone', () => session.resetBinnamon());
-  function confirmQuit(event) { if (!session.quit()) event.preventDefault(); }
-  window.on('close', event => { if (!session.quit(true)) event.preventDefault(); });
-  app.on('before-quit', confirmQuit);
+  let quitting = false;
+  window.on('close', event => { if (!session.quit(!quitting)) event.preventDefault(); });
+  app.on('before-quit', event => {
+    if (!session.quit()) return event.preventDefault();
+    quitting = true;
+    if (recorder.busy) {
+      event.preventDefault();
+      recorder.finish().catch(error => dialog.showErrorBox('Screen recording', error.message)).finally(() => app.quit());
+    }
+  });
   window.on('closed', () => { merch.close(); app.quit(); });
   await window.loadURL(entry);
 }

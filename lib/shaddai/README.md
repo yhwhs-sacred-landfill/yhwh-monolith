@@ -37,6 +37,11 @@ when it cannot open the display. A running GPM service provides mouse input.
 `shaddai --smooth --font-size 18` also supports FbTerm with an accessible
 framebuffer.
 
+**Ctrl+Shift+Alt+R** starts and stops a full-workspace recording with the
+default audio output. The red dot at the lower left marks an active recording.
+Use `:record` if your keymap does not deliver the chord. Recording requires
+FFmpeg with PulseAudio input and saves MP4 files in the Videos directory.
+
 Bash reads `~/.bashrc`, `~/.bshrc`, and YHWH profiles. The terminal and Files
 follow each other's working directory. The full YHWH prefix shares scoped
 settings, `etc/keys`, and `# yhwh-key` directives with Electron, Three, and

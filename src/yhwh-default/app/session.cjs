@@ -26,6 +26,7 @@ const { elevated, firstRoot } = require('./exodus.cjs');
 const { pictures, setPicture, resetPicture } = require('./avatars.cjs');
 const { ghosttyAppearance } = require('./terminal-appearance.cjs');
 const { createModeSongs } = require('./mode-songs.cjs');
+const { desktopRecording } = require('../../lib/desktop-recording.cjs');
 const connectBinnamon = require('./binnamon.cjs');
 
 const root = path.join(__dirname, '..');
@@ -379,6 +380,11 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     handle('song:control', modeSongs.control);
     handle('exodus:first-root', () => !samuel && firstRoot(userDirectory(), url => shell.openExternal(url)));
     handle('shell:covenant', () => require('../../lib/cvnt.cjs').open());
+    handle('screen-recording:toggle', platform.record || (async () => {
+      const message = await desktopRecording();
+      if (message) return message;
+      throw new Error('Screen recording here requires a Binnamon or qde session. The Electron edition also has a standalone recorder.');
+    }));
     async function newFocus(id, directory) {
       if (typeof id !== 'string' || focuses.has(id)) throw new Error(ui("invalid-tab-"));
       const focus = { id, cwd: path.resolve(directory) };
@@ -594,7 +600,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       await shell.openExternal(pieceOfferingDraft(path.basename(filename)));
       return filename;
     });
-    handle('window:close', () => { quitting = true; platform.close(); });
+    handle('window:close', () => { quitting = true; return platform.close(); });
   }
 
   function open(opening) {
