@@ -14,7 +14,13 @@ function start({ id, cwd, env = {}, program }) {
   const file = program?.file || env.YHWH_SHELL || process.env.YHWH_SHELL
     || (process.platform === 'win32' ? 'powershell.exe' : env.YHWH_BASH || process.env.YHWH_BASH || 'bash');
   const name = program ? '' : path.basename(file);
-  const environment = { ...process.env, ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', YHWH_TAB: env.YHWH_TAB || id };
+  const environment = {
+    ...process.env, ...env, TERM: 'xterm-256color', TERM_PROGRAM: 'yhwh-kitty-graphics',
+    COLORTERM: 'truecolor', YHWH_TAB: env.YHWH_TAB || id,
+  };
+  // The renderer owns this PTY even when its launcher ran inside another terminal.
+  for (const key of ['TERM_PROGRAM_VERSION', 'KITTY_WINDOW_ID', 'WEZTERM_EXECUTABLE', 'WEZTERM_VERSION',
+    'TMUX', 'TMUX_PANE', 'ZELLIJ', 'ZELLIJ_SESSION_NAME', 'ZELLIJ_VERSION']) delete environment[key];
   if (program?.sandboxed) {
     for (const key of [
       'YHWH_APP_CONTROL', 'YHWH_APP_MAILBOX', 'YHWH_TTY_SOCKET', 'YHWH_MAILBOX',

@@ -164,7 +164,7 @@ export function mountHotkeys(root, { active, call, refresh, commands, escape, no
     output.hidden = false;
     output.textContent = (result.stdout || '') + (result.stderr || '') + (result.code ? `\nExit ${result.code}` : '');
   }
-  search.oninput = render;
+  search.oninput = () => { advanced.open = false; render(); };
   query.oninput = () => { output.hidden = true; renderAdvanced(); };
   for (const input of [search, query]) input.onkeydown = event => { if (event.key === 'Enter') event.preventDefault(); };
   advanced.ontoggle = () => { if (advanced.open) renderAdvanced(); };
@@ -189,7 +189,12 @@ export function mountHotkeys(root, { active, call, refresh, commands, escape, no
     updateEdit();
   };
   $('[data-record]').onclick = event => start(event.currentTarget);
-  $('[data-assigned]').onclick = event => { assigned = !assigned; event.currentTarget.setAttribute('aria-pressed', String(assigned)); render(); };
+  $('[data-assigned]').onclick = event => {
+    assigned = !assigned;
+    advanced.open = false;
+    event.currentTarget.setAttribute('aria-pressed', String(assigned));
+    render();
+  };
   $('[data-cancel-edit]').onclick = finish;
   for (const action of ['bind', 'disable', 'reset']) $("[data-" + action + "]").onclick = () => persist(action, combo);
   $('[data-reload]').onclick = async () => {

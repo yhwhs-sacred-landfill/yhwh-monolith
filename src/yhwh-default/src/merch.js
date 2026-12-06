@@ -61,7 +61,8 @@ export function createMerch({ modal, escape, call, on, notice, settings, saveSet
               ${step.work ? `<button type="button" class="primary" data-merch-visit="">${escape(step.work[0])}</button>` : ''}
               ${step.links.map(([label], link) => `<button type="button" data-merch-visit="${link}">${escape(label)}</button>`).join('')}
             </div>
-            ${step.assist && support !== 'embedded' ? '<p><small>You can use the provider’s own forms here. YHWH’s form filling and mailbox access use the desktop service browser.</small></p>' : ''}
+            ${step.assist && support === 'sheet' ? '<p><small>You can use the provider’s own forms here. YHWH’s form filling and mailbox access use the desktop service browser.</small></p>' : ''}
+            ${support === 'unavailable' ? '<p><small>Open this setup in Electron or YHWH mobile to use provider pages.</small></p>' : ''}
             ${support === 'embedded' && step.assist ? '<details class="merch-details"><summary>Verification mailbox</summary><div data-merch-mailbox></div></details>' : ''}`}
           <label class="merch-check"><input type="checkbox" ${completed.has(step.id) ? 'checked' : ''}> Mark step complete</label>
           <small id="merch-status" data-merch-status role="status"></small>

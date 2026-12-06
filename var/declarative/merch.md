@@ -46,8 +46,8 @@ to the project so fulfillment can change without taking the brand with it.
   recent mail from the current provider to the signup address. It fills a
   supported email code field or follows a recognized verification link inside
   the provider session. For an unfamiliar code field, the operator can show
-  the code briefly beside the provider page. The Inbox lookup is read-only. Signup details and
-  addresses last for the app session. The mailbox can be remembered through
+  the code briefly beside the provider page. The Inbox lookup is read-only.
+  Signup details and addresses last for the app session. The mailbox can be remembered through
   the OS keyring. Android and iOS use the platform’s in-app browser sheet with
   direct entry on provider forms. The GTK interface reports that the Electron
   service browser is required.

@@ -12,7 +12,7 @@ const fields = {
 export function setupDetailsMarkup(kind, values, escape) {
   return `<details class="merch-details" ${kind === 'profile' && !values.email ? 'open' : ''}>
     <summary>${kind === 'address' ? 'Address for this form' : 'Signup details'}</summary>
-    <p>${kind === 'address' ? 'I made the heavens and the earth, Abe. They still want a street address.' : 'I’ll use these details on the provider’s page. They stay in this app session.'}</p>
+    <p>${kind === 'address' ? 'I promised you the land. They’re asking me for a postal code.' : 'I’ll use these details on the provider’s page. They stay in this app session.'}</p>
     <div class="merch-form-grid">${fields[kind].map(([name, label, type = 'text']) =>
       `<label class="field"><span>${label}</span><input name="${name}" type="${type}" value="${escape(values[name])}" maxlength="${name === 'country' ? 2 : 254}" autocomplete="off"></label>`,
     ).join('')}</div>

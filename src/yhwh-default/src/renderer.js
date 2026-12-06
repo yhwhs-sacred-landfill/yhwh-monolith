@@ -3,6 +3,7 @@ import interfaceCopy from '../../../etc/default/text-renderer.json';
 const ui = interfaceText(interfaceCopy);
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { loadTerminalImages } from './terminal-images.js';
 import { cursorCharLeft, cursorCharRight, cursorLineDown, cursorLineUp } from '@codemirror/commands';
 import '@xterm/xterm/css/xterm.css';
 import { createEditor, loadEditorLanguage, setLanguage, setEditorMode, formatText, renderDictionary, renderMarkdown, applyDocumentStyle, highlightMarkdownBlocks, sectionTarget } from './editor.js';
@@ -296,7 +297,10 @@ function createTerminal(tab, id, container = tab.terminalElement, runtime) {
     fontSize: terminalFontSize(tab.config),
     theme: { background: '#131317', foreground: '#d4d0da', cursor: '#b7a1ef', selectionBackground: '#5c447977', ...appearance?.theme },
   });
-  const fit = new FitAddon(); terminal.loadAddon(fit); terminal.open(element);
+  const fit = new FitAddon();
+  terminal.loadAddon(fit);
+  terminal.open(element);
+  loadTerminalImages(terminal);
   const session = { id, terminal, fit, element, cwd: runtime?.cwd || tab.cwd, container, runtime, atPromptStart: true };
   terminal.onData(data => {
     if (runtime && !['\x1b[I', '\x1b[O', '\f'].includes(data)) session.atPromptStart = data === '\r';

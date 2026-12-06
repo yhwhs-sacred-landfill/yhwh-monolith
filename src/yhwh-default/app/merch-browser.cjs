@@ -64,18 +64,17 @@ function createMerchBrowser({ window, profile }) {
   }
 
   async function fill(page, kind, input) {
-    const frame = page.web.mainFrame;
-    const url = frame.url;
+    const url = page.web.getURL();
     if (!automationProvider(page.target, url, kind)) return [];
     const code = `(${fillProviderFields})(${JSON.stringify(url)},${JSON.stringify(kind)},${JSON.stringify(details(kind, input))})`;
     const apply = async () => {
-      const result = await frame.executeJavaScriptInIsolatedWorld(729, [{ code }]);
+      const result = await page.web.executeJavaScriptInIsolatedWorld(729, [{ code }]);
       return Array.isArray(result) ? result : [];
     };
     const filled = await apply();
     if (kind === 'address' && filled.includes('country')) {
       await delay(200);
-      if (current === page && page.web.mainFrame.url === url) return [...new Set([...filled, ...await apply()])];
+      if (current === page && page.web.getURL() === url) return [...new Set([...filled, ...await apply()])];
     }
     return filled;
   }

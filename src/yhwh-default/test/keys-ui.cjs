@@ -95,9 +95,7 @@ const path = require('node:path');
     for (const key of ['Control+ArrowLeft', 'Alt+ArrowUp', 'Control+Shift+ArrowUp', 'Alt+Shift+ArrowDown']) {
       await page.keyboard.press(key);
     }
-    // xterm maps Alt+Up to its Ctrl+Up sequence on non-Mac hosts.
-    const altUp = process.platform === 'darwin' ? '\x1b[1;3A' : '\x1b[1;5A';
-    assert.deepEqual(await page.evaluate(() => window.testTerminalKeys), ['\x1b[1;5D', altUp, '\x1b[1;6A', '\x1b[1;4B']);
+    assert.deepEqual(await page.evaluate(() => window.testTerminalKeys), ['\x1b[1;5D', '\x1b[1;3A', '\x1b[1;6A', '\x1b[1;4B']);
     assert.equal((await terminal.boundingBox()).height, initialHeight);
     await page.keyboard.press('Alt+Shift+k');
     assert.ok((await terminal.boundingBox()).height > initialHeight);

@@ -514,6 +514,8 @@ process.stdin.on('data', chunk => {
     assert.equal(terminal.theme.red, '#f2777a');
     assert.equal(terminal.theme.selectionBackground, '#515151');
     assert.equal(terminal.background, 'rgb(34, 34, 34)');
+    await require('../../test/terminal-images.cjs')(page, temp);
+    console.log('✓ terminal displays, moves, and clears chunked Kitty graphics');
     await page.locator('#file-filter').focus();
     await page.keyboard.press('Control+l');
     assert.equal(await page.locator('#file-filter').evaluate(el => el === document.activeElement), true);

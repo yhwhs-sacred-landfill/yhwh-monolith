@@ -97,7 +97,7 @@ const { spawnSync } = require('node:child_process');
     await page.keyboard.press('Escape');
     await page.keyboard.press('F8');
     await page.getByRole('button', { name: 'Q--- ohelet', exact: true }).waitFor();
-    await page.keyboard.press('Alt+ArrowLeft');
+    await page.keyboard.press('Alt+BracketLeft');
     await page.getByRole('button', { name: 'Q--- ohelet', exact: true }).waitFor({ state: 'hidden' });
     await page.keyboard.press('Shift+Slash');
     await page.getByText('Help rebinding recently triggered key combos', { exact: true }).click();
