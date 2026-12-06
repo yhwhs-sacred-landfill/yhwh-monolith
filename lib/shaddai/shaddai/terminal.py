@@ -97,14 +97,14 @@ class TerminalStream(pyte.ByteStream):
 
 class Shell:
     def __init__(self, number, command, directory, history, *, environment=None, interactive=(), startup=None,
-                 argv=None, native=False, program=None, on_directory=None, on_anchor=None, on_exit=None):
+                 argv=None, program=None, on_directory=None, on_exit=None):
         self.number, self.command, self.directory, self.history = number, command, directory, history
         self.environment = environment if environment is not None else os.environ
         self.argv = list(argv) if argv else [command, "-i"]
         self.program = program
         self.startup = None
         name = os.path.basename(command)
-        self.hooked = not (native or program) and bool(argv or (startup and name in ("bash", "zsh", "sh", "dash", "ash", "ksh")))
+        self.hooked = not program and bool(startup and name in ("bash", "zsh", "sh", "dash", "ash", "ksh"))
         self.read_line_hook = name in ("bash", "zsh")
         self.navigation_file = None
         if startup and not argv and self.read_line_hook and (anchor := self.environment.get("YHWH_TAB_ANCHOR")):
@@ -128,12 +128,8 @@ class Shell:
         elif startup and self.hooked and not argv:
             self.environment = {**self.environment, "YHWH_HOST_ENV": self.environment.get("ENV", ""), "ENV": str(startup / "shrc")}
         self.on_directory = on_directory
-        self.on_anchor = on_anchor
         self.on_exit = on_exit
-        self.guest = bool(argv and not program)
-        self.cwd = "/" if self.guest else str(directory)
-        self.anchor = None
-        self.guest_anchor = None
+        self.cwd = str(directory)
         self.prompt_tail = b""
         self.ready = False
         self.navigation = None
@@ -246,14 +242,6 @@ class Shell:
         reports = re.findall(rb"\x1b\]7;file://[^/]*([^\x07\x1b]*)(?:\x07|\x1b\\)", prompt)
         self.prompt_tail = self.prompt_tail[end + len(marker):]
         self.ready = True
-        if self.guest:
-            anchors = re.findall(rb"\x1b\]697;at=([^\x07\x1b]*)\x07", prompt)
-            if anchors:
-                anchor = os.fsdecode(unquote_to_bytes(anchors[-1]))
-                if anchor.startswith("/") and "\0" not in anchor and anchor != self.anchor:
-                    self.anchor = anchor
-                    if self.guest_anchor is None and self.on_anchor:
-                        self.on_anchor(anchor)
         if reports:
             cwd = os.fsdecode(unquote_to_bytes(reports[-1]))
             if cwd.startswith("/") and "\0" not in cwd:
@@ -268,11 +256,8 @@ class Shell:
         self.navigation = str(directory)
         self.push_command()
 
-    def refresh_anchor(self, directory=None):
-        if self.guest:
-            self.guest_anchor = directory
-            self.push_command()
-        elif self.hooked and self.read_line_hook:
+    def refresh_anchor(self):
+        if self.hooked and self.read_line_hook:
             self.anchor_changed = True
             self.push_command()
 
@@ -286,12 +271,9 @@ class Shell:
         if self.anchor_changed:
             self.anchor_changed = False
             self.write("\x1b[277~")
-        anchor, self.guest_anchor = self.guest_anchor, None
         if self.navigation == self.cwd:
             self.navigation = None
-        if anchor is not None and anchor != self.anchor:
-            command = "__yhwh_set_at " + quote(anchor)
-        elif self.navigation is not None:
+        if self.navigation is not None:
             directory, self.navigation = self.navigation, None
             if self.navigation_file:
                 try:

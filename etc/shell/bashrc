@@ -2,6 +2,16 @@
 if [[ ${YHWH_NO_SHELL_RC:-} != 1 ]]; then
     if [[ ${yhwh_home_rc:-yes} != no && -f ~/.bashrc && -r ~/.bashrc ]]; then . ~/.bashrc; fi
     if [[ ${__yhwh_bshrc_loaded:-} != 1 && -f ~/.bshrc && -r ~/.bshrc ]]; then . ~/.bshrc; fi
+    if ! declare -F refresh_prefixes >/dev/null; then
+        __yhwh_startup=$(realpath -- "${BASH_SOURCE[0]}")
+        for __yhwh_root_rc in "${YHWH_ROOT_BASHRC:-}" "${ROOT:+$ROOT/etc/bashrc}" \
+            "${__yhwh_startup%/etc/shell/bashrc}/../../../etc/bashrc" "$HOME/src/root/etc/bashrc"; do
+            [[ -n $__yhwh_root_rc && -f $__yhwh_root_rc && -r $__yhwh_root_rc ]] || continue
+            . "$__yhwh_root_rc"
+            break
+        done
+        unset __yhwh_root_rc __yhwh_startup
+    fi
 fi
 [[ -f "${YHWH_BUNDLED_COMPLETION:-}" ]] && . "$YHWH_BUNDLED_COMPLETION"
 if [[ -f "${YHWH_PREFIX_SHELL:-}" ]]; then
@@ -36,17 +46,6 @@ for __yhwh_map in emacs-standard vi-insert vi-command; do
     fi
 done
 unset __yhwh_map
-_yhwh_un() { COMPREPLY=($(compgen -W 'new cd go ls providers open switch close dn up clone export path list' -- "${COMP_WORDS[COMP_CWORD]}")); }
-complete -p un >/dev/null 2>&1 || complete -F _yhwh_un un
-_yhwh_dn() {
-    local cur=${COMP_WORDS[COMP_CWORD]} word
-    COMPREPLY=()
-    compopt -o filenames
-    while IFS= read -r word; do
-        [[ $word == "$cur"* ]] && COMPREPLY+=("$word")
-    done < <(dn --cached 2>/dev/null)
-}
-complete -p dn >/dev/null 2>&1 || complete -F _yhwh_dn dn
 # Keep the last component of long paths in the prompt.
 __yhwh_clip_prompt() {
     if [[ $PS1 != "${__yhwh_previous_prompt-}" ]]; then

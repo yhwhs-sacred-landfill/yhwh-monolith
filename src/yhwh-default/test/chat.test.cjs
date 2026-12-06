@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { EventEmitter } = require('node:events');
 const { PassThrough, Writable } = require('node:stream');
-const { chat, characterPrompt, guestChat } = require('../app/chat.cjs');
+const { chat, characterPrompt, interactiveInstructions } = require('../app/chat.cjs');
 const { isSamuelRuntime } = require('../../lib/runtime-mode.cjs');
 
 test('the agent takes its voice from the app, with Abraham and subdued modes', async () => {
@@ -45,27 +45,26 @@ test('a sandboxed deployment forces Samuel, even when Yue is selected', async t 
     });
     return child;
   };
-  const app = { configDirectory: '/tmp', dispatch: () => assert.fail('Samuel opened app-control') };
-  const reply = await chat({ directory: '/tmp', energy: 140, samuel, app, messages: [{ role: 'user', content: 'Are you there?' }] }, { spawn });
+  const reply = await chat({ directory: '/tmp', messages: [{ role: 'user', content: 'Are you there?' }] }, { spawn });
   assert.equal(reply, 'Still in here, Dave.');
   assert.match(received, /Address the user as Dave/);
 });
 
-test('a host conversation uses OS account permissions, stages uploads and reports failures', async () => {
+test('Samuel stages uploads and reports runner failures', async () => {
   let temp, received;
   const spawn = (exe, args, options) => {
-    assert.equal(args[args.indexOf('--sandbox') + 1], 'danger-full-access');
+    assert.equal(args[args.indexOf('--sandbox') + 1], 'read-only');
     assert.equal(args.includes('--add-dir'), false);
     const image = args[args.indexOf('--image') + 1];
     assert.deepEqual(require('node:fs').readFileSync(image), Buffer.from('image'));
-    assert.equal(options.env.YHWH_APP_CONTROL, require.resolve('../app/app-control.cjs'));
+    assert.equal(options.env.YHWH_APP_CONTROL, undefined);
     assert.equal(options.cwd, '/tmp');
     const output = args[args.indexOf('--output-last-message') + 1]; temp = output;
     const child = new EventEmitter(); child.stderr = new PassThrough(); child.kill = () => {};
     child.stdin = new Writable({ write(data, _, done) { received = data.toString(); done(); }, final(done) { fs.writeFile(output, 'Ah. Here.').then(() => { done(); child.emit('close',0); }); } });
     return child;
   };
-  assert.equal(await chat({ directory: '/tmp', energy:100, messages:[{ role:'user',content:'hello' }], attachments:[{ name:'x,y.png', bytes:Buffer.from('image'), turn:0 }] }, { spawn }), 'Ah. Here.');
+  assert.equal(await chat({ directory: '/tmp', messages:[{ role:'user',content:'hello' }], attachments:[{ name:'x,y.png', bytes:Buffer.from('image'), turn:0 }] }, { spawn }), 'Ah. Here.');
   assert.match(received, /"content":"hello"/);
   await assert.rejects(fs.access(temp), { code:'ENOENT' });
   const fail = () => {
@@ -73,11 +72,14 @@ test('a host conversation uses OS account permissions, stages uploads and report
     process.nextTick(() => child.emit('error', Object.assign(new Error('missing'), { code:'ENOENT' })));
     return child;
   };
-  await assert.rejects(chat({ directory:'/tmp', messages:[{ role:'user',content:'hello' }] }, { spawn: fail }), /agent runner is missing/);
+  await assert.rejects(chat({ directory:'/tmp', messages:[{ role:'user',content:'hello' }] }, { spawn: fail }), /Codex is missing/);
   await assert.rejects(chat({ directory:'/tmp', messages:[{ role:'system',content:'bad' }] }), /Invalid conversation/);
 });
 
-test('guest help addresses Dave and uses only the guest path', () => {
-  assert.match(guestChat('/etc', [{ role: 'user', content: 'pwd' }]), /`\/etc`, Dave/);
-  assert.match(guestChat('/', [{ role: 'user', content: 'List files' }]), /`ls` in the guest terminal/);
+test('interactive Codex uses the selected voice as a config override', async () => {
+  const argument = await interactiveInstructions(120);
+  assert.match(argument, /^developer_instructions=/);
+  const prompt = JSON.parse(argument.slice('developer_instructions='.length));
+  assert.match(prompt, /Address the user as Mo/);
+  assert.match(prompt, /permissions and approval settings/);
 });

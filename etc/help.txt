@@ -6,10 +6,8 @@ Usage: yhwh <command> [arguments]
 
   open [default|three|obsidian|sinammon|tty] [PATH]  Open an interface (default: default)
   inbox [MESSAGE-ID]  List or read bundled YHWH emails
-  un                 List universe commands: new, cd, go, ls
-  nu DIRECTORY       Make a new universe. Use nu --list for templates.
-  cd [DIRECTORY]     Print the path to a universe for the calling shell.
-  go [DIRECTORY]     Start a Linux guest. Use --native for system chroot.
+  name               Create places and things, or manage enabled prefixes.
+  help nsh [WORD]    Read the NSH guide or follow one word to its definition.
   cvnt               Covenant. Open an interactive root login shell through sudo.
   ps                           List open windows and tabs with @ and cwd.
   get at [WINDOW [TAB]]        Print a tab’s directory anchor.

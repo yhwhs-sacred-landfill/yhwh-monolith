@@ -53,36 +53,17 @@ palette = 1=#f2777a
 CONFIG
 `, { mode: 0o755 });
   env.PATH = bin + path.delimiter + env.PATH;
-  const mailFile = path.join(temp, 'mail.eml'), mailFixture = path.join(temp, 'sendmail-fixture');
-  await fs.writeFile(mailFixture, `#!/usr/bin/env node\nprocess.stdin.pipe(require('node:fs').createWriteStream(${JSON.stringify(mailFile)}));\n`, { mode: 0o755 });
-  const chatFixture = path.join(temp, 'codex-fixture');
+  const chatFixture = path.join(temp, 'codex fixture');
   await fs.writeFile(chatFixture, `#!/usr/bin/env node
 const fs = require('node:fs');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const app = (action, args) => JSON.parse(execFileSync(process.execPath, [process.env.YHWH_APP_CONTROL, action, JSON.stringify(args)], { encoding: 'utf8' }));
-let input = ''; process.stdin.on('data', data => input += data);
-process.stdin.on('end', () => {
-  const [transcript, uploads] = input.split('CONVERSATION (JSON)\\n')[1].split('\\nATTACHMENTS (JSON, turn is the zero-based message index)\\n');
-  const last = JSON.parse(transcript).at(-1).content;
-  if (last === 'FAIL_CHAT_TEST') { process.exitCode = 1; return; }
-  const args = process.argv.slice(2);
-  if (!input.includes('You are YHWH') || !args.includes('danger-full-access')) { process.exitCode = 2; return; }
-  let reply = 'I came down. The files are here.';
-  if (last.startsWith('APP_ACTION_TEST')) {
-    const [file] = JSON.parse(uploads);
-    if (file.name !== 'seed.txt' || fs.readFileSync(file.path, 'utf8') !== 'seed content') throw new Error('Attachment missing');
-    const plugin = path.join(process.env.YHWH_CONFIG_HOME, 'chat-test-plugin');
-    fs.mkdirSync(plugin);
-    fs.writeFileSync(path.join(plugin, 'main.js'), 'export default ({ addCommand }) => addCommand({ id: "chat-test-plugin", name: "Chat test plugin", run() {} });');
-    fs.writeFileSync('chat-test-output.txt', 'YHWH wrote this');
-    app('settings.set', { values: { title: 'YHWH was here', plugins: JSON.stringify([plugin]), mail_self: 'abe@example.test', mail_transport: ${JSON.stringify(mailFixture)} } });
-    if (app('settings.get', { keys: ['title'] }).values.title !== 'YHWH was here') throw new Error('Setting missing');
-    if (!app('mail.send', { to: 'self', subject: 'YHWH test', body: 'The mail works, Abe.' }).accepted) throw new Error('Mail not accepted');
-    reply = '**Done.** Check the land registry, Abe.';
-  }
-  fs.writeFileSync(args[args.indexOf('--output-last-message') + 1], reply);
-});
+const readline = require('node:readline');
+const [, , flag, config] = process.argv;
+if (!process.stdin.isTTY || !process.stdout.isTTY || flag !== '-c' ||
+    !config?.startsWith('developer_instructions=') || !config.includes('You are YHWH')) process.exit(2);
+fs.writeFileSync('chat-test-output.txt', process.cwd());
+console.log('CODEX FIXTURE READY');
+const input = readline.createInterface({ input: process.stdin });
+input.once('line', line => { console.log('CODEX FIXTURE ANSWER: ' + line); input.close(); });
 `, { mode: 0o755 });
   env.YHWH_CODEX = chatFixture;
   delete env.ELECTRON_RUN_AS_NODE;
@@ -116,6 +97,11 @@ process.stdin.on('end', () => {
   }
   try {
     await launch();
+    await page.keyboard.press('F1');
+    await page.getByRole('button', { name: 'NSH guide', exact: true }).click();
+    await page.locator('.nsh-guide').getByRole('button', { name: 'YHWH', exact: true }).click();
+    await page.getByRole('region', { name: 'Word meaning' }).getByRole('heading', { name: 'YHWH', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
     assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu()), null);
     assert.equal(await page.locator('.titlebar #higher-help').count(), 0);
     assert.equal(await page.locator('.statusbar #higher-help').textContent(), 'Need Some Help?');
@@ -260,8 +246,9 @@ process.stdin.on('end', () => {
     await page.evaluate(() => window.YHWH.editWords('welcomeBody'));
     await page.locator('#dialog textarea').fill(commentary); await page.locator('#dialog .primary').click();
     await page.locator('#dialog').waitFor({ state: 'hidden' });
-    assert.equal(await page.locator('.welcome p .character-copy').innerText(), commentary);
-    assert.equal(await page.locator('.welcome p .character-copy').evaluate(element => getComputedStyle(element).whiteSpace), 'pre-wrap');
+    const welcomeBody = page.locator('.welcome p:has([data-edit-word=welcomeBody]) .character-copy');
+    assert.equal(await welcomeBody.innerText(), commentary);
+    assert.equal(await welcomeBody.evaluate(element => getComputedStyle(element).whiteSpace), 'pre-wrap');
     console.log('✓ verse navigation, book columns, combined/split verses, commentary editing, independent toggles and preserved newlines');
     if (variant === 'three') {
       assert.equal(await page.locator('#three-surface').getAttribute('aria-hidden'), 'true');
@@ -377,7 +364,8 @@ process.stdin.on('end', () => {
     console.log('✓ higher-power views, root navigation, both book lists, attributed fan mail, email composer');
 
     assert.equal(await page.locator('#files').isVisible(), true); assert.equal(await page.locator('#terminal-panel').isVisible(), false);
-    assert.equal(await page.locator('.welcome h1').textContent().then(text => text.includes(JSON.parse(sourceWords).welcomeTitle)), true);
+    const welcomeTitle = page.locator('.welcome p:has([data-edit-word=welcomeTitle]) .character-copy');
+    assert.equal(await welcomeTitle.textContent(), JSON.parse(sourceWords).welcomeTitle);
     assert.equal(await page.locator('.file-row').filter({ hasText: '.hidden' }).count(), 0);
     assert.equal(await page.locator('#user-theme').textContent().then(text => text.includes('90, 70, 120')), true);
     await page.screenshot({ path: path.join(artifacts, '01-welcome.png') });
@@ -385,7 +373,7 @@ process.stdin.on('end', () => {
 
     const parentRow = page.locator('#file-list > .file-row').first();
     assert.equal(await parentRow.locator('.file-name').textContent(), '..');
-    assert.equal(await page.locator('#files [data-command="parent"]').count(), 0);
+    assert.equal(await page.locator('#files [data-command="parent"]').getAttribute('aria-label'), 'Parent directory');
     const nestedRow = page.locator('#file-list [data-path]').filter({ hasText: 'nested' });
     await nestedRow.locator('[data-expand-folder]').click();
     assert.equal(await page.evaluate(() => window.YHWH.active().cwd), directory);
@@ -728,50 +716,32 @@ process.stdin.on('end', () => {
       localStorage.setItem(key, JSON.stringify([{ role: 'user', content: 'Old work' }, { role: 'assistant', content: 'Your old answer' }]));
       localStorage.setItem(key + ':draft', 'Unsent from the old app');
     }, nested);
-    await run('chat');
-    assert.equal(await page.locator('#yhwh-chat-form textarea').isVisible(), true);
+    await run('chat-history');
     const history = page.getByRole('navigation', { name: 'Chat history' });
     await history.getByRole('button', { name: 'Old work' }).click();
     assert.equal(await page.locator('[data-chat-directory]').textContent(), nested);
     assert.equal(await page.locator('#yhwh-chat-form textarea').inputValue(), 'Unsent from the old app');
+    assert.equal(await page.locator('#yhwh-chat-form textarea').getAttribute('readonly'), '');
     assert.match(await page.locator('.conversation-log').innerText(), /Your old answer/);
-    await page.getByRole('button', { name: /New chat/ }).click();
-    await page.locator('#yhwh-chat-form textarea').fill('A draft survives closing');
-    await run('chat'); await run('chat');
-    assert.equal(await page.locator('#yhwh-chat-form textarea').inputValue(), 'A draft survives closing');
-    await page.locator('#yhwh-chat-form textarea').fill('FAIL_CHAT_TEST');
-    await page.locator('#yhwh-chat-form button.primary').click();
-    await page.locator('.chat-error').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#yhwh-chat-form textarea').inputValue(), 'FAIL_CHAT_TEST');
-    await page.locator('#yhwh-chat-form textarea').fill('Tell me where you are');
-    await page.locator('#yhwh-chat-form textarea').press('Enter');
-    await page.waitForFunction(() => document.querySelector('.conversation-log').textContent.includes('I came down.'));
-    const promptCommand = (await page.locator('.conversation-log article[data-role=user] small').last().textContent()).replace(/^Command /, '');
-    assert.match(promptCommand, /^[a-z][a-z0-9]{0,2}$/);
-    assert.match(await fs.readFile(path.join(config, 'bin', promptCommand), 'utf8'), /\nTell me where you are\n/);
-    await run('chat'); await run('chat');
-    assert.match(await page.locator('.conversation-log').innerText(), /Tell me where you are/);
-    await page.getByRole('button', { name: /New chat/ }).click();
-    assert.doesNotMatch(await page.locator('.conversation-log').innerText(), /Tell me where you are/);
-    const composer = page.locator('#yhwh-chat-form textarea');
-    await composer.fill('APP_ACTION_TEST');
-    await composer.press('Shift+Enter');
-    await composer.press('A');
-    assert.match(await composer.inputValue(), /APP_ACTION_TEST\n[Aa]/);
-    const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: /Attach files/ }).click();
-    await (await chooser).setFiles([{ name: 'seed.txt', mimeType: 'text/plain', buffer: Buffer.from('seed content') }]);
-    await page.getByRole('button', { name: 'Remove seed.txt' }).waitFor();
-    await composer.press('Control+Enter');
-    await page.locator('.conversation-log strong').getByText('Done.').waitFor();
-    await page.waitForFunction(() => window.YHWH.commands.has('chat-test-plugin') && document.title === 'YHWH was here');
-    assert.match(await fs.readFile(mailFile, 'utf8'), /To: abe@example\.test\r?\n/);
-    assert.equal(await fs.readFile(path.join(directory, 'chat-test-output.txt'), 'utf8'), 'YHWH wrote this');
-    assert.match(await page.locator('.conversation-log').innerText(), /seed\.txt/);
-    await page.getByRole('navigation', { name: 'Chat history' }).getByRole('button', { name: 'Tell me where you are' }).click();
-    assert.match(await page.locator('.conversation-log').innerText(), /I came down/);
-    await page.screenshot({ path: path.join(artifacts, '09-conversation.png') });
+    await run('chat-close');
+    const beforeChat = await page.evaluate(() => ({ id: window.YHWH.active().id, cwd: window.YHWH.active().cwd }));
     await run('chat');
+    await page.waitForFunction(() => {
+      const buffer = window.YHWH.active().terminal?.buffer.active;
+      return buffer && Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index).translateToString(true)).join('\n').includes('CODEX FIXTURE READY');
+    });
+    assert.equal(await page.evaluate(() => window.YHWH.active().customTitle), 'Chat');
+    assert.equal(await fs.readFile(path.join(beforeChat.cwd, 'chat-test-output.txt'), 'utf8'), beforeChat.cwd);
+    await page.locator('#terminal-panel .xterm-helper-textarea:focus').waitFor({ state: 'attached' });
+    await page.keyboard.type('Hello Abe');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const buffer = window.YHWH.active().terminal?.buffer.active;
+      return buffer && Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index).translateToString(true)).join('\n').includes('CODEX FIXTURE ANSWER: Hello Abe');
+    });
+    await page.screenshot({ path: path.join(artifacts, '09-conversation.png') });
+    await run('close-tab');
+    assert.equal(await page.evaluate(() => window.YHWH.active().id), beforeChat.id);
     await run('settings');
     await page.locator('[data-category=files]').click();
     assert.equal(await page.locator('input[name=show_hidden]').getAttribute('role'), 'switch');
@@ -785,7 +755,7 @@ process.stdin.on('end', () => {
     assert.match(await fs.readFile(savedRc, 'utf8'), /font_size='18'/);
     assert.equal((await exec(env.YHWH_SHELL, ['--noprofile', '--norc', '-c', '. "$1"; printf "%s" "$font_size"', 'bash', savedRc])).stdout, '18');
     assert.equal(await page.locator('html').evaluate(el => getComputedStyle(el).fontSize), '18px');
-    console.log('✓ folder tree, terminal-first Ctrl+L, quiet help, categorized settings, inbox, walk and persistent chat draft');
+    console.log('✓ folder tree, terminal-first Ctrl+L, quiet help, categorized settings, inbox, walk, saved conversations and interactive Codex');
     const win = await app.browserWindow(page); await win.evaluate(win => win.setSize(900, 650));
     await page.screenshot({ path: path.join(artifacts, '07-compact.png') });
     const documentHeight = await page.locator('#documents').evaluate(element => ({ height: element.getBoundingClientRect().height, minimum: getComputedStyle(element).minHeight }));
@@ -804,10 +774,11 @@ process.stdin.on('end', () => {
     await page.locator('.verse-selection summary').click();
     assert.equal(await page.locator('.verse-selection .verse-commentary-text').textContent(), commentary);
     await page.locator('#dialog [data-close]').click();
-    await run('chat');
+    await run('chat-history');
     if (await page.getByRole('navigation', { name: 'Chat history' }).isHidden()) await page.getByRole('button', { name: 'History', exact: true }).click();
-    await page.getByRole('navigation', { name: 'Chat history' }).getByRole('button', { name: 'Tell me where you are' }).click();
-    assert.match(await page.locator('.conversation-log').innerText(), /I came down/);
+    await page.getByRole('navigation', { name: 'Chat history' }).getByRole('button', { name: 'Old work' }).click();
+    assert.match(await page.locator('.conversation-log').innerText(), /Your old answer/);
+    await run('chat-close');
     await require('../../test/mail-preview.cjs')(page);
     await require('../../test/night-inbox.cjs')(page, path.join(artifacts, '14-night-name.png'));
     console.log('✓ ordered night letters, exact character copy, clickable source, spacing and persisted read state');

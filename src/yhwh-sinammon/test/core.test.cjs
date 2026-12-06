@@ -26,13 +26,15 @@ test('the pipe bridge shares desktop files, prefix configuration and terminal op
   const cwd = path.join(temporary, 'workspace');
   const config = path.join(temporary, 'config');
   const installation = path.join(temporary, 'installation prefix');
-  const env = { ...process.env, HOME: temporary, PREFIX: installation, YHWH_CONFIG_HOME: config, YHWH_USER_PREFIX: config,
+  const env = { ...process.env, HOME: temporary, PREFIX: installation, PREFIX_FILE: path.join(temporary, 'prefixes'), YHWH_NO_SHELL_RC: '0', YHWH_CONFIG_HOME: config, YHWH_USER_PREFIX: config,
     XDG_RUNTIME_DIR: temporary, YHWH_TAB_ANCHOR: '', SINAMMON_PROFILE: path.join(temporary, 'state'), YHWH_NODE: process.execPath };
   function yhwh(...args) {
     const result = spawnSync(path.join(root, 'bin/yhwh'), args, { cwd, env, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trimEnd();
   }
+  const prefixFile = path.join(temporary, 'shell prefixes');
+  await fs.writeFile(path.join(temporary, '.bashrc'), `PREFIX_FILE='${prefixFile}'\n`);
   const prefix = path.join(cwd, '.yhwh', 'etc');
   await fs.mkdir(prefix, { recursive: true });
   await fs.writeFile(path.join(prefix, 'profile'), 'yhwh_stylesheet=theme.css\nyhwh_font_size=21\n');
@@ -108,6 +110,21 @@ test('the pipe bridge shares desktop files, prefix configuration and terminal op
   assert.equal((await call('shell:prefix', 'tab', 'logos')).bin, path.join(installation, 'bin'));
   assert.equal(yhwh('ps').split('\n')[2], `1\t2\t${temporary}\t${cwd}`);
   await call('focus:close', 'other');
+  const namedPlace = path.join(cwd, 'New place');
+  assert.deepEqual(await call('name:create', 'tab', { directory: cwd, kind: 'place', type: 'civ', name: 'New place' }),
+    { path: namedPlace, directory: true });
+  const definition = path.join(namedPlace, 'lib/bash/shaddai_fixture.sh');
+  assert.deepEqual(await call('name:create', 'tab', { directory: namedPlace, kind: 'thing', type: 'all', name: 'shaddai_fixture' }),
+    { path: definition, directory: false });
+  await fs.writeFile(definition, 'export YHWH_FIXTURE=present\n');
+  await waitFor(message => message.channel === 'terminal' && message.value.type === 'prompt' && message.value.id === 'tab');
+  assert.ok((await call('prefix:set', 'tab', namedPlace, true)).includes(namedPlace));
+  assert.ok((await fs.readFile(prefixFile, 'utf8')).split('\n').includes(namedPlace));
+  await call('terminal:run', 'tab', 'import shaddai_fixture; printf "<import-%s>\\n" "$YHWH_FIXTURE"');
+  await waitFor(message => message.channel === 'terminal' && message.value.data?.includes('<import-present>'));
+  assert.ok(!(await call('prefix:set', 'tab', namedPlace, false)).includes(namedPlace));
+  await call('terminal:run', 'tab', 'if import shaddai_fixture 2>/dev/null; then printf "<prefix-%s>\\n" present; else printf "<prefix-%s>\\n" removed; fi');
+  await waitFor(message => message.channel === 'terminal' && message.value.data?.includes('<prefix-removed>'));
   const note = await call('file:read', filename);
   await fs.writeFile(filename, '# Elsewhere\n');
   await assert.rejects(call('file:save', filename, '# Mine\n', note.modified), /changed/i);
@@ -119,7 +136,7 @@ test('the pipe bridge shares desktop files, prefix configuration and terminal op
   assert.equal((await media).url, 'sinammon://app/media/test-image');
   send({ type: 'open', args: ['--open=notes.md', '--tab=tab'], cwd });
   assert.deepEqual((await waitFor(message => message.type === 'event' && message.channel === 'open')).value,
-    { path: filename, tab: 'tab', theme: null, universe: null });
+    { path: filename, tab: 'tab', theme: null });
   await call('focus:close', 'tab');
   send({ type: 'quit' });
   assert.equal((await waitFor(message => message.type === 'event' && message.channel === 'command')).value, 'quit');

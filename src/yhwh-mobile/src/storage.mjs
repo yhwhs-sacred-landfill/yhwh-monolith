@@ -132,8 +132,10 @@ export function createStorage(platform, { android, folders, filesystem = Filesys
     mkdir(path) {
       return fileOperation('mkdir', location(path, true));
     },
-    remove(path) {
-      return fileOperation('rmdir', { ...location(path, true), recursive: true });
+    remove(path, { file = false, recursive = true } = {}) {
+      const target = location(path, true);
+      if (file && !target.folder) return fileOperation('deleteFile', target);
+      return fileOperation('rmdir', { ...target, recursive });
     },
     async move(from, to) {
       location(from, true);

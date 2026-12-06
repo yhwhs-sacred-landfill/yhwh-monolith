@@ -36,9 +36,9 @@ Shared source changes, including Inbox logic, letters, and attachments, are
 automatically included in the next native build. Device installations receive
 those changes when the new build is installed.
 
-The desktop chat relay starts an installed Unix executable. Android and iOS
-keep the shared chat view and offline conversation history. A connected
-desktop supplies live agent work.
+Desktop Chat opens interactive Codex in a terminal tab. Android and iOS use
+the shared chat view for offline workspace help and keep local conversation
+history. **Desktop chat guide** shows how to start Codex on your computer.
 
 ## Build and run
 
@@ -186,6 +186,7 @@ for opening or sharing.
 | --- | --- |
 | Editor, syntax, Markdown, formatting, themes | Shared Everforest editor with Live Preview, Source and Reading modes. The toolbar has Auto highlighting, language overrides, and Why? for explanations. Automatic detection uses filenames and file contents on mobile. Rules and feedback use the same flat files in private Library storage. Tap a link label to edit it, use Open link at cursor to follow it in Live Preview, or tap directly in Reading. |
 | Commands, tabs, settings, inbox, character copy | Shared UI; native settings and copy overrides persist privately |
+| NSH guide | Menu → Help and shortcuts → NSH guide opens the bundled offline guide. Tap a word to follow its definition. Desktop chat guide opens its agent chapter. |
 | YHWH Alarm (Ten Is Time) | Elarm and Mo Sleep live in the standalone Android alarm clock, which uses Android’s exact-alarm and lock-screen APIs. [Build and run YHWH Alarm](../ten-is-time/README.md) |
 | New Human School | Menu → Commands opens the bundled offline quiz or cards in the current workspace folder. The native app uses the shared quiz view. |
 | YHWH Emails | Local Inbox letters with shared presence controls, links that open in the native browser, and a recipient and We The Nameless citation saved from the level at delivery. **Poke YHWH** in the workspace requests one letter a minute after the first tap, or immediately in ιχ. If the OS suspends the app past the deadline, the letter arrives when the app resumes. The main-window ιχ checkbox also reveals **All emails** in Inbox, with previews for every YHWH-ness level. The [Genesis series](../../var/declarative/yhwh-emails.md) continues in [YHWH Emails Next](../../var/declarative/yhwh-emails-next.md). |
@@ -210,14 +211,14 @@ for opening or sharing.
 | Configuration | Native JSON settings with global/directory scopes, local CSS/backgrounds; Bash rc evaluation and rc editing require desktop |
 | Installation prefix and diagnostics | Settings → Advanced shows the Unix host requirement. Android and iOS install via their native packages. Host `PREFIX`, `make install`, and the graphical launcher log require a Unix host outside the mobile sandbox. |
 | Shared folders | Android uses the system grant for primary shared storage. iOS uses the Files picker for locally available folders from storage providers. Synchronization follows the chosen provider. |
-| Initial · in-app shell | Tap **logos**, then **Open Initial** to use the shared Atomics, Builtins, Letters and Logos. Drag tiles into the 5×5 script grid and use Run for file writes or app actions. **Set /** opens a folder as / in a new tab. The Initial’s `chroot` sets the current tab’s folder root. |
+| Initial · in-app shell | Tap **logos**, then **Open Initial** to use the shared Atomics, Builtins, Letters and Logos. Drag tiles into the 5×5 script grid and use Run for file writes or app actions. **Open folder as /** opens a folder view. The Initial’s `chroot` sets the current tab’s folder root. |
 | Shell directories and prefix | Shared `~`, `@`, and `/` shortcuts. `@` is the tab’s working bookmark. `~` opens shared storage on Android when granted, or local documents on iOS and in the Android fallback. The Initial supports `cwat`, `cd @`, and editing files under `--prefix`, including `/.yhwh/etc/profile`. The Initial’s config, Words, and folder-menu actions stay in app files. Host startup files, hooks, and native PATH require a Unix host. |
-| Universes | `un new` creates the bundled Empty and Lord workshop starters in the current writable directory. `un cd` enters a directory. `un go` opens the universe as a folder root. OCI import, Bubblewrap, and system chroot require a Linux host with process and namespace access. |
-| Unix processes / PTYs | Mobile shell shortcuts open the Initial. Native PATH discovery, Bash startup, and publishing chat prompts as host executables require a Unix host process. |
+| Places and names | **Add name** creates a place or opens a thing in the editor. A civilized place has `bin`, `lib`, and `etc`. **Places** enables its `bin` for Initial script lookup on the device. The registry is `/.yhwh/etc/prefixes`. Bash imports and executable permissions require a Unix host. |
+| Unix processes / PTYs | Mobile shell shortcuts open the Initial. Native PATH discovery, Bash startup, and interactive Codex require a Unix host process. |
 | cvnt · Covenant | The command palette explains that the system root shell requires a Unix terminal with sudo. Android and iOS use the Initial interpreter. |
 | Panel keys | On hardware keyboards, Ctrl+Left/Right hides, shows or maximizes the file drawer. Add Shift to narrow or widen it by one step. Configure the combinations and pixel step in Settings → Keys. The Initial opens as a sheet on mobile. |
-| Talk to YHWH | Shared composer and local left-side History for offline workspace help. Live chat setup opens the desktop connection guide. Live agent writes, chat attachments, and direct mail delivery require the desktop host. Electronic Mail can open a draft in the device’s mail app. |
-| Folder roots | Optional per-tab navigation into an existing folder using Use this folder as /. |
+| Talk to YHWH | Shared composer and local left-side History for offline workspace help. Desktop chat guide shows how to start Codex on your computer. Direct mail delivery requires the desktop host. Electronic Mail can open a draft in the device’s mail app. |
+| Folder roots | Optional per-tab navigation into an existing folder using **Open folder as /**. |
 | Sinai books, Horeb books and Fan mail | The command palette opens the shared lists and quotes offline. Links open in the platform browser. Editing these lists requires the source checkout. The mounted Man/God worlds and their filesystem overlays require a desktop host. |
 | Offerings | Piece Offering prepares an email draft in the device’s mail app for a file in the workspace. Attach the file yourself. Burnt Offering shows the shared setup guide. Set a public Stripe Payment Link in Settings → Advanced to open checkout from Burnt Offering or Seed funding. |
 | Nietzsche Family Circus | The shared panel sits beside the top-right document controls. Native builds fetch and decode the next pairing over HTTPS in the background. The browser preview links to the original site. |
@@ -291,4 +292,7 @@ the same interpreter with a typed prompt. Obsidian uses its own command
 interface. See [the Initial guide](../../doc/initial.md) for syntax, limits,
 and persistence behavior.
 
-Mobile universes can start as ordinary directories in any writable location. The provider menu describes the desktop host requirement for Lord’s Unix executables and clone fallback.
+Use **Add name** to create an ordinary directory, a civilized place, a plain file,
+or a file under `bin`, `lib`, or `etc` in a writable location. The **all · Bash**
+type creates a single definition in `lib/bash` with entry files in `bin` and
+`etc`. Edit the definition in the shared editor and run it on your Unix host.

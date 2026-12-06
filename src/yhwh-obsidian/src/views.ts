@@ -199,7 +199,7 @@ export class Navigator extends ItemView {
       const menu = new Menu();
       menu.addItem(item => item.setTitle('new · Create a universe').onClick(() => p.universeDialog()));
       menu.addItem(item => item.setTitle('cd · Enter a universe').onClick(() => p.run(() => p.enterUniverse(target()))));
-      menu.addItem(item => item.setTitle('go · Chroot').onClick(() => p.run(() => p.chrootUniverse(target()))));
+      menu.addItem(item => item.setTitle('go · Open folder as / in YHWH').onClick(() => p.run(() => p.openFolderView(target()))));
       menu.addItem(item => item.setTitle('ls · List seed templates').onClick(() => {
         const modal = new Modal(this.app);
         modal.setTitle('un ls');
@@ -222,7 +222,7 @@ export class Navigator extends ItemView {
       const menu = new Menu();
       menu.addItem(item => item.setTitle('cd · Enter selected directory').onClick(() => p.run(() => p.go(target()))));
       menu.addItem(item => item.setTitle('cwat · Set @ to selected directory').onClick(() => p.run(() => p.setAnchor(target()))));
-      menu.addItem(item => item.setTitle('Set / · Open as root').onClick(() => p.run(() => p.chrootUniverse(target(), true))));
+      menu.addItem(item => item.setTitle('Open folder as / in YHWH').onClick(() => p.run(() => p.openFolderView(target()))));
       const bounds = more.getBoundingClientRect();
       menu.showAtPosition({ x: bounds.left, y: bounds.bottom });
     });
@@ -453,14 +453,14 @@ export class ConsoleView extends ItemView {
       } else if (action === 'cd') {
         arity(0, 1); await p.enterUniverse(at());
       } else if (action === 'go') {
-        arity(0, 1); await p.chrootUniverse(at());
+        arity(0, 1); await p.openFolderView(at());
       } else if (action === 'ls') {
         arity(0); this.write(seeds.map(seed => `${seed.id}\t${seed.image || seed.description}`).join('\n'));
       } else this.write('un new   un cd   un go   un ls');
     } else if (command === 'nu') {
       arity(1, 2); this.write(await p.makeUniverse(args[0], args[1]));
     } else if (command === 'go') {
-      arity(0, 1); await p.chrootUniverse(at());
+      arity(0, 1); await p.openFolderView(at());
     } else if (command === 'mv') {
       arity(2); const destination = at(1); await this.app.fileManager.renameFile(entry(), destination); this.write(ui("moved-to") + destination);
     } else if (command === 'cat') {

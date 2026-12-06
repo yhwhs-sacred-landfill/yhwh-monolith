@@ -8,7 +8,7 @@ const prompts = require('./prompt-cli.cjs');
 const workflows = ['begin','review','run','add','commit'];
 const files = ['create','read','append','prepend','list','search','move','rename','config'];
 const interfaces = ['default','three','obsidian','sinammon','tty'];
-const builtins = ['open', 'inbox', 'keys', 'un', 'nu', 'cd', 'go', 'cvnt', 'rc', 'prefix', 'get', 'set', 'ps', 'internals',
+const builtins = ['open', 'inbox', 'keys', 'un', 'nu', 'cd', 'go', 'cvnt', 'rc', 'prefix', 'name', 'get', 'set', 'ps', 'internals',
   'commands', 'completion', ...workflows, ...prompts.commands, ...files];
 const commandNames = () => [...new Set([...builtins, ...commands().keys()])].sort();
 function commands(additional=[]) {
@@ -57,6 +57,11 @@ async function main(args=process.argv.slice(2)) {
   const [name,...rest]=args;
   const spoken = name?.replace(/:$/, '');
   const command = prompts.commands.includes(spoken) ? spoken : name;
+  if (command === 'help' && rest[0] === 'nsh') {
+    if (rest.length > 2) throw new Error('Usage: yhwh help nsh [WORD]');
+    console.log(require('./nsh.cjs').guideText(rest[1]));
+    return 0;
+  }
   if(!command||['--help','-h','help'].includes(command)) {
     console.log(fs.readFileSync(paths.etc('help.txt'),'utf8').trimEnd());
     if(process.env.YHWH_INTROSPECTION)return 0;
@@ -81,6 +86,28 @@ async function main(args=process.argv.slice(2)) {
     if (rest.length && (rest.length !== 1 || rest[0] !== '--json')) throw new Error(usage);
     const layout = await require('./installation.cjs').installPaths();
     console.log(rest.length ? JSON.stringify(layout) : layout.prefix);
+    return 0;
+  }
+  if (command === 'name') {
+    const usage = 'Usage: yhwh name create [--json] DIRECTORY KIND TYPE NAME [LANGUAGE]\n' +
+      '       yhwh name prefixes [--json]\n' +
+      '       yhwh name enable|disable [--json] DIRECTORY';
+    const [action, ...args] = rest;
+    if (!action || action === '--help' || action === '-h') { console.log(usage); return 0; }
+    const json = args[0] === '--json';
+    if (json) args.shift();
+    const { listPrefixes, setPrefix } = require('./prefixes.cjs');
+    let result;
+    if (action === 'prefixes' && !args.length) result = await listPrefixes();
+    else if ((action === 'enable' || action === 'disable') && args.length === 1) {
+      result = await setPrefix(args[0], action === 'enable');
+    } else if (action === 'create' && (args.length === 4 || args.length === 5)) {
+      const [directory, kind, type, name, language] = args;
+      result = await require('./names.cjs').createName(directory, { kind, type, name, language });
+    } else throw new Error(usage);
+    if (json) console.log(JSON.stringify(result));
+    else if (Array.isArray(result)) result.forEach(directory => console.log(directory));
+    else console.log(result.path);
     return 0;
   }
   if (command === 'rc') {

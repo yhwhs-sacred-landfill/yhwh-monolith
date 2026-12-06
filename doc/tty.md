@@ -93,14 +93,14 @@ from a console with FbTerm and an accessible framebuffer, run
 ## Directories and configuration
 
 The file bar shows `~`, `@`, and `/`, alongside the menu for assigning
-directories. `un` opens the same universe commands as the
-desktop, including folder roots, Bubblewrap guests, and system chroots in a
-separate tab. Type `:chroot DIRECTORY` for the same picker on an ordinary
-directory. Type `:` in Files for a command line. Try `:commands` or
-`:settings` for workspace controls. `:!COMMAND` runs in the embedded shell, so
-aliases, functions and exports remain in that shell. Bash reads `~/.bashrc`
-and `~/.bshrc`. If a shell shortcut such as `c eu` changes directory, Files
-follows it. Browsing to a folder in Files updates Bash at its prompt.
+directories. **Add name** creates places and things from Files or the Initial.
+**Places** opens or changes the enabled prefix list. The `/` action opens an
+ordinary directory as a folder root. Type `:` in Files for a command line.
+Try `:commands` or `:settings` for workspace controls. `:!COMMAND` runs in
+the embedded shell, so aliases, functions and exports remain in that shell.
+Bash reads `~/.bashrc`, `~/.bshrc`, and the Root Enterprise setup when
+available. If a shell shortcut changes directory, Files follows it. Browsing
+to a folder in Files updates Bash at its prompt.
 The **--prefix** menu opens the
 real `bin`, `lib`, `etc`, `etc/profile`, and `~/.bashrc`, or prints
 `PATH`. Use **Settings → Terminal → Focus shell at startup** or

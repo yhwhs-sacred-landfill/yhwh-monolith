@@ -33,8 +33,8 @@ async function main(argv = process.argv.slice(2)) {
   for (let i = 0; i < argv.length; i++) {
     const value = argv[i];
     if (!positional && value === '--') { positional = true; continue; }
-    if (!positional && value === '--desktop-launch') args.push(value);
-    else if (!positional && /^--(?:theme|cwd|open|tab|universe)(?:=|$)/.test(value)) {
+    if (!positional && ['--desktop-launch', '--folder-root'].includes(value)) args.push(value);
+    else if (!positional && /^--(?:theme|cwd|open|tab)(?:=|$)/.test(value)) {
       if (value.includes('=')) args.push(value);
       else {
         if (argv[i + 1] === undefined) throw new Error(value + ' needs a value.');

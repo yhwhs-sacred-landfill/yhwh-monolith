@@ -69,12 +69,12 @@ export function installInitial(app, options) {
     cwd: () => app.active().cwd, root,
     read: path => call('file:read', path), save: (...args) => call('file:save', ...args),
     stat: path => call('path:stat', path), create: (...args) => call('file:create', ...args),
+    createName: request => launchFull(() => app.createName(request)),
     list: path => call('directory:list', app.active().id, path),
     ...(mobile ? { listWords: () => prefix('words') } : {}),
     copy: (...args) => call('file:copy', ...args), move: (...args) => call('file:move', ...args), trash: path => call('file:trash', path),
     navigate: path => app.navigate(path), open: path => app.openFile(path), view: showView,
     anchor: path => path === undefined ? call('@-get', app.active().id) : app.setAnchor(app.active(), path),
-    universe: (subcommand, args) => launchFull(() => app.universe(subcommand, args)),
     reloadShell: () => {
       if (mobile) throw new Error('Sourcing a shell profile requires a Unix host.');
       return runShell('cwat --reload');
@@ -123,9 +123,11 @@ export function installInitial(app, options) {
     catalog: () => [...library.catalog(), ...shellCommands.map(name => ({ name, kind: 'PATH', label: 'Shell · PATH, alias or function', detail: 'Run in the tab shell' }))],
     token: commandToken, run: runInWorkbench, runShell, details: manual, save: saveGrid, mobile, hostPath: !mobile && platform !== 'win32',
     actions: {
-      compose: () => compose(scratch), alias: () => aliasEditor(), draw: () => draw(), guide, tutorial,
-      prefix: showPrefix, bin: () => openPrefix('bin'), lib: () => openPrefix('lib'), etc: () => openPrefix('etc'),
-      profile: () => openPrefix('profile', false), path: showPath,
+      compose: () => compose(scratch), draw: () => draw(), guide, tutorial,
+      'add-name': () => launchFull(() => app.run('add-name')),
+      places: () => launchFull(() => app.run('places')),
+      ...Object.fromEntries(['bin', 'lib', 'etc'].map(type => [type, () => launchFull(() => app.run(`names-${type}`))])),
+      path: showPath,
     },
     report: showError, address: app.address,
     readDraft: () => {
@@ -197,21 +199,19 @@ export function installInitial(app, options) {
     });
   }
   async function showPrefix() {
-    const { prefix: installation, dirs, profile, guest } = await prefix('layout');
+    const { prefix: installation, dirs, profile } = await prefix('layout');
     const pathLabel = filename => escape(displayPath(filename));
     modal(mobile ? 'Shell directories' : 'PREFIX', `<dl>
       ${installation ? `<dt>PREFIX</dt><dd>${pathLabel(installation)}</dd>` : ''}
       <dt>bin</dt><dd>${pathLabel(dirs.bin)}</dd><dt>lib</dt><dd>${pathLabel(dirs.lib)}</dd><dt>etc</dt><dd>${pathLabel(dirs.etc)}</dd>
       <dt>etc/profile</dt><dd>${pathLabel(profile)}</dd></dl>
       <div class="initial-tools">${buttons([['bin', 'bin'], ['lib', 'lib'], ['etc', 'etc'], ['etc/profile', 'profile'],
-        ...(!mobile ? [[guest ? '~/.shrc' : 'Manage ~/.bshrc', guest ? 'home-rc' : 'bshrc']] : [])])}</div>
+        ...(!mobile ? [['Manage ~/.bshrc', 'bshrc']] : [])])}</div>
       ${mobile ? '<p>These folders are in the app’s workspace.</p>' : ''}`, { back: shelf });
     bind({ bin: () => openPrefix('bin'), lib: () => openPrefix('lib'), etc: () => openPrefix('etc'),
-      profile: () => openPrefix('profile', false), bshrc: showBshrc, 'home-rc': () => openPrefix('home-rc', false) });
+      profile: () => openPrefix('profile', false), bshrc: showBshrc });
   }
   async function showBshrc() {
-    const { guest } = await prefix('layout');
-    if (guest) throw new Error('Manage ~/.bshrc from a host tab.');
     const [{ installed, exists }, installation] = await Promise.all([prefix('bshrc-status'), prefix('installation')]);
     modal('Shell & installation', `<dl><dt>PREFIX · ${escape(installation.source)}</dt><dd>${escape(displayPath(installation.prefix))}</dd>
       ${Object.entries(installation.dirs).map(([name, directory]) => `<dt>${name === 'man' ? 'Man pages' : name}</dt><dd>${escape(displayPath(directory))}</dd>`).join('')}
@@ -237,8 +237,8 @@ export function installInitial(app, options) {
     });
   }
   async function showPath() {
-    const { path, guest } = await prefix('layout');
-    const install = !mobile && !guest && platform !== 'win32';
+    const { path } = await prefix('layout');
+    const install = !mobile && platform !== 'win32';
     modal('PATH', `<pre class="initial-output">${escape(mobile ? '~/bin:/bin:/usr/bin' : path)}</pre>
       <div class="initial-tools">${buttons([['etc/profile', 'profile'], ...(install ? [['Install on host PATH', 'install']] : [])])}</div>`, { back: shelf });
     bind({ profile: () => openPrefix('profile', false), install: async () => {
@@ -296,7 +296,7 @@ export function installInitial(app, options) {
       builtin: async command => {
         const invoke = () => command.run();
         if (command.id === 'open-file' || command.id === 'focus-files') return showDirectory(host.cwd());
-        if (['settings', 'new-file', 'new-directory', 'about', 'help', 'about-us', 'palette', 'choose-view-mode', 'verses', 'hotkeys', 'file-menu', ...(mobile ? ['chat', 'mobile-create', 'mobile-connect', 'mobile-actions', 'mobile-tabs'] : [])].includes(command.id)) {
+        if (['settings', 'add-name', 'places', 'about', 'help', 'nsh-guide', 'chat-help', 'about-us', 'palette', 'choose-view-mode', 'verses', 'hotkeys', 'file-menu', ...(mobile ? ['chat', 'mobile-create', 'mobile-connect', 'mobile-actions', 'mobile-tabs'] : [])].includes(command.id)) {
           displayed = true;
           const panel = renderOutput({ text: command.name }, { title: command.id });
           appendAction(panel, 'Reopen here', () => inInitialPreview(preview, invoke));
@@ -402,8 +402,8 @@ export function installInitial(app, options) {
         <li><strong>Atomics</strong> (<code>/bin</code>) work with files and text. <strong>Builtins</strong> (<code>/usr/bin</code>) are actions already in YHWH. Tap <strong>⋯</strong> on a command for help and options.</li>
       </ul>
       <p><code>ls | view</code> keeps a fixed list. <code>fm .</code> follows a folder as it changes. <code>chroot</code> makes a folder appear as <code>/</code> in this tab.</p>
-      </div><div class="initial-tools">${buttons([['Edit ~/.initialrc', 'rc'], ['Gesture dot settings', 'dot'], ['Let there be Logos', 'tutorial']])}</div>`, { back: shelf });
-    bind({ rc: openRC, dot: dotSettings, tutorial });
+      </div><div class="initial-tools">${buttons([['NSH guide', 'nsh-guide'], ['Edit ~/.initialrc', 'rc'], ['Gesture dot settings', 'dot'], ['Let there be Logos', 'tutorial']])}</div>`, { back: shelf });
+    bind({ 'nsh-guide': () => launchFull(() => app.run('nsh-guide')), rc: openRC, dot: dotSettings, tutorial });
   }
   async function openRC() {
     if (dialog?.open) dialog.close();
@@ -686,7 +686,7 @@ export function installInitial(app, options) {
     target.innerHTML = `<section class="initial-file-view">
       <header><div><h2>${escape(live ? cwd.split('/').at(-1) || '/' : 'Command output')}</h2>
         <p${live ? ` title="${escape(displayPath(directory, tab))}"` : ''}>${live ? 'Live folder · ' + escape(promptPath(directory, tab)) : entries ? 'Fixed list · ' + entries.length + ' items' : 'Text output'}</p>
-      </div>${live ? button('+ New', 'new', true) : ''}</header>
+      </div>${live ? button('Add name', 'new', true) : ''}</header>
       ${entries ? `
         <div class="initial-tools initial-file-toolbar">
           ${live && cwd !== (boundary || (mobile ? '/' : host.home)) ? button(fileIcons.parent + ' Up', 'parent') : ''}
@@ -701,7 +701,7 @@ export function installInitial(app, options) {
           ${state.selecting ? `<input type="checkbox" aria-label="Select ${escape(entry.name)}" data-select="${i}" ${tab.selected.has(entry.path) ? 'checked' : ''}>` : ''}
           <button type="button" data-open="${i}">${entry.directory ? fileIcons.folder : fileIcons.file}<span>${escape(entry.name)}</span><small>${entry.directory ? 'Folder' : `${entry.size || 0} bytes`}</small></button>
         </article>`).join('')}
-        <p class="initial-empty" data-empty>${entries.length ? 'No matching files.' : live ? 'An empty bit of universe. Make something.' : 'No files in this output.'}</p></div>`
+        <p class="initial-empty" data-empty>${entries.length ? 'No matching files.' : live ? 'An empty place. Make something.' : 'No files in this output.'}</p></div>`
         : `<pre class="initial-output">${escape(asText(value))}</pre>`}
     </section>`;
 
@@ -758,7 +758,7 @@ export function installInitial(app, options) {
     act('parent', async () => { await app.navigate(cwd.slice(0, cwd.lastIndexOf('/')) || '/', tab); await renderView(tab); });
     act('leave-root', async () => { await host.chroot(null); await renderView(tab); });
     act('refresh', () => renderView(tab));
-    act('new', () => app.run(mobile ? 'mobile-create' : 'new-file'));
+    act('new', () => app.run('add-name'));
   }
 
   function scheduleView() {
@@ -906,7 +906,7 @@ export function installInitial(app, options) {
     } });
   }
 
-  app.addCommand({ id: 'initial', name: 'Initial · tiles and scripts', run: shelf });
+  app.addCommand({ id: 'initial', name: 'Initial', run: shelf });
   if (!mobile) app.addCommand({ id: 'terminal-interface', name: 'Choose Terminal or Initial', run: async () => {
     await app.run('focus-terminal');
     requestAnimationFrame(() => {
@@ -916,7 +916,7 @@ export function installInitial(app, options) {
   } });
   if (!mobile && platform !== 'win32') app.addCommand({ id: 'manage-bshrc', name: 'Manage ~/.bshrc', run: showBshrc });
   app.addCommand({ id: 'initial-draw', name: 'Draw a Letter', run: () => draw() });
-  app.addCommand({ id: 'initial-new', name: 'New Letter', run: async () => { await library.reload(); aliasEditor(); } });
+  app.addCommand({ id: 'initial-new', name: 'New Letter', inPalette: false, run: async () => { await library.reload(); aliasEditor(); } });
   app.addCommand({ id: 'initial-rc', name: 'Initial · edit aliases file', run: openRC });
   return { ...library, open: shelf, draw: () => draw(), switchToUnix: () => selectTerminal(false), focusTerminal() {
     if (!docked || !embedded?.contains(workbench.shell)) return false;

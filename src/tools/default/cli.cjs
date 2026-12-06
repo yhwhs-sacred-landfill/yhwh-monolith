@@ -119,7 +119,7 @@ async function main(argv = process.argv.slice(2), bin = process.env.YHWH_BIN || 
     }
     await search(directory); process.exitCode = count ? 0 : 1; return;
   }
-  if (command === 'open') { await start(['--open', path.resolve(filename || '.'), ...args.filter((item, i) => item === '--theme' || args[i - 1] === '--theme')]); return; }
+  if (command === 'open') { await start(['--open', path.resolve(filename || '.'), ...args.filter((item, i) => item === '--folder-root' || item === '--theme' || args[i - 1] === '--theme')]); return; }
   const desktopArgs = [...argv];
   if (command && !command.startsWith('-')) {
     try { await fs.stat(command); } catch { throw new Error(`Unknown command or path: ${command}. Run yhwh help.`); }

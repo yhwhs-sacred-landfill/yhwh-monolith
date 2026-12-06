@@ -23,18 +23,18 @@ export function createWorkbench({ catalog, token, run, runShell, details, save, 
       <div class="initial-screen"></div>
     </section>
     <section class="initial-launcher" aria-label="Command launcher">
-      <nav class="initial-prefix" aria-label="Shell prefix">
-        <button type="button" data-tool="prefix" title="Current @ and user prefix">--prefix</button>
-        <button type="button" data-tool="bin">bin</button><button type="button" data-tool="lib">lib</button>
-        <button type="button" data-tool="etc">etc</button>
-        <button type="button" data-tool="profile">etc/profile</button>
+      <nav class="initial-prefix" aria-label="Places and names">
+        <button type="button" class="primary" data-tool="add-name">Add name</button>
+        <button type="button" data-tool="places">Places</button>
+        <button type="button" data-tool="bin" title="Find executables">bin</button><button type="button" data-tool="lib" title="Find importable files">lib</button>
+        <button type="button" data-tool="etc" title="Find text files">etc</button>
         <button type="button" data-tool="path">PATH</button>
       </nav>
       <nav class="initial-categories" aria-label="Command locations"></nav>
       <div class="initial-search">
         <input type="search" data-search aria-label="Find or type a command" placeholder="Find or type a command" autocomplete="off" autocapitalize="off" spellcheck="false">
         <button type="button" data-layout aria-pressed="false" aria-label="List view">☷</button>
-        <button type="button" data-add aria-pressed="false" title="Add tiles to your script">＋</button>
+        <button type="button" data-add aria-pressed="false" title="Add tiles to your script" aria-label="Add script tiles">▦＋</button>
         ${mobile ? '' : '<button type="button" data-unix title="Run the entered command in the tab shell">Run in shell</button>'}
       </div>
       <div class="initial-shelf" aria-label="Commands"></div>
@@ -42,7 +42,6 @@ export function createWorkbench({ catalog, token, run, runShell, details, save, 
         <details data-options><summary aria-label="Shell options">⋯</summary>
           <label><input type="checkbox" data-full> Open app actions in workspace</label>
           <button type="button" data-tool="compose">Text composer</button>
-          <button type="button" data-tool="alias">New Letter</button>
           <button type="button" data-tool="draw">Match a gesture</button>
         </details>
         <button type="button" data-tool="guide">Guide</button>

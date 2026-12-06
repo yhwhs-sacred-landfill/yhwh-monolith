@@ -45,9 +45,11 @@ On a signature mismatch, the target builds and opens YHWH Dev alongside the
 original installation. The two package IDs have separate workspaces. Set
 `YHWH_ANDROID_SIDE_BY_SIDE=1` to deploy directly to YHWH Dev.
 
-Use logos → Open Initial to open the mobile in-app command environment. Its runtime and touch UI
-are shared with desktop/Three; aliases and gestures are readable `.initialrc`
-text, Words are ordinary `~/bin` files, and disk writes retain version checks.
-Use [initial.md](initial.md) for its syntax and invariants. Mobile pseudo chroot
-sets a tab’s view root to a folder the user can access.
-Codex connection UI remains an honest setup guide until a service is connected.
+Open the Initial from logos, or use **Add name** and **Places** from Files.
+The same place and thing types are available on desktop. Enabled places are
+saved in app storage for Initial discovery. Files remain available through
+their normal folders. The Initial supports aliases, a typed prompt, and
+ordinary file commands. See [Initial](initial.md).
+
+Mobile chat keeps local YHWH replies. For live Codex or Lord, open YHWH on
+your computer and use its terminal.

@@ -62,6 +62,9 @@ test('standalone export includes buildable plugin source and excludes parent vau
     for (const file of ['.obsidian', '.git', 'root', 'data.json', 'node_modules']) assert.ok(!files.includes(file));
     const verseCopy = JSON.parse(await readFile(join(destination, 'etc/default/text-verses.json'), 'utf8'));
     assert.equal(verseCopy['mail-attribution-title'], 'We the Nameless');
+    const guide = JSON.parse(await readFile(join(destination, 'etc/nsh.json'), 'utf8'));
+    assert.ok(guide.chapters.some(chapter => chapter.title === 'Talk with an agent'));
+    for (const file of ['nsh.cjs', 'nsh.d.cts', 'nsh.css']) assert.ok((await readdir(join(destination, 'lib'))).includes(file));
     const installed = spawnSync(process.execPath, [join(destination, 'scripts/cli.mjs'), 'install', '--plugin-dir', join(temp, 'installed')], { encoding: 'utf8' });
     assert.equal(installed.status, 0, installed.stderr);
     assert.match(installed.stdout, /bundled plugin assets/);

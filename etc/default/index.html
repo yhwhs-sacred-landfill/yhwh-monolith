@@ -41,11 +41,11 @@
     </nav>
     <div id="navigation-area" class="navigation-area">
       <section id="files" class="file-manager workspace-leaf" aria-label="File manager">
-        <header class="pane-header"><span>Files</span><div><button data-command="new-file" data-file-icon="newFile" title="New file (Ctrl+N)" aria-label="New file"></button><button data-command="new-directory" data-file-icon="newFolder" title="New directory" aria-label="New directory"></button><button data-command="expand-files" data-file-icon="maximize" title="Expand file manager (Ctrl+D)" aria-label="Expand file manager"></button></div></header>
+        <header class="pane-header"><span>Files</span><div><button data-command="add-name" title="Add name (Ctrl+N)">Add name</button><button data-command="expand-files" data-file-icon="maximize" title="Expand file manager (Ctrl+D)" aria-label="Expand file manager"></button></div></header>
         <div class="navigation-buttons">
           <button data-command="files-back" data-file-icon="back" title="Back (Alt+Left)" aria-label="Back"></button><button data-command="forward" data-file-icon="forward" title="Forward (Alt+Right)" aria-label="Forward"></button><button data-command="parent" data-file-icon="parent" title="Parent directory (Alt+Up)" aria-label="Parent directory"></button>
           <form id="location-form"><span class="location-dot" aria-hidden="true">.</span><input id="location" aria-label="Current directory" spellcheck="false"><span id="location-label" dir="auto" aria-hidden="true"></span></form>
-          <button class="universe-control" data-command="un" title="un · Universe commands" aria-label="un · Universe commands" aria-haspopup="menu">un ▾</button>
+          <button class="places-control" data-command="places">Places</button>
         </div>
         <div class="directory-shortcuts" role="group" aria-label="Shell directories">
           <button type="button" data-command="home" aria-label="Go to home directory"><span aria-hidden="true">~</span><small dir="auto"></small></button>
@@ -91,7 +91,7 @@
       </div>
       <section id="terminal-panel" class="terminal-panel workspace-leaf" aria-label="Terminal" hidden>
         <div class="resize-handle terminal-resize" role="separator" aria-label="Resize terminal"></div>
-        <header class="pane-header"><span><select id="terminal-interface" aria-label="Choose terminal interface"><option value="terminal">Terminal</option><option value="initial">Initial</option></select> <small id="terminal-cwd"></small></span><div><span class="sync-label" id="shell-state">↔ Files</span><button data-command="terminal-bottom" title="Dock terminal below document">Dock below</button><button data-command="expand-terminal" title="Expand terminal (Ctrl+Shift+B)" aria-label="Expand terminal">⛶</button><button data-command="toggle-terminal" title="Hide terminal" aria-label="Hide terminal">×</button></div></header>
+        <header class="pane-header"><span><select id="terminal-interface" aria-label="Choose terminal interface"><option value="terminal">Terminal</option><option value="initial">Initial</option></select> <small id="terminal-cwd"></small></span><div><span class="sync-label" id="shell-state">↔ Files</span><button data-command="add-name">Add name</button><button data-command="places">Places</button><button data-command="terminal-bottom" title="Dock terminal below document">Dock below</button><button data-command="expand-terminal" title="Expand terminal (Ctrl+Shift+B)" aria-label="Expand terminal">⛶</button><button data-command="toggle-terminal" title="Hide terminal" aria-label="Hide terminal">×</button></div></header>
         <div id="terminals"></div><div id="terminal-initial" hidden></div>
       </section>
     </main>

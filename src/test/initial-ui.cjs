@@ -59,9 +59,8 @@ module.exports=async function initialUI(page,artifacts) {
   assert.doesNotMatch(await dialog.locator('.initial-grid-output').textContent(), /Edited on touch/);
   assert.equal(await dialog.locator('[data-composer]').count(),0);
   await page.screenshot({path:path.join(artifacts,'initial-shelf.png')});
-  // Create an alias using only glyph and action pickers, then train a mark.
-  await dialog.locator('[data-options] summary').click();
-  await dialog.locator('[data-tool="alias"]').click(); await press('glyph');
+  // Edit a Letter with the glyph and action pickers, then train a mark.
+  await page.evaluate(() => window.YHWH.run('initial-new')); await press('glyph');
   await dialog.locator('[data-alphabet="Greek"]').click();
   await dialog.locator('[data-glyph="1"]').click();
   await dialog.locator('summary').click();
@@ -165,7 +164,8 @@ module.exports=async function initialUI(page,artifacts) {
   assert.equal(await page.evaluate(()=>window.YHWH.active().cwd),'/initial-live-test');
   await page.evaluate(()=>window.YHWH.initial.run('chroot --leave'));
   await page.evaluate(()=>window.YHWH.run('mobile-connect'));
-  assert.match(await page.locator('#mobile-dialog').textContent(),/not authorize|not connected|still to come/);
+  assert.match(await page.locator('#mobile-dialog').textContent(), /codex login/);
+  assert.match(await page.locator('#mobile-dialog').textContent(), /offline workspace help/);
   await page.screenshot({path:path.join(artifacts,'initial-connect.png')});
   await page.locator('#mobile-dialog header button').click();
   // Recreate bridge and WebView: aliases, gestures and ordinary ~/bin files survive.

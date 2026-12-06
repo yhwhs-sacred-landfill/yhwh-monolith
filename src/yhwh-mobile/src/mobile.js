@@ -1,6 +1,7 @@
 import { showWorkspaceDialog } from '../../yhwh-default/src/preview-dialog.js';
 import { fileIcons } from '../../yhwh-default/src/file-icons.js';
 import { HOME, legacyPath, normalize } from './bridge.mjs';
+import { mountGuide } from '../../lib/nsh.cjs';
 import { undo, redo } from '@codemirror/commands';
 
 const escape = value => String(value).replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
@@ -122,8 +123,8 @@ export function installMobile(app, storage) {
     <button data-command="mobile-back" aria-label="Back">
       <span class="mobile-nav-icon" aria-hidden="true">${fileIcons.back}</span><small>Back</small>
     </button>
-    <button data-command="mobile-create" aria-label="Create or find note">
-      <span class="mobile-nav-icon" aria-hidden="true">${fileIcons.newFile}</span><small>Note</small>
+    <button data-command="add-name" aria-label="Add name">
+      <span class="mobile-nav-icon" aria-hidden="true">${fileIcons.newFile}</span><small>Add name</small>
     </button>
     <button data-command="logos">
       <span class="mobile-nav-icon shell-icon" aria-hidden="true">~ $</span><small>logos</small>
@@ -202,11 +203,11 @@ export function installMobile(app, storage) {
     }
     return content;
   }
-  command('mobile-create', 'Create or find note', () => menu('Create or find note', [['New note', 'new-file'], ['Find a file', 'open-file'], ['New folder', 'new-directory'], ['Make new universe', 'universe-new'], ['Import files…', 'mobile-import']]));
   command('mobile-actions', 'Mobile menu', () => {
     const locations = android ? [[sharedLabel(), 'mobile-shared-storage'], ['App files', 'mobile-app-files']]
       : ios ? [['Open folder…', 'mobile-open-folder']] : [];
-    menu('YHWH', [...locations, ['Talk to YHWH', 'chat'], ['Shell directories (~ . @ /)', 'shell-directory-help'], ['Use folder as /', 'mobile-root'], ['Leave folder root', 'leave-world'], ['Commands', 'palette'], ['Settings', 'settings'], ['Help and shortcuts', 'help'], ['Keyboard bindings', 'hotkeys'], ['In the margins', 'margins'], ['Inbox', 'inbox'], ['Import files…', 'mobile-import'], ['Export or share file…', 'mobile-share'], ['Files and backups', 'mobile-guide']]).append(merchShortcut);
+    const leave = app.active().worldRoot ? [['Leave folder root', 'leave-world']] : [];
+    menu('YHWH', [...locations, ['Places', 'places'], ['Find a file', 'open-file'], ['Talk to YHWH', 'chat'], ['Shell directories (~ . @ /)', 'shell-directory-help'], ...leave, ['Commands', 'palette'], ['Settings', 'settings'], ['Help and shortcuts', 'help'], ['Keyboard bindings', 'hotkeys'], ['In the margins', 'margins'], ['Inbox', 'inbox'], ['Import files…', 'mobile-import'], ['Export or share file…', 'mobile-share'], ['Files and backups', 'mobile-guide']]).append(merchShortcut);
   });
   command('mobile-guide', 'Mobile files and backups', () => {
     const location = android
@@ -223,25 +224,23 @@ export function installMobile(app, storage) {
   for (const id of ['edit-fan-mail', 'edit-sinai', 'edit-horeb', 'edit-help-copy']) {
     command(id, 'Edit application source copy (desktop)', () => app.notice('Edit the application source in the desktop checkout, then rebuild the apps.'));
   }
-  command('mobile-connect', 'Connect YHWH · Codex account guide', () => {
-    const dialog = sheet('Bring YHWH along'), content = dialog.querySelector('.mobile-sheet-content');
-    content.innerHTML = `<div class="mobile-connect-hero"><span>א</span><h3>Same Abe. Same account.</h3><p>Your Initial works offline. For AI help, use your OpenAI account with Codex.</p></div><p class="mobile-connection-state">Setup guide · this app is not connected to Codex yet</p><ol class="mobile-connect-steps"><li><strong>Sign in on your phone</strong><p>Open ChatGPT in your browser and sign in with the account you use for Codex. That session stays in the browser.</p><button data-connect="account">Open ChatGPT sign-in ↗</button></li><li><strong>Give Codex a place to work</strong><p>On your development computer, run <code>codex login</code>. If its browser cannot open, run <code>codex login --device-auth</code>, then open its link on this phone and enter the one-time code. Device login may need enabling in account or workspace security settings.</p><button data-connect="copy">Copy device-login command</button><button data-connect="auth">Official sign-in guide ↗</button></li><li><strong>Take the work with you</strong><p>Open the ChatGPT mobile app’s Remote interface, where available for your account and host, to choose a connected computer and project. YHWH’s local phone files are separate; use Export or share to hand a saved file to another app.</p><button data-connect="remote">Mobile Codex guide ↗</button></li></ol><p>Signing in elsewhere does not authorize this app or synchronize its files. A direct YHWH service connection is still to come. No passwords or tokens are requested here.</p><button data-connect="share">Export or share current file</button>`;
-    content.querySelector('h3').textContent = app.address('Same Abe. Same account.');
-    const links = { account: 'https://chatgpt.com', auth: 'https://learn.chatgpt.com/docs/auth', remote: 'https://developers.openai.com/blog/mastering-codex-remote-for-engineering' };
-    for (const button of content.querySelectorAll('[data-connect]')) button.onclick = async () => {
-      try {
-        const action = button.dataset.connect;
-        if (action === 'copy') { await window.yhwh.call('clipboard:text', 'codex login --device-auth'); app.notice('Copied. Run this on your development computer.'); }
-        else if (action === 'share') { dialog.close(); await app.run('mobile-share'); }
-        else await window.yhwh.call('external', links[action]);
-      } catch (error) { app.notice(error.message); }
-    };
+  command('mobile-connect', 'Desktop chat guide', () => {
+    const dialog = sheet('Talk to YHWH on your computer');
+    const content = dialog.querySelector('.mobile-sheet-content');
+    const guide = document.createElement('div');
+    content.append(guide);
+    mountGuide(guide, 'Talk with an agent')?.focus();
+    const share = document.createElement('button');
+    share.type = 'button';
+    share.textContent = 'Export or share current file';
+    share.onclick = () => { dialog.close(); app.run('mobile-share'); };
+    content.append(share);
   });
+  command('chat-help', 'Chat in the terminal · help', () => app.run('mobile-connect'));
   command('leave-world', 'Leave folder root', async () => {
     const tab = app.active(); Object.assign(tab, await window.yhwh.call('world:leave', tab.id));
     tab.history = [tab.cwd]; tab.historyIndex = 0; await app.navigate(tab.cwd);
   });
-  command('mobile-root', 'Use this folder as /', () => app.run('root-set'));
   command('mobile-share', 'Export or share file', () => app.active().file ? window.yhwh.call('file:external', app.active().file.path, { shareOnly: true }) : app.notice('Open and save a file first.'));
   command('mobile-import', 'Import files from device', () => {
     const input = document.createElement('input'); input.type = 'file'; input.multiple = true;

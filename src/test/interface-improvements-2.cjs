@@ -90,13 +90,13 @@ exports.moves = async function ({ page, directory, artifacts, touch = false }) {
   await row('note.md').waitFor();
   let cdp;
   if (touch) cdp = await page.context().newCDPSession(page);
-  async function drag(from, to) {
-    if (!touch) return from.dragTo(to);
+  async function drag(from, to, targetPosition) {
+    if (!touch) return from.dragTo(to, { targetPosition });
     const a = await from.boundingBox(), b = await to.boundingBox();
-    const point = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    const point = (box, position) => ({ x: box.x + (position?.x ?? box.width / 2), y: box.y + (position?.y ?? box.height / 2) });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(a)] });
     await page.waitForFunction(() => document.querySelector('#file-list.dragging-files'));
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(b)] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(b, targetPosition)] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   }
   const exists = filename => page.evaluate(async filename => { try { await window.yhwh.call('path:stat', filename); return true; } catch { return false; } }, filename);
@@ -143,7 +143,17 @@ exports.moves = async function ({ page, directory, artifacts, touch = false }) {
   assert.equal(await page.evaluate(async filename => (await window.yhwh.call('file:read', filename)).content, movedNote), 'Nested draft');
   await page.evaluate(() => window.YHWH.run('close-tab'));
   await page.evaluate(id => document.querySelector(`#tabs [data-tab="${id}"]`).click(), originalId);
-  await drag(row('note.md'), page.locator('#file-list'));
+  // The center of the list can land on a file or folder row.
+  const list = page.locator('#file-list');
+  const blank = await list.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    const x = Math.floor(element.clientWidth / 2);
+    for (let y = element.clientHeight - 4; y >= 0; y -= 4) {
+      if (document.elementFromPoint(bounds.left + x, bounds.top + y) === element) return { x, y };
+    }
+    throw new Error('The file list has no visible background to drop onto.');
+  });
+  await drag(row('note.md'), list, blank);
   await page.waitForFunction(filename => window.YHWH.active().file.path === filename, root + '/note.md');
   assert.equal(await exists(destination + '/note.md'), false);
   await page.screenshot({ path: path.join(artifacts, 'file-drag.png') });

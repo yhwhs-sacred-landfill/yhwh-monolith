@@ -6,6 +6,17 @@ first. Use **Terminal ▾ → Initial** in the terminal header to switch, or ope
 **Initial** from the command palette. The desktop shell keeps running while the
 tile surface is visible.
 
+**Add name** creates a place or a thing. A civilized place has `bin`, `lib`,
+and `etc`. An anarchic place is an ordinary directory. A thing can be a plain
+file, a scoped name, or one Bash definition with entries in all three
+directories. **Places** shows the enabled prefixes. Create from the picker
+or type the kind, type, and name directly.
+
+```sh
+add name place civ Workshop
+add name thing all greet
+```
+
 | Section | Unix equivalent | Contents |
 | --- | --- | --- |
 | Atomics | `/bin` | Small commands for files and text |
@@ -90,7 +101,7 @@ reparses that output as executable syntax. `$HOME`, `$PWD`, `$PATH`, `$1`…`$9`
 and `$@` are supported. `$@` is a single text argument in this initial dialect.
 There is no globbing, control flow, job control or process shell.
 
-Implemented Atomics: `pwd`, `cwat`, `un`, `ls`, `cd`, `mkdir`, `touch`, `cat`, `echo`, `cp`,
+Implemented Atomics: `pwd`, `cwat`, `ls`, `cd`, `mkdir`, `touch`, `cat`, `echo`, `cp`,
 `mv`, `trash`, `grep`, `sort`, `head`, `wc`, `view`, `fm`, `open`, `chroot`,
 `help` and `man`. `?`, `help COMMAND` and `COMMAND --help` describe commands.
 `grep` performs literal case-insensitive matching. `cat` reads saved UTF-8
@@ -122,23 +133,21 @@ where `PREFIX` and the path helpers can be set. A profile can opt in to a
 working directory hook with `yhwh_cd` or `yhwh_cd_rc`.
 
 `cwat --reload` reloads the profile. The Files bookmark is independent of
-shell startup and command lookup. The Linux guest uses its own
-`/etc/yhwh/profile` and installation directories.
+shell startup and command lookup. On mobile, the Initial looks for its
+scripts in its own `/bin` and then in the `bin` directories of enabled places.
 
 ## Folder roots and AI setup
 
 `chroot FOLDER` makes that directory appear as `/` for the current tab.
-`chroot --leave`, the live view’s **Leave /** button, or the mobile menu’s
-**Leave folder root** action restores the workspace. Navigation cannot climb
+`chroot --leave`, the live view’s **Leave /** button, or **Leave folder root**
+in the mobile menu restores the workspace. Navigation cannot climb
 out of this view. This is a navigation convention, not OS confinement or new
 permissions. Mobile Man/God choices create ordinary `Worlds/Man` and
 `Worlds/God` folders; desktop mount overlays are not copied to phones.
 
 On mobile, **Talk to YHWH** provides offline help about the current folder,
-notes, files and Logos. **Connect Codex** opens the sign-in and remote workflow
-guide. Desktop uses its existing Codex conversation. The official guides are
-[authentication](https://learn.chatgpt.com/docs/auth) and
-[mobile Codex](https://developers.openai.com/blog/mastering-codex-remote-for-engineering).
+notes, files and Logos. **Desktop chat guide** explains how to start Codex
+in a terminal on your computer. See [Chat in the terminal](presence.md#chat-in-the-terminal).
 
 ## Invariants
 

@@ -28,8 +28,7 @@ view’s root as home. The Obsidian navigator uses the vault root as home.
 
 The **…** menu assigns the selected folder, or the current folder when none
 is selected. `cd` updates only `.`. Setting `@` preserves `.` and `/`. A new
-tab starts with `@` set to its opening directory. The `/` setter opens the
-universe mode picker for the selected directory.
+tab starts with `@` set to its opening directory. The `/` setter opens the selected directory as a folder root.
 
 `cwat` prints `@`; `cwat DIRECTORY` sets it. `cd @` and `cd @/subdir`
 work in the tab shell and the Initial. **Confirm bookmark changes** asks for
@@ -49,87 +48,52 @@ printf '%s\n' "$1"
 Reopen the menu to pick up changes. Android and iOS read `.txt` actions from
 `/.yhwh/etc/folder-menu` under the app storage root.
 
-## Universes
+## Places and names
 
-Use **un** in Files to create or enter a universe, open it as `/`, see
-templates, or open a provider. **new** defaults to an ordinary empty directory.
-**cd** enters any directory. **go** opens a separate tab rooted
-there. With no folder selected, use the current directory. The bundled
-**Empty** and **Lord workshop** templates still create their historical
-`.@` files and work offline.
+Open **Add name** from Files or the Initial. Choose **Place** to make a
+directory. A civilized place starts with `bin`, `lib`, and `etc`. An
+anarchic place starts empty. A custom place records its architecture in
+`.arch`.
 
-On desktop, the ordinary directory template calls `un nu` using `un` from
-PATH. When no executable is found, YHWH clones the configured Lord repository
-into its user cache. **Settings → Advanced → Lord repository** sets the fallback
-source. `YHWH_LORD_IS` takes precedence and the default is
-`https://github.com/thedynamiclinker/lord`. The fallback runs on Unix hosts with
-Git and Python 3. Windows uses a native `un` on PATH when available and otherwise creates the directory locally. Android and iOS create ordinary directories in app storage.
+Choose **Thing** to make a plain file or a name. A plain file goes in the
+working directory. Use **Bin** for commands, **Lib** for imports scoped by
+language, **Etc** for named text, or enter a custom type to use a directory
+of that name. **All** opens a Bash function under `lib/bash` and adds a
+same-named command in `bin` and source entry in `etc`.
 
-Export `UNPATH` in `~/.bshrc` to find provider directories. Export `UNROOT` if
-each provider should follow the current directory relative to a common
-root. In **Files → un → Providers**, open a provider at `...` or preview
-files available to bring down. In the tab shell, type `dn`, `up`, `o`, or
-`@ cat FILE`. These actions use Lord’s provider protocol and the live shell
-environment.
+Use **Places** to enable a civilized place for discovery. On Unix, the list
+is in `${PREFIX_FILE:-$HOME/.config/root/prefixes}`, one absolute path per
+line. On desktop and mobile, **Find names** searches the enabled places
+by basename in `bin`, `lib`, or `etc`. The Root Enterprise checkout
+and `${PREFIX:-$HOME/.global}` are the Unix
+defaults. An empty file enables no prefixes. Bash sessions read the file
+through Root Enterprise’s `etc/bashrc`. The embedded shell looks in the
+containing Root Enterprise checkout or `~/src/root`; set
+`YHWH_ROOT_BASHRC` to point to another copy. In an ordinary Bash session,
+source that file and use `load_prefixes` after editing the profile.
 
-```sh
-yhwh un ls
-yhwh un new work
-un cd work
-yhwh un new workshop --template workshop
-un cd workshop
-yhwh un new ../alpine --template alpine
-yhwh un new ../from-docker-hub --from docker.io/library/alpine:latest
-yhwh un go ../alpine --mount "$PWD" --mount-rw "$HOME/scratch" --sudo
-yhwh un go ../alpine --native
+```bash
+add_prefix "$HOME/work"       # enable in this shell
+import path                  # source the first lib/bash/path.sh in $PREFIXES
+del_prefix "$HOME/work"
+yhwh name create . place civ work
+yhwh name create work thing all hello
+yhwh name enable work        # save in the prefix profile
+load_prefixes                # apply the saved profile to this shell
 ```
 
-On Linux, OCI imports use **Skopeo** and **umoci**. They download and unpack a
-root filesystem for the host architecture without starting the image's
-entrypoint. Specify a tag or SHA-256 digest to select an image version. The
-Alpine, Nix, Gentoo and Arch choices add lord commands from `$YHWH_LORD_DIR/bin`,
-`~/src/lord/bin`, or the directory containing `lord` on PATH. The Debian YHWH
-choice includes Node and adds the YHWH CLI and its prefix files. Guest
-interpreters and model providers follow the guest's own installation and login
-setup. `lord` uses Bash, and `un` uses Python 3.
+`add_bin`, `add_lib`, and `add_etc` and their `del_*` counterparts take
+directories. `PREFIX_PATHS` defaults to `bin:lib:etc`; omit a category to
+skip its search-path additions. Enabled prefixes always expose `lib/bash`.
+`up bin lib etc` finds enclosing places and `dn bin lib etc` finds
+descendants. Use `--from DIRECTORY` to start elsewhere.
 
-**Folder view** uses a directory as `/` for the app’s file navigation. It
-works for ordinary directories, including the Android and iOS app workspace. A desktop terminal in a folder tab is an
-ordinary host shell. The Initial’s `chroot DIRECTORY` sets the folder root in
-the current tab and `chroot --leave` returns to the previous directory.
-
-The Linux guest mode uses **Bubblewrap** and runs `/bin/sh` by default. It accepts an accessible Linux root directory. Use `-- /absolute/command`
-to run another guest command. Outer paths appear by basename under `/mnt/host`.
-Use `--mount` for read-only access and `--mount-rw` to let the guest change a
-host file or directory. Relative paths resolve from the outer working directory.
-Mounts belong to the session. Use `--network` to share host networking.
-`--sudo` permits a retry after an unprivileged namespace failure. This route
-requires system-installed Bubblewrap, util-linux `unshare` and sudo. The guest
-root identity maps to the invoking user, and sudo authenticates on the terminal.
-Imported shell settings are available inside the guest. The host skips imported
-directory prefixes.
-
-**System chroot (sudo)** or `--native` calls Linux’s system `chroot`, using sudo
-for an unprivileged caller. It requires a runnable guest shell and executes
-guest code as root. Use a root filesystem you trust. Mounts and networking
-use the host’s existing setup. The native terminal has its own working directory
-and accepts direct terminal input.
+Mobile creates and opens the same ordinary files and keeps its enabled places
+inside app storage. Bash and executable commands use the Unix host.
 
 The Man and God file views open the checkout’s `mnt/roots` and `mnt/sinai`
-with shared files from `mnt/we`. These directories can be browsed before they
-have a Linux shell. The separately built system from `make world` lives at
-`/mnt/sinai`.
-
-Shaddai offers `un` in Files and Commands. Its `:` prompt accepts the same
-commands and passes other input to the running shell. The Obsidian plugin uses
-its vault for offline starters.
-On Linux it delegates OCI imports and the Go dialog to the installed `yhwh`
-command. Company and THWH open the shared desktop workflow from **File →
-Universes**. Android and iOS create and browse offline starter directories
-inside the app workspace. OCI import and guest process execution require the Linux host.
-
-The shell runs `up` and `dn` from PATH with ordinary arguments and streams.
-`yhwh un` passes recipe subcommands through to the installed `un`.
+with shared files from `mnt/we`. The separately built system from
+`make world` lives at `/mnt/sinai`.
 
 ## Editing keys
 

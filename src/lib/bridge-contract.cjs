@@ -10,7 +10,7 @@ const callChannels = [
   'external', 'mail', 'words:read', 'offering:piece', 'window:close', 'verse:catalog', 'verse:chapter', 'verse:get',
   'verse:random', 'verse:commentary', 'keys:run', 'keys:shell', 'keys:save',
   'terminal:open', 'terminal:close', 'terminal:run', 'shell:prefix', 'shell:covenant',
-  'universe:create', 'universe:cancel', 'universe:cd', 'universe:go', 'exodus:first-root',
+  'name:create', 'prefix:list', 'prefix:set', 'exodus:first-root',
 ];
-const eventChannels = ['command', 'open', 'terminal', 'navigation', 'anchor-changed', 'directory-changed', 'app-changed', 'error'];
+const eventChannels = ['command', 'open', 'terminal', 'navigation', 'anchor-changed', 'directory-changed', 'error'];
 module.exports = { callChannels, eventChannels };

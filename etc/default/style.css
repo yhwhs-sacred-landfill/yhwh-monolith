@@ -68,10 +68,13 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 .pane-header > div { display: flex; align-items: center; }
 .pane-header button { padding: 4px 6px; font-size: 15px; }
 .file-manager .pane-header { padding-inline: 14px 8px; font-weight: 600; color: var(--text); }
-.universe-form p { margin-block: 0 14px; overflow-wrap: anywhere; }
-.universe-form textarea { min-height: 4em; }
-.universe-form .universe-options { display: grid; gap: 9px; }
-.universe-form [role="alert"] { color: var(--red, #d89191); }
+.names-form p { margin-block: 0 14px; overflow-wrap: anywhere; }
+.names-form [role="alert"] { color: var(--red, #d89191); }
+.names-form [role="alert"]:empty { display: none; }
+.place-list { display: grid; gap: 6px; margin-bottom: 16px; }
+.place-kinds { display: flex; gap: 4px; margin-bottom: 14px; }
+.place-row { display: flex; align-items: center; gap: 5px; }
+.place-row code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .navigation-buttons { display: flex; align-items: center; margin: 4px 8px 8px; gap: 2px; }
 .file-control-icon { display: block; flex: none; }
 .file-manager [data-file-icon] {
@@ -81,7 +84,7 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 .file-manager button:is(:hover, [aria-pressed='true']) { color: var(--purple); background: var(--purple-bg); }
 .navigation-buttons > button { flex-shrink: 0; }
 .navigation-buttons > [data-file-icon] { width: 26px; }
-.universe-control { padding-inline: 6px; font: .8125rem ui-monospace, monospace; white-space: nowrap; color: var(--purple); }
+.places-control { padding-inline: 6px; font: .8125rem ui-monospace, monospace; white-space: nowrap; color: var(--purple); }
 #location-form { position: relative; flex: 1; min-width: 0; font: .8125rem ui-monospace, monospace; }
 #location { width: 100%; background: var(--panel); padding: 6px 7px 6px 19px; color: var(--text); }
 #location-form:not(:focus-within) #location { color: transparent; }

@@ -19,6 +19,7 @@ import { Atlas, ATLAS } from './atlas';
 import { installHotkeys } from './hotkeys';
 import { NHS, NHSView } from './nhs';
 import { createSeed, hostOnly, seeds, universeName } from '../../lib/universe-seeds.cjs';
+import { mountGuide } from '../../lib/nsh.cjs';
 
 export default class YHWH extends Plugin {
   settings!: Settings;
@@ -83,7 +84,7 @@ export default class YHWH extends Plugin {
       ['new-folder', ui("new-folder-in-current-folder"), () => this.newFolder()],
       ['universe-new', 'Nu · Make new universe', () => this.universeDialog()],
       ['universe-enter', 'Cd · Enter universe', () => this.enterUniverse(this.folder)],
-      ['universe-go', 'Go · Chroot universe', () => this.chrootUniverse(this.folder)],
+      ['universe-go', 'Open folder as / in YHWH', () => this.openFolderView(this.folder)],
       ['cvnt', 'cvnt · Covenant · Open a root shell', () => {
         if (!Platform.isDesktopApp) throw new Error('Covenant needs a Unix terminal with system sudo.');
         const covenant = require('../../lib/cvnt.cjs') as { open(): Promise<void> };
@@ -95,6 +96,7 @@ export default class YHWH extends Plugin {
       ['upgrades', 'Upgrade YHWH', () => this.upgrades()],
       ['hotkeys', 'Keyboard bindings', () => this.hotkeys?.open()],
       ['help', ui("help-and-about"), () => this.help()],
+      ['nsh-guide', 'NSH guide', () => this.nshGuide()],
     ];
     for (const [id, name, callback, key] of commands) this.addCommand({ id, name,
       ...(key ? { hotkeys: [{ modifiers: ["Ctrl" as const], key }] } : {}),
@@ -355,10 +357,10 @@ export default class YHWH extends Plugin {
     this.anchor = directory;
     this.changed();
   }
-  async chrootUniverse(directory: string, raw = false) {
+  async openFolderView(directory: string) {
     const adapter = this.linuxAdapter;
     if (!adapter) throw new Error(hostOnly);
-    await this.hostCommand(['open', 'default', '--open', adapter.getFullPath(directory), raw ? '--universe=root' : '--universe=go']);
+    await this.hostCommand(['open', 'default', '--open', adapter.getFullPath(directory), '--folder-root']);
   }
   universeDialog() {
     const modal = new Modal(this.app), form = modal.contentEl.createEl('form', { cls: 'yhwh-universe-form' });
@@ -608,6 +610,7 @@ export default class YHWH extends Plugin {
     const modal = new Modal(this.app);
     modal.titleEl.setText(ui("yhwh-help-and-about"));
     const el = modal.contentEl; this.decorate(el);
+    button(el, 'NSH guide', 'Open the NSH guide', () => { modal.close(); this.nshGuide(); });
     el.createEl('p', { text: ui("navigate-with-the-left-pane-use-alt-to-go-up-and") });
     el.createEl('p', { text: ui("the-console-understands-help-pwd-ls-cd-open-new-") });
     this.copyBlock(el, 'about');
@@ -623,6 +626,12 @@ export default class YHWH extends Plugin {
     button(future, ui("open-3d-directory"), ui("open-local-3d-directory"), () => { modal.close(); this.run(() => this.show(ATLAS)); });
     if (this.configErrors.length) el.createEl('pre', { text: this.configErrors.join('\n'), cls: 'yhwh-errors' });
     modal.open();
+  }
+  nshGuide() {
+    const modal = new Modal(this.app).setTitle('NSH · YHWH');
+    const heading = mountGuide(modal.contentEl);
+    modal.open();
+    heading?.focus();
   }
   emails() {
     const modal = new Modal(this.app);

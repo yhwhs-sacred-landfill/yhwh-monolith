@@ -16,7 +16,7 @@ const promptOptions = {
 };
 const desktopOptions = {
   '--theme': ['genesis', 'exodus', 'nietzsche', 'dawkins'], '--open': 'file', '--cwd': 'directory',
-  '--universe': 'directory', '--tab': 'text', '--desktop-launch': null,
+  '--folder-root': null, '--tab': 'text', '--desktop-launch': null,
 };
 const filesystem = {
   create: ['file', { '--content': 'text', '--overwrite': null, '--open': null }],
@@ -145,6 +145,16 @@ async function suggestion(words, { interfaces, commands, prompts, tabs }) {
   }
   if (interfaces.includes(command)) return interfaceArgs(command, args);
   if (Object.hasOwn(filesystem, command)) return fileArgs(command, args);
+  if (command === 'name') {
+    if (!args.length) return choices([...help, 'create', 'prefixes', 'enable', 'disable']);
+    const [action, ...values] = args;
+    if (action === 'create') {
+      return options(values, ['directory', ['place', 'thing'],
+        values.filter(value => value !== '--json')[1] === 'place' ? ['civ', 'none'] : ['plain', 'bin', 'lib', 'etc', 'all']],
+        { '--json': null });
+    }
+    return options(values, action === 'enable' || action === 'disable' ? ['directory'] : [], { '--json': null });
+  }
   if (['nu', 'cd', 'go'].includes(command)) return universeArgs(command, args);
   if (command === 'un') {
     if (!args.length) return choices([...help, 'new', 'cd', 'go', 'ls', 'providers', 'open', 'switch', 'close', 'dn', 'up', '@', 'clone', 'export', 'path', 'list']);

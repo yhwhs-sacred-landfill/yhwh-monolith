@@ -9,12 +9,11 @@ const files = require('../../lib/files.cjs');
 const { ruleFile, feedbackFile, languageRuleLine, languageFeedbackLine } = require('../../lib/editor-language.mjs');
 const { resolveConfig, configLocations, userDirectory, saveSettings, ancestors, settingsFile } = require('./config.cjs');
 const keys = require('../../lib/keys.cjs');
-const { freeEnergy, levelAt } = require('../../lib/levels.cjs');
+const { levelAt } = require('../../lib/levels.cjs');
 const { mail } = require('./mail.cjs');
 const { pieceOfferingDraft } = require('../../lib/mail-message.cjs');
-const { chat, guestChat } = require('./chat.cjs');
+const { chat, interactiveCommand, interactiveInstructions } = require('./chat.cjs');
 const { isSamuelRuntime } = require('../../lib/runtime-mode.cjs');
-const { publish } = require('../../lib/prompt-cli.cjs');
 const { userPrefix, initPrefix, installPath } = require('../../lib/user-prefix.cjs');
 const { installPaths } = require('../../lib/installation.cjs');
 const { bshrcStatus, installBshrc } = require('../../lib/bshrc.cjs');
@@ -22,15 +21,15 @@ const paths = require('../../lib/paths.cjs');
 const tabAnchor = require('../../lib/tab-anchor.cjs');
 const { openWindow } = require('../../lib/tab-sessions.cjs');
 const folderMenu = require('./folder-menu.cjs');
-const universes = require('../../lib/universes.cjs');
-const { universeName } = require('../../lib/universe-seeds.cjs');
+const { createName } = require('../../lib/names.cjs');
+const { listPrefixes, setPrefix } = require('../../lib/prefixes.cjs');
 const { firstRoot } = require('./exodus.cjs');
 const { ghosttyAppearance } = require('./terminal-appearance.cjs');
 
 const root = path.join(__dirname, '..');
 const worlds = require('./worlds.cjs');
 
-async function executableNames(directory, resolve = filename => filename) {
+async function executableNames(directory) {
   const entries = await fs.readdir(directory, { withFileTypes: true }).catch(error => {
     if (['ENOENT', 'ENOTDIR'].includes(error.code)) return [];
     throw error;
@@ -38,7 +37,7 @@ async function executableNames(directory, resolve = filename => filename) {
   const names = await Promise.all(entries.map(async entry => {
     if (!entry.isFile() && !entry.isSymbolicLink()) return null;
     try {
-      const filename = await resolve(path.join(directory, entry.name));
+      const filename = path.join(directory, entry.name);
       await fs.access(filename, constants.X_OK);
       if (entry.isFile() || (await fs.stat(filename)).isFile()) return entry.name;
     } catch {}
@@ -63,7 +62,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     const rows = [...order].flatMap(id => {
       const focus = focuses.get(id);
       return focus?.anchor ? [{
-        id, cwd: focus.cwd, anchor: focus.anchor.filename, ...(focus.guest && { root: focus.guest.cwd }),
+        id, cwd: focus.cwd, anchor: focus.anchor.filename,
       }] : [];
     });
     try { windowSession.update(rows, activeTab); }
@@ -87,7 +86,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
         filename = home;
       }
     }
-    return { path: path.resolve(cwd, filename || cwd), tab: flag(argv, '--tab'), theme: flag(argv, '--theme'), warning, universe: flag(argv, '--universe') };
+    return { path: path.resolve(cwd, filename || cwd), tab: flag(argv, '--tab'), theme: flag(argv, '--theme'), warning, ...(argv.includes('--folder-root') && { folderRoot: true }) };
   }
 
   async function configFor(target) {
@@ -145,47 +144,6 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     } finally { await handle.close(); }
   }
 
-  function refreshApp(reloadPlugins = false) {
-    configCache.clear();
-    send('app-changed', { reloadPlugins });
-    return { refreshing: true };
-  }
-
-  async function agentAction(focus, tabId, directory, action, args) {
-    if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Provide an app action with a JSON object.');
-    if (action === 'app.refresh') return refreshApp(true);
-    if (action === 'app.open') {
-      if (typeof args.path !== 'string' || !args.path) throw new Error('Provide a path.');
-      const filename = path.resolve(directory, args.path);
-      await fs.stat(filename);
-      send('open', { path: filename, tab: focuses.get(tabId)?.worldRoot ? undefined : tabId });
-      return { opening: filename };
-    }
-    if (action === 'settings.set') {
-      const { values, scope = focus.cwd } = args;
-      if (!values || typeof values !== 'object' || Array.isArray(values) || !Object.keys(values).length ||
-          Object.values(values).some(value => !['string', 'number', 'boolean'].includes(typeof value)) ||
-          typeof scope !== 'string' || !path.isAbsolute(scope)) throw new Error('Provide settings values and an absolute scope.');
-      if (Object.hasOwn(values, 'plugins')) {
-        const plugins = JSON.parse(values.plugins);
-        if (!Array.isArray(plugins) || plugins.some(item => typeof item !== 'string')) throw new Error('Plugins must be a JSON array of paths.');
-      }
-      await saveSettings(values, scope, configOptions);
-      refreshApp();
-      return { saved: Object.keys(values), scope };
-    }
-    const config = await configFor(focus.cwd);
-    if (action === 'settings.get') {
-      const keys = args.keys;
-      if (keys !== undefined && (!Array.isArray(keys) || keys.some(key => typeof key !== 'string'))) throw new Error('Provide an array of setting names.');
-      return { directory: focus.cwd, configDirectory: config.userDirectory, files: config.files,
-        ...(keys ? { values: Object.fromEntries(keys.map(key => [key, Object.hasOwn(config.values, key) ? config.values[key] : null])) } : { keys: Object.keys(config.values).sort() }) };
-    }
-    if (action === 'mail.status') return { selfAddressConfigured: Boolean(config.values.mail_self), transportConfigured: Boolean(config.values.mail_transport) };
-    if (action === 'mail.send' || action === 'mail.draft') return mail(action.slice(5), args, { config, directory, openExternal: url => shell.openExternal(url) });
-    throw new Error('Unknown app action.');
-  }
-
   async function watchDirectory(focus) {
     focus.watcher?.close();
     clearTimeout(focus.watchTimer);
@@ -207,14 +165,13 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     focus.cwd = directory;
     publishTabs();
     await watchDirectory(focus);
-    if (!fromShell && focus.terminalId && !focus.guest?.native) {
-      const cwd = focus.guest ? '/' + path.relative(focus.guest.cwd, directory) : await worlds.physical(focus, directory);
-      host.send({ type: 'cd', id: focus.terminalId, cwd });
+    if (!fromShell && focus.terminalId) {
+      host.send({ type: 'cd', id: focus.terminalId, cwd: await worlds.physical(focus, directory) });
     }
-    const config = await configFor(focus.guest ? userDirectory() : directory);
+    const config = await configFor(directory);
     return { worldRoot: focus.worldRoot || null, worldName: focus.worldName || null,
-      samuel: samuel || Boolean(focus.guest), guestMode: focus.guest ? (focus.guest.native ? 'native' : 'bubblewrap') : null,
-      systemRoot: focus.guest?.cwd || path.parse(directory).root, cwd: directory, entries: await worlds.list({ ...focus, cwd: directory }, config.values.show_hidden === 'true'), config };
+      samuel,
+      systemRoot: path.parse(directory).root, cwd: directory, entries: await worlds.list({ ...focus, cwd: directory }, config.values.show_hidden === 'true'), config };
   }
 
   async function accessAnchor(id, directory) {
@@ -223,7 +180,6 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     if (directory === undefined) return tabAnchor.read(focus.anchor.filename);
     if (typeof directory !== 'string' || !path.isAbsolute(directory)) throw new Error('Choose an existing directory for @.');
     const anchor = path.resolve(directory);
-    if (focus.guest && worlds.directory(focus, anchor) !== anchor) throw new Error('Choose a directory inside the current /.');
     const target = worlds.directory(focus, anchor) === anchor ? await worlds.physical(focus, anchor) : anchor;
     if (!(await fs.stat(target).catch(() => null))?.isDirectory()) throw new Error(`Choose an existing directory for @. ${anchor}`);
     if (focuses.get(id) !== focus) throw new Error('That tab has closed.');
@@ -233,7 +189,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
 
   async function sourcePath(filename) {
     const focus = [...focuses.values()].find(item => {
-      const root = item.guest?.cwd || (item.worldName !== 'folder' && item.worldRoot);
+      const root = item.worldName !== 'folder' && item.worldRoot;
       return root && (filename === root || filename.startsWith(root + path.sep));
     });
     return focus ? worlds.physical(focus, filename) : filename;
@@ -241,74 +197,68 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
 
   async function destination(filename) {
     const focus = [...focuses.values()].find(item => {
-      const root = item.guest?.cwd || (item.worldName !== 'folder' && item.worldRoot);
+      const root = item.worldName !== 'folder' && item.worldRoot;
       return root && filename.startsWith(root + path.sep);
     });
     if (!focus) return filename;
     return path.join(await worlds.physical(focus, path.dirname(filename)), path.basename(filename));
   }
 
-  async function startTerminal(focus, id) {
+  async function startTerminal(focus, id, codexInstructions) {
     if (typeof id !== 'string' || terminals.has(id)) throw new Error('Invalid terminal.');
-    const config = await configFor(focus.guest ? userDirectory() : focus.cwd);
+    const config = await configFor(focus.cwd);
     const cwd = await worlds.physical(focus);
     if (focuses.get(focus.id) !== focus) throw new Error('Closed tab.');
     if (terminals.has(id)) throw new Error('Invalid terminal.');
     if ([...terminals.values()].includes(focus.id)) throw new Error('This app tab already has a shell.');
     terminals.set(id, focus.id); focus.terminalId = id;
-    if (focus.guest) {
-      host.send({ type: 'start', id, cwd: focus.guest.cwd, guest: focus.guest });
-      if (focus.guest.native) return;
-      const anchor = await tabAnchor.read(focus.anchor.filename);
-      if (anchor !== focus.guest.cwd) host.send({ type: 'anchor', id, directory: '/' + path.relative(focus.guest.cwd, anchor) });
-      if (focus.cwd !== focus.guest.cwd) host.send({ type: 'cd', id, cwd: '/' + path.relative(focus.guest.cwd, focus.cwd) });
-      return;
-    }
-    host.send({ type: 'start', id, cwd, env: { ...config.environment, YHWH_USER_PREFIX: userPrefix(), YHWH_TAB: focus.id, YHWH_WINDOW: windowSession?.id, YHWH_TAB_ANCHOR: focus.anchor.filename, YHWH_CWAT: await tabAnchor.read(focus.anchor.filename), YHWH_ROOT: path.parse(cwd).root, YHWH_INTERFACE: interfaceName, YHWH_THREE_DATA_DIR: three ? profile : '', PATH: [path.join(paths.root, 'bin'), config.environment.PATH || process.env.PATH].join(path.delimiter) } });
+    host.send({ type: 'start', id, cwd, env: { ...config.environment, ...(codexInstructions && { __YHWH_CODEX_INSTRUCTIONS: codexInstructions }), YHWH_USER_PREFIX: userPrefix(), YHWH_TAB: focus.id, YHWH_WINDOW: windowSession?.id, YHWH_TAB_ANCHOR: focus.anchor.filename, YHWH_CWAT: await tabAnchor.read(focus.anchor.filename), YHWH_ROOT: path.parse(cwd).root, YHWH_INTERFACE: interfaceName, YHWH_THREE_DATA_DIR: three ? profile : '', PATH: [path.join(paths.root, 'bin'), config.environment.PATH || process.env.PATH].join(path.delimiter) } });
   }
 
   async function shellState(focus) {
-    return !focus?.guest && focus?.terminalId ? tabAnchor.readShell(focus.anchor.filename) : [];
+    return focus?.terminalId ? tabAnchor.readShell(focus.anchor.filename) : [];
   }
 
-  function liveSearchPath(runtime, fallback) {
-    if (runtime.length < 7) return fallback;
-    return runtime[2].split(path.delimiter).map(directory => path.resolve(runtime[0], directory)).join(path.delimiter);
+  async function prefixEnvironment(focus) {
+    const [cwd, ...runtime] = await shellState(focus);
+    const environment = { ...process.env };
+    for (const [key, name] of [['PREFIX', '__yhwh_prefix='], ['PREFIX_FILE', '__yhwh_prefix_file=']]) {
+      const record = runtime.find(value => value.startsWith(name));
+      if (record === undefined) continue;
+      const value = record.slice(name.length);
+      if (value) environment[key] = path.resolve(cwd, value);
+      else delete environment[key];
+    }
+    return environment;
   }
 
   async function shellPrefix(focus, action) {
     if (!focus) throw new Error('Closed tab.');
-    const guestRoot = focus.guest?.cwd;
     if (action === 'installation' || action === 'install-log') {
-      if (guestRoot || process.platform === 'win32') throw new Error('Manage the installation prefix from a Unix host tab.');
+      if (process.platform === 'win32') throw new Error('Manage the installation prefix from a Unix host tab.');
       const layout = await installPaths();
       if (action === 'installation') return layout;
       if (!layout.logExists) throw new Error('The app log has not been created yet.');
       return layout.log;
     }
-    const user = guestRoot ? path.join(guestRoot, 'etc/yhwh') : userPrefix();
-    const config = await configFor(guestRoot ? userDirectory() : focus.cwd);
+    const user = userPrefix();
+    const config = await configFor(focus.cwd);
     const runtime = await shellState(focus);
-    const live = runtime.length >= 7;
-    const guestLocation = filename => path.join(guestRoot, path.posix.resolve('/', filename));
-    const records = runtime.slice(7);
+    const live = runtime.length >= 6;
+    const records = runtime.slice(6);
     const livePrefix = records.find(record => record.startsWith('__yhwh_prefix='))?.slice('__yhwh_prefix='.length);
-    const installation = guestRoot ? null : await installPaths(livePrefix
+    const installation = await installPaths(livePrefix
       ? { ...process.env, PREFIX: /^~(?:\/|$)/.test(livePrefix) ? livePrefix : path.resolve(runtime[0], livePrefix) } : process.env);
-    const dirs = installation?.dirs || Object.fromEntries(['bin', 'lib', 'etc'].map((name, index) =>
-      [name, guestLocation(focus.guestLayout?.[index + 1] || '/usr/local/' + name)]));
-    const profileFile = path.join(user, guestRoot ? 'profile' : 'etc/profile');
-    const pathValue = live ? runtime[2] : guestRoot ? focus.guestLayout?.[0] ?? '/usr/local/bin:/usr/bin:/bin'
-      : [config.environment.PATH, dirs.bin].filter(Boolean).join(path.delimiter);
+    const { dirs } = installation;
+    const profileFile = path.join(user, 'etc/profile');
+    const pathValue = live ? runtime[2] : [config.environment.PATH, dirs.bin].filter(Boolean).join(path.delimiter);
     const shellNames = kind => records.filter(record => record.startsWith(kind + '='))
       .map(record => record.slice(kind.length + 1)).filter(name => name && !/^__?yhwh_/.test(name));
-    if (action === 'layout') return { prefix: installation?.prefix, dirs, profile: profileFile, path: pathValue, guest: Boolean(guestRoot) };
+    if (action === 'layout') return { prefix: installation?.prefix, dirs, profile: profileFile, path: pathValue };
     if (action === 'logos') {
-      if (!installation) return { message: 'Open a host tab to browse the host shell and its installation prefix.' };
       return { bin: dirs.bin, aliases: shellNames('alias'), functions: shellNames('function'), scripts: await executableNames(dirs.bin) };
     }
     if (action === 'bshrc-status' || action === 'bshrc-install') {
-      if (guestRoot) throw new Error('Manage ~/.bshrc from a host tab.');
       if (action === 'bshrc-install') {
         await initPrefix(user);
         await installBshrc({ prefix: user });
@@ -316,26 +266,15 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       return bshrcStatus();
     }
     if (action === 'install-path') {
-      if (guestRoot) throw new Error('Run yhwh rc from a host shell.');
       return installPath();
     }
-    const ensure = directory => guestRoot
-      ? universes.guestPath(guestRoot, path.relative(guestRoot, directory), true)
-      : fs.mkdir(directory, { recursive: true }).then(() => directory);
+    const ensure = directory => fs.mkdir(directory, { recursive: true }).then(() => directory);
     if (action === 'commands') {
       const names = new Set(['alias', 'function', 'builtin'].flatMap(shellNames));
-      const from = async (folder, resolve) => {
-        for (const name of await executableNames(folder, resolve).catch(() => [])) names.add(name);
-      };
       const folders = pathValue === '' && !live ? [] : [...new Set(pathValue.split(path.delimiter))];
       await Promise.all(folders.map(async folder => {
         const location = path.resolve(live ? runtime[0] : focus.cwd, folder);
-        if (guestRoot) {
-          const directory = path.posix.resolve('/' + path.relative(guestRoot, focus.cwd), folder);
-          const resolve = part => universes.guestPath(guestRoot, path.posix.join(directory, path.basename(part)));
-          const resolved = await universes.guestPath(guestRoot, directory).catch(() => null);
-          if (resolved) await from(resolved, resolve);
-        } else await from(location);
+        for (const name of await executableNames(location).catch(() => [])) names.add(name);
       }));
       return [...names].sort((a, b) => a.localeCompare(b)).slice(0, 6000);
     }
@@ -351,14 +290,10 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       return profileFile;
     }
     if (action === 'home-rc') {
-      const filename = guestRoot ? path.join(guestRoot, 'root/.shrc') : path.join(os.homedir(), '.bshrc');
+      const filename = path.join(os.homedir(), '.bshrc');
       const parent = await ensure(path.dirname(filename));
       const target = path.join(parent, path.basename(filename));
       const preserve = error => { if (error.code !== 'EEXIST') throw error; };
-      if (guestRoot) {
-        await fs.writeFile(target, '', { mode: 0o600, flag: 'wx' }).catch(preserve);
-        return filename;
-      }
       if (await fs.lstat(target).catch(error => { if (error.code !== 'ENOENT') throw error; })) return filename;
       const source = await fs.readFile(paths.etc('shell', 'bshrc'));
       const staging = await fs.mkdtemp(path.join(parent, '.bshrc-'));
@@ -397,17 +332,10 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       const focus = focuses.get(terminals.get(message.id));
       if (message.type === 'exit') { terminals.delete(message.id); if (focus?.terminalId === message.id) focus.terminalId = null; }
       if (message.type === 'cwd' && focus?.terminalId === message.id) {
-        const directory = focus.guest ? path.join(focus.guest.cwd, message.cwd) : message.cwd;
-        if (focus.worldName === 'folder' && worlds.directory(focus, directory) !== directory) return;
-        try { send('navigation', { id: focus.id, ...await navigate(focus.id, directory, true) }); }
-        catch (error) { if (!focus.guest || error.code !== 'ENOENT') send('error', error.message); }
-      }
-      if (message.type === 'anchor' && focus?.guest && focus.terminalId === message.id && path.isAbsolute(message.directory)) {
-        try { await accessAnchor(focus.id, path.join(focus.guest.cwd, message.directory)); }
-        catch {}
-      }
-      if (message.type === 'layout' && focus?.guest && focus.terminalId === message.id && message.values.length === 5) {
-        focus.guestLayout = message.values;
+        const { cwd } = message;
+        if (focus.worldName === 'folder' && worlds.directory(focus, cwd) !== cwd) return;
+        try { send('navigation', { id: focus.id, ...await navigate(focus.id, cwd, true) }); }
+        catch (error) { send('error', error.message); }
       }
     });
     try { windowSession = openWindow(); }
@@ -418,23 +346,28 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     });
     handle('exodus:first-root', () => firstRoot(userDirectory(), url => shell.openExternal(url)));
     handle('shell:covenant', () => require('../../lib/cvnt.cjs').open());
-    async function newFocus(id, directory, state = {}) {
+    async function newFocus(id, directory, chatEnergy) {
       if (typeof id !== 'string' || focuses.has(id)) throw new Error(ui("invalid-tab-"));
-      const focus = { id, cwd: path.resolve(directory), ...state };
+      if (chatEnergy !== undefined && (samuel || process.platform === 'win32' ||
+          !Number.isInteger(chatEnergy) || chatEnergy < 80 || chatEnergy > levelAt(Infinity).energy)) {
+        throw new Error('Open interactive Codex from a Unix host tab.');
+      }
+      const focus = { id, cwd: path.resolve(directory) };
       focuses.set(id, focus);
       try {
+        const codexInstructions = chatEnergy === undefined ? undefined : await interactiveInstructions(chatEnergy);
         const result = await navigate(id, focus.cwd, true);
         focus.anchor = await tabAnchor.create(result.cwd, anchor => {
-          if (focus.terminalId && !focus.guest?.native) host.send({ type: 'anchor', id: focus.terminalId,
-            directory: focus.guest ? '/' + path.relative(focus.guest.cwd, anchor) : undefined });
+          if (focus.terminalId) host.send({ type: 'anchor', id: focus.terminalId });
           send('anchor-changed', { id, anchor });
         });
-        await startTerminal(focus, id);
+        await startTerminal(focus, id, codexInstructions);
+        if (codexInstructions) host.send({ type: 'run', id, source: interactiveCommand });
         publishTabs();
         return { ...result, anchor: result.cwd };
       } catch (error) { focus.anchor?.close(); focus.watcher?.close(); clearTimeout(focus.watchTimer); focuses.delete(id); publishTabs(); throw error; }
     }
-    handle('focus:new', (id, directory) => newFocus(id, directory));
+    handle('focus:new', newFocus);
     handle('focus:order', (order, active) => {
       tabOrder = order.filter(id => focuses.has(id));
       activeTab = focuses.has(active) ? active : undefined;
@@ -451,71 +384,32 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       const { environment } = await configFor(focus.cwd);
       return folderMenu.run(name, cwd, { ...environment, YHWH_TAB: id, YHWH_TAB_ANCHOR: focus.anchor.filename, PATH: [path.join(paths.root, 'bin'), environment.PATH || process.env.PATH].join(path.delimiter) });
     });
-    handle('universe:go', async (id, from, directory, options) => {
-      const focus = focuses.get(from);
-      if (!focus) throw new Error('Closed tab.');
-      directory = worlds.directory(focus, directory);
-      const physical = await worlds.physical(focus, directory);
-      if (options.mode === 'folder') {
-        const root = await universes.openRoot(physical, options.raw === true);
-        const previousDirectory = await worlds.physical(focus);
-        if (focuses.get(from) !== focus) throw new Error('Closed tab.');
-        return newFocus(id, root, { worldRoot: root, worldName: 'folder', previousDirectory });
-      }
-      const guest = await universes.go(physical, {
-        mounts: options.mounts, writableMounts: options.writableMounts,
-        mountBase: await worlds.physical(focus),
-        network: options.network === true, sudo: options.sudo === true,
-        raw: options.raw === true, native: options.mode === 'native', startup: paths.etc('shell', 'guest'), term: 'xterm-256color',
-      });
-      if (focuses.get(from) !== focus) throw new Error('Closed tab.');
-      return newFocus(id, guest.cwd, { guest });
-    });
-    handle('universe:cd', async (id, directory) => {
+    handle('name:create', async (id, request) => {
       const focus = focuses.get(id);
       if (!focus) throw new Error('Closed tab.');
-      directory = worlds.directory(focus, directory);
-      await universes.enter(await worlds.physical(focus, directory));
-      return directory;
+      if (typeof request?.directory !== 'string' || !path.isAbsolute(request.directory)) throw new Error('Choose a directory.');
+      const directory = path.resolve(request.directory);
+      const insideView = worlds.directory(focus, directory) === directory;
+      const physical = insideView ? await worlds.physical(focus, directory) : directory;
+      const created = await createName(physical, request);
+      return { path: path.join(directory, path.relative(physical, created.path)), directory: created.directory };
     });
-    handle('universe:create', async (id, name, template, image) => {
+    handle('prefix:list', async id => {
       const focus = focuses.get(id);
       if (!focus) throw new Error('Closed tab.');
-      if (focus.creatingUniverse) throw new Error('This tab is already creating a universe.');
-      const controller = new AbortController();
-      focus.creatingUniverse = controller;
-      const directory = focus.cwd;
-      try {
-        universeName(name);
-        const cwd = await worlds.physical(focus, directory);
-        const options = { signal: controller.signal };
-        if (template === 'plain') {
-          const config = await configFor(focus.guest ? userDirectory() : directory);
-          const runtime = !focus.guest && focus.terminalId
-            ? (await fs.readFile(path.join(path.dirname(focus.anchor.filename), 'shell'), 'utf8').catch(() => '')).split('\0')
-            : [];
-          options.cwd = cwd;
-          options.env = { ...config.environment };
-          if (runtime[0] === cwd && runtime[2] !== undefined) {
-            options.env.PATH = runtime[2];
-            const origin = runtime[6]?.match(/^__yhwh_lord_source=(.*)$/s)?.[1];
-            if (origin) options.env.YHWH_LORD_IS = origin;
-            else if (origin === '') delete options.env.YHWH_LORD_IS;
-          }
-          options.configure = () => config.values.lord_source;
-        }
-        await universes.create(path.join(cwd, name), template, image, options);
-        return path.join(directory, name);
-      } finally { focus.creatingUniverse = null; }
+      return listPrefixes(await prefixEnvironment(focus));
     });
-    handle('universe:cancel', id => {
-      focuses.get(id)?.creatingUniverse?.abort();
+    handle('prefix:set', async (id, directory, enabled) => {
+      const focus = focuses.get(id);
+      if (!focus) throw new Error('Closed tab.');
+      const prefixes = await setPrefix(directory, enabled, await prefixEnvironment(focus));
+      for (const terminalId of terminals.keys()) host.send({ type: 'anchor', id: terminalId });
+      return prefixes;
     });
     handle('focus:close', id => {
       const focus = focuses.get(id); focus?.watcher?.close(); clearTimeout(focus?.watchTimer); focuses.delete(id);
       focus?.anchor?.close();
       publishTabs();
-      focus?.creatingUniverse?.abort();
       for (const [terminalId, owner] of terminals) if (owner === id) { terminals.delete(terminalId); host.send({ type: 'close', id: terminalId }); }
     });
     handle('terminal:open', async (id, terminalId) => {
@@ -531,7 +425,6 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     handle('terminal:run', async (id, source) => {
       const focus = focuses.get(id);
       if (!focus?.terminalId) throw new Error('Open this tab’s shell first.');
-      if (focus.guest?.native) throw new Error('Enter commands directly in the chroot terminal.');
       if (typeof source !== 'string' || !source.trim() || source.includes('\0') || Buffer.byteLength(source) > 16000) throw new Error('Enter a shell command up to 16 KB.');
       host.send({ type: 'run', id: focus.terminalId, source });
     });
@@ -539,10 +432,8 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       const focus = focuses.get(id);
       if (!focus) throw new Error('Closed tab.');
       const folder = path.isAbsolute(name);
-      if (focus.guest && !folder) throw new Error('Open this world in a new tab.');
-      const target = folder ? worlds.directory(focus, name) : null;
-      const physical = folder ? await universes.openRoot(await worlds.physical(focus, target), true) : await worlds.enter(name);
-      const directory = focus.guest ? target : physical;
+      const directory = folder ? worlds.directory(focus, name) : await worlds.enter(name);
+      if (folder && !(await fs.stat(await worlds.physical(focus, directory))).isDirectory()) throw new Error('Choose a folder.');
       const previous = { worldRoot: focus.worldRoot, worldName: focus.worldName, previousDirectory: focus.previousDirectory };
       focus.previousDirectory ??= focus.cwd;
       focus.worldRoot = directory;
@@ -553,11 +444,10 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     handle('world:leave', async id => {
       const focus = focuses.get(id);
       if (!focus) throw new Error('Closed tab.');
-      if (focus.guest && focus.worldName !== 'folder') return navigate(id, focus.guest.cwd);
       let directory = focus.worldName === 'folder' ? focus.previousDirectory : null;
       focus.worldRoot = focus.worldName = focus.previousDirectory = null;
       if (directory && !await worlds.physical(focus, directory).then(path => fs.stat(path)).then(stat => stat.isDirectory(), () => false)) directory = null;
-      return navigate(id, directory || focus.guest?.cwd || os.homedir());
+      return navigate(id, directory || os.homedir());
     });
     handle('world:books', name => worlds.books(name));
     handle('world:quotes', () => fs.readFile(require('../../lib/paths.cjs').etc('default', 'fan-mail.json'), 'utf8').then(JSON.parse));
@@ -567,55 +457,27 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     handle('verse:random', () => verses.random('Genesis'));
     handle('verse:commentary', (id, text) => verses.saveCommentary(id, text));
     handle('navigate', navigate);
-    handle('list', async id => { const focus = focuses.get(id); if (!focus) throw new Error(ui("closed-tab-")); const config = await configFor(focus.guest ? userDirectory() : focus.cwd); return { cwd: focus.cwd, samuel: samuel || Boolean(focus.guest), entries: await worlds.list(focus, config.values.show_hidden === 'true'), config }; });
+    handle('list', async id => { const focus = focuses.get(id); if (!focus) throw new Error(ui("closed-tab-")); const config = await configFor(focus.cwd); return { cwd: focus.cwd, samuel, entries: await worlds.list(focus, config.values.show_hidden === 'true'), config }; });
     handle('directory:list', async (id, directory) => {
       const focus = focuses.get(id); if (!focus) throw new Error('Closed tab.');
       const cwd = worlds.directory(focus, directory);
-      const config = await configFor(focus.guest ? userDirectory() : cwd);
+      const config = await configFor(cwd);
       return worlds.list({ ...focus, cwd }, config.values.show_hidden === 'true');
     });
-    handle('chat', async (tabId, thread, messages, attachments, selectedEnergy) => {
-      const tabFocus = focuses.get(tabId);
-      if (!tabFocus) throw new Error('Closed tab.');
+    handle('chat', async (tabId, thread, messages, attachments) => {
+      if (!focuses.has(tabId)) throw new Error('Closed tab.');
+      if (!samuel) throw new Error('Choose Talk to YHWH to open Codex in the terminal.');
       if (!thread || !/^[a-f\d-]{36}$/.test(thread.id) || typeof thread.directory !== 'string' || !path.isAbsolute(thread.directory)) throw new Error('Invalid conversation directory.');
-      if (tabFocus.guest) {
-        const directory = path.resolve(thread.directory);
-        if (worlds.directory(tabFocus, directory) !== directory) throw new Error('Start a conversation inside this guest.');
-        const guestDirectory = '/' + path.relative(tabFocus.guest.cwd, await worlds.physical(tabFocus, directory));
-        return { answer: guestChat(guestDirectory, messages, attachments) };
-      }
-      if (thread.guestRoot) throw new Error('Open this conversation in its guest tab.');
       if (conversations.has(thread.id)) throw new Error('Already waiting for a reply.');
       const controller = new AbortController();
       conversations.set(thread.id, controller);
       try {
-        // A resumed conversation keeps its original directory, regardless of
-        // which file or tab is currently open.
-        const focus = { cwd: path.resolve(thread.directory) };
-        if (thread.worldRoot) Object.assign(focus, await worlds.conversation(thread.worldRoot, focus.cwd));
-        const physical = await worlds.physical(focus);
-        if (!await fs.stat(physical).then(stat => stat.isDirectory(), () => false)) throw new Error('This conversation’s directory is unavailable. Start a new chat to work in another directory.');
-        const directory = await fs.realpath(physical);
-        const config = await configFor(focus.cwd);
-        const energy = Number.isInteger(selectedEnergy) && selectedEnergy >= 0 && selectedEnergy <= levelAt(Infinity).energy
-          ? selectedEnergy : freeEnergy(config.values);
-        const runtime = await shellState(tabFocus);
-        const commandPrefix = process.platform !== 'win32' ? await fs.realpath(userPrefix()).catch(() => undefined) : undefined;
-        const environment = { ...config.environment, YHWH_TAB: tabId, YHWH_TAB_ANCHOR: tabFocus.anchor.filename, YHWH_INTERFACE: interfaceName, YHWH_USER_PREFIX: commandPrefix,
-          PATH: [path.join(paths.root, 'bin'), liveSearchPath(runtime, config.environment.PATH || process.env.PATH),
-            commandPrefix && path.join(commandPrefix, 'bin')].filter(Boolean).join(path.delimiter) };
-        const app = { configDirectory: await fs.realpath(userDirectory()), commandPrefix, environment,
-          dispatch: (action, args) => agentAction(focus, tabId, directory, action, args) };
-        const answer = await chat({ directory, energy, samuel, messages, attachments, app }, { signal: controller.signal });
-        const prompt = messages.at(-1).content;
-        if (samuel || !prompt.trim() || process.platform === 'win32') return { answer };
-        try {
-          const current = await shellState(focuses.get(tabId));
-          const command = await publish(prompt, { cwd: directory, names: current.slice(6),
-            env: { ...process.env, PATH: liveSearchPath(current, environment.PATH) } });
-          return { answer, command };
-        } catch (error) { return { answer, commandError: error.message }; }
-      } finally { conversations.delete(thread.id); refreshApp(); }
+        const directory = await fs.realpath(thread.directory);
+        if (!(await fs.stat(directory)).isDirectory()) throw new Error('This conversation’s directory is unavailable.');
+        const { environment } = await configFor(directory);
+        const answer = await chat({ directory, messages, attachments, environment }, { signal: controller.signal });
+        return { answer };
+      } finally { conversations.delete(thread.id); }
     });
     handle('file:read', async filename => {
       const logical = path.resolve(filename);
@@ -652,7 +514,6 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     });
     handle('keys:save', async (id, value, action, command, expected, when) => {
       const focus = focuses.get(id); if (!focus) throw new Error('Closed tab.');
-      if (focus.guest) throw new Error('Edit the host keyboard bindings from a host tab.');
       await keys.saveHome(await configFor(focus.cwd), value, action, command, expected, when);
       configCache.clear();
     });
@@ -737,7 +598,6 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     for (const focus of focuses.values()) {
       focus.anchor?.close();
       focus.watcher?.close(); clearTimeout(focus.watchTimer);
-      focus.creatingUniverse?.abort();
     }
     if (host?.connected) host.disconnect();
   }

@@ -1,5 +1,3 @@
-import seedLibrary from './universe-seeds.cjs';
-
 // The Initial's in-app commands. The desktop PTY is exposed separately.
 export const alphabets = {
   Latin: [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(letter => [letter, letter.toLowerCase()]),
@@ -15,7 +13,6 @@ const nameOK = name => typeof name === 'string' && name.length > 0 && name.lengt
 export const atomics = [
   ['pwd', 'Where am I?', 'pwd', 'Print the current folder.'],
   ['cwat', 'Current @', 'cwat [folder]', 'Print @, or assign a new directory to it.'],
-  ['un', 'Universes', 'un [new | cd | go | ls]', 'Create, enter, and list universe templates.'],
   ['getat', 'Print tab anchor', 'getat', 'Print the directory assigned to @ in this tab.'],
   ['setat', 'Set tab anchor', 'setat [folder]', 'Assign a directory to @ in this tab. Omit the folder to use the current directory.'],
   ['ls', 'List files', 'ls [folder]', 'Produce a fixed list of files. Pipe to view to browse it.'],
@@ -155,16 +152,20 @@ export function createInitial(host) {
     if (!nameOK(name)) throw new Error('A Logos name is its file basename. Choose one without spaces or slashes.');
     tokenize(script);
     return mutation(async () => {
-      try { const stat = await host.stat(bin); if (!stat.directory) throw new Error('~/bin must be a folder.'); }
-      catch (error) { if (!/ENOENT|not found|does not exist/i.test(error.message)) throw error; await host.create(bin, true); }
-      const path = `${bin}/${name}`;
-      if (modified == null) { await host.create(path, false); modified = (await host.read(path)).modified; }
+      const path = modified == null ? `${bin}/${name}` : wordPath(name);
+      if (modified == null) {
+        try { const stat = await host.stat(bin); if (!stat.directory) throw new Error('~/bin must be a folder.'); }
+        catch (error) { if (!/ENOENT|not found|does not exist/i.test(error.message)) throw error; await host.create(bin, true); }
+        await host.create(path, false);
+        modified = (await host.read(path)).modified;
+      }
       await host.save(path, script, modified); await reload(); return path;
     });
   }
+  const wordPath = name => words.find(word => word.name === name)?.path ?? `${bin}/${name}`;
   function catalog() {
     return [...aliases.map(alias => ({ ...alias, kind: 'Initials', label: alias.names.join(' · '), detail: alias.script })),
-      ...words.map(word => ({ name: word.name, kind: 'Words', label: '~/bin/' + word.name, detail: 'Your reusable script', path: word.path })),
+      ...words.map(word => ({ name: word.name, kind: 'Words', label: word.path === `${bin}/${word.name}` ? '~/bin/' + word.name : word.path, detail: 'Your reusable script', path: word.path })),
       ...(!words.some(word => word.name === firstLogo.name) ? [{ name: firstLogo.name, kind: 'Words', label: '~/bin/' + firstLogo.name, detail: 'Let there be Logos', sample: true }] : []),
       ...atomics.map(([name, label, usage, detail]) => ({ name, label, usage, detail, kind: 'Atomics' })),
       ...host.builtins().map(item => ({ name: item.id, label: item.name, detail: 'An action already in YHWH', kind: 'Builtins' }))];
@@ -172,6 +173,7 @@ export function createInitial(host) {
   function help(name) {
     const item = catalog().find(item => item.name === name || item.names?.includes(name));
     if (!item) throw new Error(`No command named ${name}. Browse the command shelf.`);
+    if (item.name === 'add-name') return 'Add name\nadd name [{place|thing} TYPE NAME [LANGUAGE]]\n\nCreate a place or thing. Use no arguments to choose in the app.';
     return `${item.name} · ${item.label}\n${item.usage || item.script || item.path || item.name}\n\n${item.detail}\n${item.kind === 'Initials' ? 'Letter · ~/.initialrc' : item.kind === 'Words' ? 'Logos · ~/bin' : item.kind === 'Atomics' ? 'Atomic · /bin' : 'Builtin · /usr/bin'}`;
   }
   async function run(source, options = {}) {
@@ -247,6 +249,10 @@ export function createInitial(host) {
     const atomicPath=name.startsWith('/bin/');
     if (atomicPath) name=name.slice(5);
     if (name === 'man') name='help';
+    if (name === 'add' && args[0] === 'name') {
+      args.shift();
+      name = 'add-name';
+    }
     if ((name === 'get' || name === 'set') && args[0] === 'at') {
       args.shift();
       name += 'at';
@@ -262,7 +268,8 @@ export function createInitial(host) {
     };
     const matchesAlias = alias => alias.name === name || alias.names.includes(name);
     const alias = !atomicPath && (aliases.find(matchesAlias) || context.tutorialLetters?.find(matchesAlias));
-    const namedWord = word => word.name === name || name === `~/bin/${word.name}` || name === `${bin}/${word.name}`;
+    const namedWord = word => word.name === name || (word.path || `${bin}/${word.name}`) === name ||
+      (!word.path || word.path === `${bin}/${word.name}`) && name === `~/bin/${word.name}`;
     const word = !atomicPath && words.find(namedWord);
     const sample = !atomicPath && !word && namedWord(firstLogo);
     if (alias || word || sample) {
@@ -277,6 +284,14 @@ export function createInitial(host) {
       context.cwd=nested.cwd; context.root=nested.root; return result;
     }
     const requireArgs = count => { if (args.length < count) throw new Error(`Choose ${count} argument${count===1?'':'s'} for ${name}. ${help(name).split('\n')[1]}`); };
+    if (name === 'add-name' && args.length && host.createName) {
+      if (context.preview || context.capture) requireRun('add a name');
+      if (args.length < 3 || args.length > 4) throw new Error('Usage: add name {place|thing} TYPE NAME [LANGUAGE]');
+      const [kind, type, name, language] = args;
+      await host.createName({ directory: context.cwd, kind, type, name, language });
+      context.cwd = host.cwd();
+      return text('');
+    }
     if (context.preview && ['mkdir', 'touch', 'cp', 'mv', 'trash'].includes(name)) requireRun(`execute ${name}`);
     if (name==='pwd') return text(context.root ? context.cwd.slice(context.root.length) || '/' : context.cwd);
     if (name === 'cwat') {
@@ -286,15 +301,6 @@ export function createInitial(host) {
         return text('');
       }
       name = args.length ? 'setat' : 'getat';
-    }
-    if (name === 'un') {
-      const [subcommand, ...options] = args;
-      if (subcommand === 'ls' && !options.length) return text(seedLibrary.seeds.map(seed => `${seed.id}\t${seed.image || seed.description}`).join('\n'));
-      if (context.capture || context.preview) requireRun('open universe commands');
-      if (['cd', 'go'].includes(subcommand) && options.length) options[0] = path(options[0]);
-      const result = await host.universe(subcommand, options);
-      context.cwd = host.cwd();
-      return text(typeof result === 'string' ? result : '');
     }
     if (name === 'getat' || name === '@-get') {
       if (args.length) throw new Error('Usage: getat');
@@ -339,7 +345,7 @@ export function createInitial(host) {
     if (builtin) { if (context.capture) throw new Error('App actions do not produce text for $().'); if (context.preview) requireRun(`open ${builtin.name}`); await (context.display?.builtin ? context.display.builtin(builtin) : builtin.run()); return text(''); }
     throw new Error(`No command named “${name}”. Browse Atomics, Builtins, Letters or Logos.`);
   }
-  return { reload, catalog, run, saveAlias, removeAlias, saveWord, help, get home() { return host.home; }, rcPath, bin, readWord: name => host.read(`${bin}/${name}`) };
+  return { reload, catalog, run, saveAlias, removeAlias, saveWord, help, get home() { return host.home; }, rcPath, bin, readWord: name => host.read(wordPath(name)) };
 }
 
 // Resample normalized paths so gestures are independent of screen size and speed.

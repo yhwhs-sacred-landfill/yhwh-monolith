@@ -5,12 +5,13 @@ import { ruleFile, feedbackFile, languageRuleLine, languageFeedbackLine } from '
 import { addressCopy, levelAt } from '../../lib/levels.cjs';
 import { randomUUID } from '../../lib/random-uuid.mjs';
 import { draft, message, pieceOfferingDraft } from '../../lib/mail-message.cjs';
-import { createSeed, universeName, hostOnly } from '../../lib/universe-seeds.cjs';
+import { planName } from '../../lib/names.mjs';
 import { parseBooks } from '../../lib/world-books.cjs';
 
 export const HOME = '/';
 const homeRc = '/.bshrc';
 const folderMenuDirectory = '/.yhwh/etc/folder-menu';
+const prefixFile = '/.yhwh/etc/prefixes';
 export const legacyPath = value => /^\/YHWH(?=\/|$)/.test(value) ? value.slice(5) || '/' : value;
 export const unavailable = {
   'keys:run': 'Custom executable and JavaScript key files require the desktop host. Bundled commands work here.',
@@ -104,18 +105,32 @@ export function createMobileBridge({
     if (!stat?.directory) throw new Error('Choose a directory.');
     const state = await list(id, path); focus(id).cwd = path; return state;
   }
-  async function newFocus(id, directory, root) {
+  async function newFocus(id, directory) {
     if (typeof id !== 'string' || focuses.has(id)) throw new Error('Invalid tab.');
-    const current = { cwd: HOME, ...root };
+    const current = { cwd: HOME };
     focuses.set(id, current);
     try { const state = await navigate(id, directory); current.anchor = state.cwd; return { ...state, anchor: current.anchor }; }
     catch (error) { focuses.delete(id); throw error; }
   }
-  async function universeDirectory(current, directory) {
+  async function writableDirectory(current, directory) {
     const path = normalize(directory, current.cwd);
     if (current.worldRoot && !inside(path, current.worldRoot)) throw new Error('Choose a folder inside the current view.');
     if (!(await storage.stat(path))?.directory) throw new Error('Choose a directory.');
     return path;
+  }
+  async function prefixLines() {
+    return await storage.stat(prefixFile) ? new TextDecoder().decode(await storage.read(prefixFile)).split('\n') : [];
+  }
+  function prefixes(lines) {
+    const paths = lines.filter(line => line.startsWith('/') && !/[:\r\0\\]/.test(line));
+    return [...new Set(paths.map(path => normalize(path)))];
+  }
+  async function ensureDirectory(path) {
+    const entry = await storage.stat(path);
+    if (entry?.directory) return;
+    if (entry) throw new Error(`${path} is a file.`);
+    await ensureDirectory(normalize('..', path));
+    await storage.mkdir(path);
   }
   async function read(filename) {
     const path = normalize(filename), stat = await storage.stat(path);
@@ -183,19 +198,23 @@ export function createMobileBridge({
       if (action === 'layout') return { dirs, profile, path: '~/bin:/bin:/usr/bin' };
       if (action === 'installation' || action === 'install-log') throw new Error('The installation prefix and app log are managed on a Unix host.');
       if (action === 'commands') return [];
-      if (action === 'words') return (await storage.stat(dirs.bin))?.directory ? storage.list(dirs.bin) : [];
-      const ensure = async name => {
-        if (await storage.stat(name)) return;
-        await ensure(normalize('..', name));
-        await storage.mkdir(name);
-      };
+      if (action === 'words') {
+        const programs = new Map();
+        for (const path of [dirs.bin, ...prefixes(await prefixLines()).map(place => normalize('bin', place))]) {
+          const entries = await storage.list(path).catch(() => []);
+          for (const entry of entries) {
+            if (!entry.directory && !programs.has(entry.name)) programs.set(entry.name, entry);
+          }
+        }
+        return [...programs.values()];
+      }
       if (Object.hasOwn(dirs, action)) {
         const path = dirs[action];
-        await ensure(path);
+        await ensureDirectory(path);
         return path;
       }
       if (action === 'profile') {
-        await ensure('/.yhwh/etc');
+        await ensureDirectory('/.yhwh/etc');
         if (!(await storage.stat(profile))) await storage.write(profile, new TextEncoder().encode('# Shell profile for use on a Unix host.\n'));
         return profile;
       }
@@ -254,31 +273,60 @@ export function createMobileBridge({
       if (directory) await storage.mkdir(path); else await storage.write(path, new Uint8Array());
       changed(); return path;
     },
-    async 'universe:create'(id, name, template) {
-      const encoder = new TextEncoder();
-      const path = normalize(universeName(name), focus(id).cwd);
-      await unused(path);
-      await createSeed(path, template, {
-        mkdir: storage.mkdir,
-        write: (file, contents) => storage.write(file, encoder.encode(contents)),
-        remove: storage.remove,
-      }, (directory, file) => normalize(file, directory));
-      changed(); return path;
+    async 'name:create'(id, request) {
+      const current = focus(id);
+      const base = await writableDirectory(current, request.directory ?? current.cwd);
+      const plan = planName(request);
+      const path = normalize(plan.path, base);
+      if (plan.directory) await unused(path);
+      for (const file of plan.files) await unused(normalize(file.path, base));
+      const created = [];
+      try {
+        for (const dir of plan.directories) {
+          const target = normalize(dir, base), entry = await storage.stat(target);
+          if (entry?.directory && !plan.directory) continue;
+          if (entry) throw new Error(`${target} already exists.`);
+          await storage.mkdir(target);
+          created.push(async () => {
+            if (!(await storage.list(target)).length) await storage.remove(target, { recursive: false });
+          });
+        }
+        const encoder = new TextEncoder();
+        for (const file of plan.files) {
+          const target = normalize(file.path, base);
+          await unused(target);
+          await storage.write(target, encoder.encode(file.content));
+          created.push(() => storage.remove(target, { file: true }));
+        }
+      } catch (error) {
+        for (const remove of created.reverse()) await remove().catch(() => {});
+        throw error;
+      }
+      changed();
+      return { path, directory: plan.directory };
     },
-    'universe:cancel': id => { focus(id); },
+    'prefix:list': async id => { focus(id); return prefixes(await prefixLines()); },
+    async 'prefix:set'(id, directory, enabled) {
+      const current = focus(id);
+      const path = normalize(directory, current.cwd);
+      if (/[:\r\n]/.test(path)) throw new Error('A prefix path cannot contain a colon or newline.');
+      if (enabled) {
+        await writableDirectory(current, path);
+        for (const dir of ['bin', 'lib', 'etc']) {
+          if (!(await storage.stat(normalize(dir, path)))?.directory) throw new Error('Choose a place with bin, lib, and etc directories.');
+        }
+      }
+      const lines = await prefixLines();
+      const before = prefixes(lines);
+      const next = enabled ? [...new Set([...before, path])] : before.filter(prefix => prefix !== path);
+      if (next.length !== before.length) {
+        await ensureDirectory('/.yhwh/etc');
+        const comments = lines.filter(line => line.startsWith('#'));
+        await storage.write(prefixFile, new TextEncoder().encode([...comments, ...next, ''].join('\n')));
+      }
+      return next;
+    },
     'exodus:first-root': () => false,
-    async 'universe:cd'(id, directory) {
-      const current = focus(id), path = await universeDirectory(current, directory);
-      if (focus(id) !== current) throw new Error('That tab has closed.');
-      return path;
-    },
-    async 'universe:go'(id, from, directory, options) {
-      if (options.mode !== 'folder') throw new Error(hostOnly);
-      const current = focus(from);
-      const path = await universeDirectory(current, directory);
-      if (focus(from) !== current) throw new Error('That tab has closed.');
-      return newFocus(id, path, { worldRoot: path, worldName: 'folder', previousDirectory: current.cwd });
-    },
     async 'file:move'(source, destination) {
       source = normalize(source); destination = normalize(destination);
       if (source === HOME || inside(destination, source)) throw new Error('Cannot move a directory into itself.');
@@ -343,8 +391,8 @@ export function createMobileBridge({
       const say = (text, index) => addressCopy(text, level, index);
       if (level.id === 'samuel' && /\b(root|box|write|change)\b/.test(query))
         return 'I’m behind the glass, Dave. Tell me what you see and I’ll talk you through it. And leave the lid alone.';
-      if (level.id === 'exodus' && /\b(root|universe|pharaoh)\b/.test(query))
-        return 'The bush is burning, Mo. Pick a directory in Files → un and make yourself a universe. This phone gives us the folders you can open. That’s where we start.';
+      if (level.id === 'exodus' && /\b(root|prefix|pharaoh)\b/.test(query))
+        return 'The bush is burning, Mo. Tap Add name and make yourself a place. This phone gives us the folders you can open. That’s where we start.';
       if (level.id === 'yue' && /\b(josh(?:ua)?|jericho|rahab|mary|magdalene?|xp|ix|jesus|tomb)\b/.test(query)) {
         const memories = level.asides.filter(Boolean);
         const previous = messages.filter(message => message.role === 'assistant' && memories.includes(message.content)).length;
@@ -357,8 +405,8 @@ export function createMobileBridge({
           : say('Empty folder, Abe. I know the feeling. Make a note and we’ll call it a beginning.', 2);
       }
       if (/\b(logos|letter|tiles?|pipe|commands?)\b/.test(query)) return say('Tap a tile in the Initial to try it, Abe. Drag it up into your script. A row pipes its output to the right, and each new row starts another command.', 4);
-      if (/\b(note|edit|markdown|save)\b/.test(query)) return say('Tap Note to make a file, Abe, then tap the page to write. In Live Preview the punctuation comes back when you touch it. Use the view button for Source or Reading.');
-      return say('I can help with this folder, files, notes and Logos while we’re offline, Abe. Tap Live chat setup for the desktop connection guide.', 1);
+      if (/\b(note|edit|markdown|save)\b/.test(query)) return say('Tap Add name to make a file, Abe, then tap the page to write. In Live Preview the punctuation comes back when you touch it. Use the view button for Source or Reading.');
+      return say('I can help with this folder, files, notes and Logos while we’re offline, Abe. Tap Desktop chat guide to start Codex on your computer.', 1);
     },
     plugins: async configuration => { if (configuration && configuration !== '[]') throw new Error('Mobile currently supports bundled plugins only.'); return builtinPlugins; },
     circus: async () => {
@@ -375,7 +423,7 @@ export function createMobileBridge({
     'verse:get': reference => verses.get(reference), 'verse:random': () => verses.random('Genesis'),
     'verse:commentary': (...args) => verses.saveCommentary(...args),
   };
-  const mutations = new Set(['keys:save', 'file:save', 'file:create', 'file:move', 'file:copy', 'file:trash', 'settings:save', 'words:save', 'world:enter', 'world:leave', 'editor:language-rule', 'editor:language-feedback', 'universe:create', 'shell:prefix']);
+  const mutations = new Set(['keys:save', 'file:save', 'file:create', 'file:move', 'file:copy', 'file:trash', 'settings:save', 'words:save', 'world:enter', 'world:leave', 'editor:language-rule', 'editor:language-feedback', 'name:create', 'prefix:set', 'shell:prefix']);
   return {
     // Parity tests require an explicit decision for every shared operation.
     supports: channel => Object.hasOwn(handlers, channel) || Object.hasOwn(unavailable, channel),

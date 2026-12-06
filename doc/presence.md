@@ -21,13 +21,14 @@
 - Attach small, real verse references to literary adaptations. Explain the connection; do not present app jokes as scriptural quotations.
 - The optional walk advances from real open/save/shell/world actions and persists; pausing stops progress. Hidden book and Sudocode paths remain usable without it.
 
-## Desktop chat
+## Chat in the terminal
 
-- In Genesis, Exodus, and 曰, chat speaks as YHWH in the selected role. Samuel uses the Dave voice. The voice and examples come from `etc/default/words.json`. The full Genesis manuscripts are available to the host agent as local reference files.
-- Each conversation keeps its original working directory. Start a new chat to work in the currently open directory. History, drafts, and attachment copies live in the app profile on this computer. Existing directory conversations migrate into History. Failed or interrupted turns keep the draft for review.
-- Enter or Ctrl/Cmd+Enter sends. Shift+Enter adds a line. Attach up to eight files totaling 20 MiB per message. The runner sees the attachment copies used for the turn. Recent history is provided to the agent while the full transcript stays available in the app.
-- The desktop uses a signed-in Codex CLI from `PATH` (`YHWH_CODEX` can select another compatible executable). Run `codex login` to connect the runner. On the host the runner inherits the launching account’s OS permissions, like a terminal. When the app itself runs in Samuel, the live runner uses read-only access and omits the app-control connection. Samuel tabs opened from the host use the guest terminal for guest commands. Core source changes may need a rebuild and app restart.
-- On the Unix desktop, when `yhwh-unix` is on PATH or selected with `YHWH_UNIX`, chat uses its relay command. Set `GEN_AGENT` or `GEN_URL` and `GEN_MODEL` to choose the backend. Without a custom backend, the relay invokes the configured Codex runner. Samuel continues to use the read-only runner. Open the Unix shell with `yhwh --unix shell`.
-- YHWH can change effective settings through the app and reload config and plugins. Settings are saved in the ordinary `rc` (or `rc.three`) file using the app’s scope rules. App and file refreshes preserve open editor buffers.
+1. Open the directory where you want the agent to work. Choose **Talk to YHWH** to start interactive Codex in a new terminal tab.
+2. If Codex is missing, install its CLI and put `codex` on PATH. If it asks you to sign in, follow its prompt or run `codex login` from Terminal and then run `codex`.
+3. Type your request in the terminal. Codex uses its own configuration, approvals, and session history. Run `codex resume` to return to a session, or run `lord` or `claude` to use a different agent.
+
+YHWH starts Codex with the voice for Genesis, Exodus, or 曰. The voice and examples come from `etc/default/words.json`. The full Genesis manuscripts are local reference files. In Samuel, conversation continues to use the read-only runner. **Saved conversations** opens older transcripts and drafts from this app profile.
+
+Android and iOS offer offline workspace help and local conversation history. **Desktop chat guide** shows how to start Codex on your computer. Use **Export or share current file** to hand off a saved file.
+
 - **Electronic Mail** uses **Settings → Advanced → Your email address** and **Outgoing mail command** for direct sends. Configure a working sendmail-compatible executable that accepts `-i -t`. “Send me an email” uses your configured address when explicitly requested. Acceptance means the local transport took the message for delivery. Drafts can still open in the system mail app.
-- Android and iOS share the composer and local chat history for offline workspace help. Live agent work, chat attachments, and direct email delivery use the desktop host.

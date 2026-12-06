@@ -12,7 +12,9 @@ if [ "${YHWH_GUEST:-}" = 1 ]; then
 else
     export PREFIX="${PREFIX:-$HOME/.global}"
 fi
-__yhwh_prepend "$PREFIX/bin"
+if [ -z "${BASH_VERSION:-}" ] || ! declare -F refresh_prefixes >/dev/null; then
+    __yhwh_prepend "$PREFIX/bin"
+fi
 export YHWH_ROOT="${YHWH_ROOT:-/}"
 
 __yhwh_at() {
@@ -124,39 +126,19 @@ cwat() {
     esac
 }
 
-un() {
-    if [ "${1:-}" = cd ] && [ "${2:-}" != --help ] && [ "${2:-}" != -h ]; then
-        local target
-        shift
-        if [ "${YHWH_GUEST:-}" = 1 ]; then
+if [ "${YHWH_GUEST:-}" = 1 ]; then
+    un() {
+        if [ "${1:-}" = cd ] && [ "${2:-}" != --help ] && [ "${2:-}" != -h ]; then
+            shift
             [ "$#" -le 1 ] || return 2
-            target=${1:-.}
-            [ -d "$target" ] || {
-                printf '%s\n' 'Choose a directory.' >&2
-                return 1
-            }
-        else
-            target=$(command yhwh un cd "$@" && printf '.') || return
-            target=${target%.}
-            target=${target%?}
+            cd -- "${1:-.}"
+            return
         fi
-        cd -- "$target"
-        return
-    fi
-    case ${1:-} in
-        ''|-h|--help|new|cd|go|ls) command yhwh un "$@" ;;
-        *)
-            if [ "${YHWH_GUEST:-}" = 1 ]; then command un "$@"
-            else command yhwh un "$@"
-            fi ;;
-    esac
-}
-
-if [ "${YHWH_GUEST:-}" != 1 ]; then
-    command -v dn >/dev/null 2>&1 || dn() { un dn "$@"; }
-    command -v up >/dev/null 2>&1 || up() { un up "$@"; }
-    command -v o >/dev/null 2>&1 || o() { un open "$@"; }
-
+        case ${1:-} in
+            ''|-h|--help|new|cd|go|ls) command yhwh un "$@" ;;
+            *) command un "$@" ;;
+        esac
+    }
 fi
 
 __yhwh_uri() {
@@ -196,19 +178,24 @@ __yhwh_record() {
         (
             umask 077
             printf '%s\0' "$PWD" "$YHWH_CWAT" "$PATH" "$PREFIX/bin" "$PREFIX/lib" "$PREFIX/etc"
-            printf '%s\0' "__yhwh_lord_source=${YHWH_LORD_IS:-}"
-            printf '%s\0' "__yhwh_prefix=$PREFIX"
+            printf '%s\0' "__yhwh_prefix=$PREFIX" "__yhwh_prefix_file=${PREFIX_FILE:-}"
             __yhwh_command_names
         ) > "$pending" && command mv -f -- "$pending" "$state"
     fi
 }
 
+__yhwh_refresh_prefixes() {
+    if [ -n "${BASH_VERSION:-}" ] && declare -F refresh_prefixes >/dev/null; then refresh_prefixes; fi
+}
+
 __yhwh_update_anchor() {
+    __yhwh_refresh_prefixes
     __yhwh_at
     __yhwh_record
 }
 
 __yhwh_prompt() {
+    __yhwh_refresh_prefixes
     __yhwh_at
     if [ "${__yhwh_previous_pwd:-$PWD}" != "$PWD" ]; then __yhwh_cd_hook; fi
     __yhwh_record

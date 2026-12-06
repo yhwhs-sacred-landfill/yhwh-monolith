@@ -17,6 +17,7 @@ function memoryStorage() {
     read: async path => { if (!files.has(path)) throw new Error('ENOENT'); return files.get(path).bytes; },
     write: async (path, bytes) => { files.set(path, { bytes, size: bytes.length, directory: false, modified: 1 }); },
     mkdir: async path => files.set(path, { directory: true, modified: 1, size: 0 }),
+    remove: async path => files.delete(path),
     move: async (source, target) => { for (const [name, value] of [...files]) if (name === source || name.startsWith(source + '/')) { files.set(target + name.slice(source.length), value); files.delete(name); } },
     copy: async (source, target) => { for (const [name, value] of [...files]) if (name === source || name.startsWith(source + '/')) files.set(target + name.slice(source.length), structuredClone(value)); },
     loadState: async (name, fallback) => structuredClone(state.get(name) ?? fallback),
@@ -209,7 +210,7 @@ test('Samuel is the Android fallback, and Files-visible iOS Documents starts in 
   const { call, storage } = await fixture(memoryStorage(), 'web');
   assert.equal((await call('bootstrap')).samuel, false);
   await storage.mkdir('/example');
-  const folder = await call('universe:go', 'folder', 'one', '/example', { mode: 'folder' });
+  const folder = await call('world:enter', 'one', '/example');
   assert.equal(folder.worldRoot, '/example');
   assert.equal(Boolean(folder.samuel), false);
 });
@@ -244,16 +245,45 @@ test('the tab anchor and folder actions use ordinary directories and independent
   await call('focus:close', 'one');
   await assert.rejects(call('@-get', 'one'), /closed/);
 });
-test('Nu and Cd use the shared starter format inside mobile storage', async () => {
+test('mobile creates places and scoped names, persists enabled prefixes, and protects existing files', async () => {
   const { storage, call } = await fixture();
-  const root = await call('universe:create', 'one', 'Workshop', 'workshop');
-  assert.equal(root, '/Workshop');
-  assert.match(new TextDecoder().decode((await storage.stat('/Workshop/.@')).bytes), /^# un root\nhello:/);
-  assert.equal(await call('universe:cd', 'one', root), root);
-  assert.equal(await call('@-get', 'one'), '/');
-  const state = await call('list', 'one');
-  assert.equal(state.cwd, '/');
-  assert.equal(state.systemRoot, '/');
+  const create = (kind, type, name, directory) => call('name:create', 'one', { kind, type, name, directory });
+  assert.deepEqual(await create('place', 'civ', 'Workshop'), { path: '/Workshop', directory: true });
+  assert.deepEqual((await storage.list('/Workshop')).map(entry => entry.name), ['bin', 'lib', 'etc']);
+  assert.deepEqual(await create('place', 'studio', 'Another place'), { path: '/Another place', directory: true });
+  assert.equal((await call('file:read', '/Another place/.arch')).content, 'studio\n');
+  await assert.rejects(call('prefix:set', 'one', '/Another place', true), /bin, lib, and etc/);
+  assert.deepEqual(await call('prefix:set', 'one', '/Workshop', true), ['/Workshop']);
+  const { call: reopened } = await fixture(storage);
+  assert.deepEqual(await reopened('prefix:list', 'one'), ['/Workshop']);
+
+  assert.deepEqual(await create('thing', 'all', 'hello', '/Workshop'), { path: '/Workshop/lib/bash/hello.sh', directory: false });
+  assert.match((await call('file:read', '/Workshop/lib/bash/hello.sh')).content, /^hello\(\)/);
+  assert.match((await call('file:read', '/Workshop/bin/hello')).content, /^#!\/usr\/bin\/env bash/);
+  assert.match((await call('file:read', '/Workshop/etc/hello')).content, /lib\/bash\/hello.sh/);
+  assert.equal((await call('shell:prefix', 'one', 'words')).find(entry => entry.name === 'hello').path, '/Workshop/bin/hello');
+  await storage.write('/Workshop/bin/portable', new TextEncoder().encode('#!initial\necho Hello, Abe.'));
+  const { createInitial } = await import('../../lib/initial.mjs');
+  const initial = createInitial({
+    home: '/', cwd: () => '/', listWords: () => call('shell:prefix', 'one', 'words'),
+    read: filename => call('file:read', filename),
+  });
+  assert.equal((await initial.run('portable')).text, 'Hello, Abe.');
+  await assert.rejects(initial.run('hello'), /native interpreter/);
+  await assert.rejects(create('thing', 'all', 'hello', '/Workshop'), /exists/);
+  await assert.rejects(create('place', 'none', '../escape'), /single file or folder name/);
+  assert.deepEqual(await call('prefix:set', 'one', '/Workshop', false), []);
+
+  await call('focus:new', 'folder', '/');
+  const folder = await call('world:enter', 'folder', '/Workshop');
+  assert.equal(folder.worldRoot, '/Workshop');
+  assert.equal((await call('navigate', 'folder', '/')).cwd, '/Workshop');
+  await assert.rejects(call('name:create', 'folder', { kind: 'thing', type: 'plain', name: 'escape', directory: '/' }), /inside the current view/);
+  assert.equal((await call('list', 'one')).worldRoot, null);
+  assert.equal((await call('world:leave', 'folder')).cwd, '/');
+});
+test('mobile preserves shell prefix files when opening the profile', async () => {
+  const { storage, call } = await fixture();
   assert.equal(await call('shell:prefix', 'one', 'bin'), '/bin');
   assert.ok((await storage.stat('/bin')).directory);
   const profile = await call('shell:prefix', 'one', 'profile');
@@ -261,21 +291,6 @@ test('Nu and Cd use the shared starter format inside mobile storage', async () =
   await storage.write(profile, new TextEncoder().encode('yhwh_bin=tools\n'));
   await call('shell:prefix', 'one', 'profile');
   assert.equal((await call('file:read', profile)).content, 'yhwh_bin=tools\n');
-  await assert.rejects(call('universe:create', 'one', 'Workshop', 'empty'), /already exists/);
-  await assert.rejects(call('universe:create', 'one', '../escape', 'empty'), /without slashes/);
-  await assert.rejects(call('universe:create', 'one', 'Alpine', 'alpine'), /Linux/);
-  assert.equal(await storage.stat('/Alpine'), null);
-  await assert.rejects(call('universe:go', 'guest', 'one', root, {}), /Linux/);
-  const plain = await call('universe:create', 'one', 'Plain', 'plain');
-  assert.equal(await storage.stat(plain + '/.@'), null);
-  assert.equal(await call('universe:cd', 'one', plain), plain);
-  assert.equal((await call('universe:go', 'folder-plain', 'one', plain, { mode: 'folder' })).cwd, plain);
-  const folder = await call('universe:go', 'folder', 'one', root, { mode: 'folder' });
-  assert.equal(folder.worldRoot, root);
-  assert.equal(folder.anchor, root);
-  assert.equal((await call('navigate', 'folder', '/')).cwd, root);
-  assert.equal((await call('list', 'one')).worldRoot, null);
-  assert.equal((await call('world:leave', 'folder')).cwd, '/');
 });
 test('files preserve UTF-8 and CRLF and reject conflicting changes even at the same timestamp', async () => {
   const { storage, call } = await fixture();

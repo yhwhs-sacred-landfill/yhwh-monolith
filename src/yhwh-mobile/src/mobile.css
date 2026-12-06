@@ -85,7 +85,7 @@ body.is-mobile {
 .mobile-nav-icon { display: grid; place-items: center; min-width: 26px; height: 24px; }
 .mobile-nav-icon .file-control-icon { width: 21px; height: 21px; }
 .mobile-nav-icon.shell-icon { font: 600 16px/1 ui-monospace, monospace; }
-#mobile-nav [data-command='mobile-create'] .mobile-nav-icon {
+#mobile-nav [data-command='add-name'] .mobile-nav-icon {
   width: 36px;
   border-radius: 8px;
   background: var(--write-match);
@@ -211,13 +211,6 @@ body.is-mobile {
 .mobile-sheet-content form label { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
 .is-mobile #merch-shortcut button { min-width: 44px; }
 .mobile-sheet-content p { line-height: 1.65; color: var(--muted); font-size: 14px; }
-.mobile-connect-hero { text-align: center; padding: 12px; }
-.mobile-connect-hero > span { display: block; color: var(--purple); font-size: 48px; }
-.mobile-connect-hero h3 { font-size: 24px; margin: 8px 0; }
-.mobile-connection-state { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
-.mobile-connect-steps { list-style: decimal; padding-left: 24px; }
-.mobile-connect-steps li { padding: 12px 0 18px 4px; border-bottom: 1px solid var(--line); }
-.mobile-connect-steps button { display: block; width: 100%; text-align: left; background: var(--panel); color: var(--purple); border-radius: 10px; margin: 6px 0; padding: 10px; }
 
 .is-mobile .file-row { touch-action: pan-y; }
 .is-mobile .file-row [data-row-menu] {

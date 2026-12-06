@@ -243,7 +243,7 @@ class Browser:
                    "Cut": partial(self.copy, cut=True), "Paste": self.paste, "Move to Trash": self.trash}
         if self.physical(path).is_dir():
             choices["Set @ to this folder"] = partial(self.workspace.set_anchor, path)
-            choices["Open as /"] = partial(self.workspace.chroot_universe, target=path)
+            choices["Open folder as /"] = partial(self.workspace.open_folder_root, path)
         self.workspace.pick(label(path.name), choices)
 
     def grid(self):

@@ -10,6 +10,7 @@ async function fixture(t){
  await fs.writeFile(path.join(bin,'agent'),`#!/usr/bin/env node
 let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{const r=JSON.parse(input);if(r.phase==='begin')console.log(JSON.stringify({title:'Improve result',intent:'A useful result',implementation:'Inspect and improve result.txt.',questions:[{id:'tone',prompt:'Which tone?',choices:['Plain','Warm'],required:true}],blockers:[],assumptions:[]}));if(r.phase==='questions')console.log(JSON.stringify({questions:r.draft.questions}));if(r.phase==='review')console.log(JSON.stringify({prompt:'Make result.txt useful. Use a '+r.answers.tone+' tone. '+ 'Preserve the exact original English instruction while wrapping its companion commit message at seventy-two columns. '.repeat(2),questions:[],blockers:[]}));if(r.phase==='commit')console.log(JSON.stringify({summary:'Make the result useful',documents:[{path:'var/declarative/result.md',content:'# Result\\n\\nThe result is useful.\\n'}],unnecessary:false}));});\n`,{mode:0o755});
  await fs.writeFile(path.join(bin,'lordhavemercy'),'#!/usr/bin/env bash\ncat > /dev/null\nif [[ -e fail ]]; then printf "failed\\n"; exit 9; fi\nprintf "useful\\n" > result.txt\n',{mode:0o755});
+ await fs.writeFile(path.join(bin,'lord'),'#!/bin/sh\nexit 127\n',{mode:0o755});
  const run=(...args)=>spawnSync(cli,args,{cwd:root,env,encoding:'utf8'});
  const ok=(...args)=>{const r=run(...args);assert.equal(r.status,0,r.stderr+'\n'+r.stdout);return r.stdout.trim();};
  return {root,bin,env,git,run,ok};

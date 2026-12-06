@@ -22,6 +22,7 @@ async function main() {
   for (const name of [
     'src/yhwh-default/src/renderer.js', 'src/yhwh-default/src/editor.js', 'src/lib/verse-library.cjs', 'src/lib/file-type.cjs',
     'src/lib/inbox.cjs', 'etc/default/words.json', 'etc/default/yhwh-emails.json', 'etc/default/mode-mail.json',
+    'etc/nsh.json',
     'etc/default/fan-mail.json', 'mnt/sinai/mnt/sinai/README.md', 'mnt/roots/mnt/horeb/READWE.md',
     'share/yhwh/assets/mail/biblical-polygyny.png',
   ]) assert.ok(metadata.inputs[name], name);
@@ -86,6 +87,18 @@ async function main() {
       await page.getByRole('button', { name: 'Open menu' }).tap();
       await page.getByRole('button', { name: 'Help and shortcuts', exact: true }).tap();
       await page.getByRole('button', { name: 'Inspect or change keyboard bindings' }).waitFor();
+      await page.getByRole('button', { name: 'NSH guide', exact: true }).tap();
+      const guide = page.locator('.nsh-guide');
+      const yhwhWord = guide.getByRole('button', { name: 'YHWH', exact: true });
+      await yhwhWord.tap();
+      const definition = guide.getByRole('region', { name: 'Word meaning' });
+      await definition.getByRole('heading', { name: 'YHWH', exact: true }).waitFor();
+      await definition.getByRole('button', { name: 'NSH', exact: true }).tap();
+      await definition.getByRole('heading', { name: 'NSH', exact: true }).waitFor();
+      await definition.getByRole('button', { name: 'Back', exact: true }).tap();
+      await definition.getByRole('heading', { name: 'YHWH', exact: true }).waitFor();
+      await definition.getByRole('button', { name: 'Back', exact: true }).tap();
+      assert.equal(await yhwhWord.evaluate(word => word === document.activeElement), true);
       await page.getByRole('button', { name: 'Close dialog' }).tap();
       await page.getByRole('button', { name: 'Open menu' }).tap();
       await page.getByRole('button', { name: 'Shell directories (~ . @ /)', exact: true }).tap();
@@ -111,8 +124,18 @@ async function main() {
       await page.locator('.initial-shell-dialog[open]').waitFor();
       await page.keyboard.press('Escape');
       await touch.detach();
+      await page.locator('#mobile-nav [data-command="add-name"]').tap();
+      const nameForm = page.locator('#dialog[open] .names-form');
+      await nameForm.locator('[name="kind"]').selectOption('place');
+      await nameForm.locator('[name="type"]').selectOption('civ');
+      await nameForm.locator('[name="name"]').fill('Workshop');
+      await nameForm.getByRole('button', { name: 'Create', exact: true }).tap();
+      await page.waitForFunction(() => window.YHWH.active().cwd === '/Workshop');
+      assert.deepEqual(await page.evaluate(async () =>
+        (await window.yhwh.call('list', window.YHWH.active().id)).entries.map(entry => entry.name)), ['bin', 'etc', 'lib']);
+      await page.evaluate(() => window.YHWH.navigate('/'));
       // Drive the real system file input, then open with a touch tap.
-      await page.locator('#mobile-nav [data-command="mobile-create"]').tap();
+      await page.locator('#mobile-nav [data-command="mobile-actions"]').tap();
       const chooser = page.waitForEvent('filechooser');
       await page.locator('#mobile-dialog button', { hasText: 'Import files' }).tap();
       await (await chooser).setFiles([{ name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# A mobile note\n\nShared **Markdown**.\n\n[[other|Another note]]\n') }]);
@@ -164,7 +187,7 @@ async function main() {
       await shortcuts.getByRole('button', { name: 'Shell directory actions' }).tap();
       const directoryMenu = page.locator('#dialog[open]');
       assert.equal(await directoryMenu.getByRole('button', { name: 'Set @ to selected directory' }).isVisible(), true);
-      assert.equal(await directoryMenu.getByRole('button', { name: 'Set / · Open as root' }).isVisible(), true);
+      assert.equal(await directoryMenu.getByRole('button', { name: 'Open folder as /' }).isVisible(), true);
       await page.keyboard.press('Escape');
       await homeButton.tap();
       await page.waitForFunction(() => window.YHWH.active().cwd === '/');

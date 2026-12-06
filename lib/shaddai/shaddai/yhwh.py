@@ -490,35 +490,3 @@ class FolderRoot:
 
     def entries(self, directory):
         return self.physical(directory).iterdir()
-
-
-class Guest(FolderRoot):
-    name = "chroot"
-
-    def physical(self, path):
-        if not path.is_relative_to(self.root):
-            return path
-        current = self.root
-        pending = list(path.relative_to(self.root).parts)
-        links = 0
-        while pending:
-            name = pending.pop(0)
-            if name == "..":
-                if current != self.root:
-                    current = current.parent
-                continue
-            if name in ("", "."):
-                continue
-            child = current / name
-            if child.is_symlink():
-                links += 1
-                if links > 40:
-                    raise OSError(f"Too many links in {path}")
-                target = child.readlink()
-                if target.is_absolute():
-                    current = self.root
-                    target = target.relative_to("/")
-                pending[:0] = target.parts
-            else:
-                current = child
-        return current

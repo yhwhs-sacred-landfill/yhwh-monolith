@@ -57,7 +57,7 @@ from .navigation import serve_paths
 from .terminal import Shell, TerminalControl
 from .services import SENDER, WALK, Services, address_letter, web_links
 from .tab_sessions import WindowSession
-from .yhwh import FolderRoot, Guest, KeyFile, Prefixes, World, home_key_bindings, save_home_key
+from .yhwh import FolderRoot, KeyFile, Prefixes, World, home_key_bindings, save_home_key
 
 
 PANES = ("files", "editor", "terminal")
@@ -187,8 +187,6 @@ class Tab:
     autosave: bool = False
     anchor: Path | None = None
     shell_state: TemporaryDirectory | None = None
-    guest_args: list[str] | None = None
-    native_guest: bool = False
     language: str = "plain"
     document_type: dict = field(default_factory=dict)
     markdown_mode: str = "live"
@@ -204,7 +202,7 @@ class Workspace:
     def __init__(self, root: Path, config: Config, file: Path | None = None):
         self.config = config
         self.library = config.library
-        self.services = Services(config, guest=lambda: bool(self.tabs and self.tab.guest_args))
+        self.services = Services(config)
         self.developer_mode = self.services.state("developer-mode").get("enabled", False)
         self.poke_timer = None
         self.fonts = ConsoleFonts()
@@ -488,10 +486,7 @@ class Workspace:
         rows = []
         for tab in self.tabs:
             tree = self.browser.tree if tab is self.tab else tab.view[0]
-            row = {"id": tab.identifier, "cwd": str(tree.root), "anchor": str(self.anchor_file(tab))}
-            if isinstance(tree.world, Guest):
-                row["root"] = str(tree.world.root)
-            rows.append(row)
+            rows.append({"id": tab.identifier, "cwd": str(tree.root), "anchor": str(self.anchor_file(tab))})
         try:
             self.window_session.update(rows, self.tab.identifier)
         except OSError as error:
@@ -527,6 +522,10 @@ class Workspace:
             if self.help_title == "Video":
                 parts.extend([("", " Play… ", clickable(self.media_prompt)),
                               ("", " Demos ", clickable(self.pixel_demos))])
+            if self.help_title == "Help & keys":
+                parts.append(("", " NSH guide ", clickable(self.nsh_guide)))
+            if self.help_title == "NSH · YHWH":
+                parts.append(("", " Word… ", clickable(self.nsh_word)))
             return parts
         help_label = f"{self.hint('help')} Help".strip() if self.columns >= 56 else "Help"
         commands_label = "Commands" if self.columns >= 56 else "Cmd"
@@ -592,9 +591,7 @@ class Workspace:
     def shell_home(self):
         world = self.browser.tree.world
         home = Path.home()
-        if isinstance(world, Guest):
-            home = world.root / "root"
-        elif world and world.name == "God":
+        if world and world.name == "God":
             home = world.root / "home/yhwh"
         elif world:
             home = world.directory(home)
@@ -626,7 +623,7 @@ class Workspace:
 
     def directory_bar(self, names=False):
         width = self.columns if self.zoom == "files" or self.columns < 56 else min(self.tree_width, self.columns - 30)
-        cell = max(1, min(14, (width - 7) // 3))
+        cell = max(1, min(14, (width - 13) // 3))
         parts = []
         for symbol, path in (("~", self.shell_home), ("@", self.tab.anchor), ("/", self.shell_root)):
             text = label(path.name or path) if names else symbol
@@ -638,20 +635,21 @@ class Workspace:
             parts.append(("class:muted" if names else "class:heading", text, clickable(partial(self.browser.navigate, path))))
         if not names:
             parts.extend([("class:muted", " … ", clickable(self.directory_actions)),
-                          ("class:heading", " un ", clickable(self.universe_menu))])
+                          ("class:heading", " Add name ", clickable(self.add_name))])
         return parts
 
     def directory_actions(self):
         self.pick("Shell directory actions", {
-            "cd · Enter selected directory": lambda: self.browser.navigate(self.universe_target()),
-            "cwat · Set @ to selected directory": lambda: self.attempt(self.set_anchor, self.universe_target()),
-            "Set / · Open as root": lambda: self.attempt(self.chroot_universe, True),
+            "cd · Enter selected directory": lambda: self.browser.navigate(self.selected_directory()),
+            "cwat · Set @ to selected directory": lambda: self.attempt(self.set_anchor, self.selected_directory()),
+            "Open folder as /": self.open_folder_root,
+            "Places": self.places_menu,
             "--prefix · bin lib etc": self.prefix_menu,
         })
 
     def places(self):
         places = [("Workspace", self.browser.root), ("Home", Path.home())]
-        return [("class:heading", " Places\n\n")] + [
+        return [("class:heading", " Places\n\n", clickable(partial(self.attempt, self.places_menu)))] + [
             ("class:active" if directory == self.browser.cwd else "", f" {name}\n",
              clickable(partial(self.browser.navigate, directory))) for name, directory in places
         ]
@@ -677,9 +675,10 @@ class Workspace:
         return parts
 
     def shell_bar(self):
-        parts = [("class:heading", " Terminal / " if self.tab.guest_args else " Terminal ")]
+        parts = [("class:heading", " Terminal ")]
         if self.config.yhwh.bridge:
-            parts.append(("", " Initial ", clickable(partial(self.attempt, self.initial_prompt))))
+            parts.extend([("", " Initial ", clickable(partial(self.attempt, self.initial_prompt))),
+                          ("", " Add name ", clickable(self.add_name))])
         for index, shell in enumerate(self.shells):
             style = "class:active" if shell is self.shell else ""
             mark = " (exited)" if shell.exited else ""
@@ -937,8 +936,7 @@ class Workspace:
             return {"language": "plain", "mime": "text/plain"}
         if self.config.yhwh.bridge:
             try:
-                args = ["--global"] if isinstance(self.browser.tree.world, Guest) else []
-                return call(self.config.yhwh.bridge, "editor:detect", document.path, *args, data=document.text[:8192].encode())
+                return call(self.config.yhwh.bridge, "editor:detect", document.path, data=document.text[:8192].encode())
             except (OSError, ValueError, subprocess.TimeoutExpired):
                 pass
         try:
@@ -950,9 +948,7 @@ class Workspace:
     def add_tab(self, document):
         tab = Tab(document, None, self.browser.snapshot(clone=True),
                   self.config["ui"]["tree_visible"], self.config["ui"]["terminal_visible"],
-                  autosave=self.autosave_for(document), anchor=self.browser.cwd,
-                  guest_args=self.tab.guest_args if self.tabs else None,
-                  native_guest=self.tab.native_guest if self.tabs else False)
+                  autosave=self.autosave_for(document), anchor=self.browser.cwd)
         tab.document_type = self.document_type(document)
         tab.language = tab.document_type["language"]
         tab.editor = self.editor(tab)
@@ -960,7 +956,7 @@ class Workspace:
         self.tabs.append(tab)
 
     def autosave_for(self, document):
-        if document.path and document.path.parent != self.config.cwd and not isinstance(self.browser.tree.world, Guest):
+        if document.path and document.path.parent != self.config.cwd:
             return Config(document.path.parent, self.config.prefix)["editor"]["autosave"]
         return self.config["editor"]["autosave"]
 
@@ -1113,8 +1109,6 @@ class Workspace:
             if tab.identifier in self.recent_tabs:
                 self.recent_tabs.remove(tab.identifier)
             if not self.tabs:
-                if isinstance(self.browser.tree.world, Guest):
-                    self.browser.change_world(None)
                 self.add_tab(Document())
             previous = self.recent_tabs[0] if self.recent_tabs else None
             index = next((i for i, item in enumerate(self.tabs) if item.identifier == previous), 0)
@@ -1246,19 +1240,11 @@ class Workspace:
     def add_shell(self, directory):
         command, env, startup, interactive = self.shell_settings()
         tab = self.tab
-        argv = tab.guest_args
-        if argv:
-            command, startup = argv[0], None
         self.shell_number += 1
         self.shells.append(Shell(self.shell_number, command, self.browser.physical(directory),
                                  self.config["terminal"]["scrollback"], environment=env, interactive=interactive,
-                                 startup=startup, argv=argv, native=tab.native_guest,
-                                 on_directory=lambda shell, cwd: self.shell_directory(tab, shell, cwd),
-                                 on_anchor=lambda value: self.shell_anchor(tab, value)))
+                                 startup=startup, on_directory=lambda shell, cwd: self.shell_directory(tab, shell, cwd)))
         self.shell_index = len(self.shells) - 1
-        if argv and not tab.native_guest:
-            self.shell.refresh_anchor(str(Path("/") / tab.anchor.relative_to(self.shell_root)))
-            self.sync_shell_directory()
         self.letter("inspect")
 
     def anchor_file(self, tab):
@@ -1270,17 +1256,11 @@ class Workspace:
     def shell_directory(self, tab, shell, cwd):
         self.sync_anchor(tab)
         if self.tab is tab and self.shell is shell:
-            directory = self.shell_root / cwd.lstrip("/") if shell.guest else Path(cwd)
+            directory = Path(cwd)
             if isinstance(self.browser.tree.world, FolderRoot) and not directory.is_relative_to(self.shell_root):
                 return
             if directory != self.browser.cwd and self.browser.physical(directory).is_dir():
                 self.browser.navigate(directory, from_shell=True)
-
-    def shell_anchor(self, tab, value):
-        if self.tab is tab and isinstance(self.browser.tree.world, Guest):
-            directory = Path(os.path.abspath(self.shell_root / value.lstrip("/")))
-            if directory.is_relative_to(self.shell_root) and self.browser.physical(directory).is_dir():
-                self.write_anchor(tab, directory)
 
     def write_anchor(self, tab, path):
         if tab.anchor == path:
@@ -1298,14 +1278,10 @@ class Workspace:
         if tab.shell_state:
             try:
                 anchor = Path(os.fsdecode(self.anchor_file(tab).read_bytes()))
-                world = self.browser.tree.world if self.tab is tab else tab.view[0].world
-                guest = isinstance(world, Guest)
-                if guest and not anchor.is_relative_to(world.root):
-                    return False
-                if anchor.is_absolute() and anchor != tab.anchor and (world.physical(anchor) if guest else anchor).is_dir():
+                if anchor.is_absolute() and anchor != tab.anchor and anchor.is_dir():
                     tab.anchor = anchor
                     for shell in tab.shells:
-                        shell.refresh_anchor(str(Path("/") / anchor.relative_to(world.root)) if guest else None)
+                        shell.refresh_anchor()
                     return True
             except (OSError, ValueError):
                 pass
@@ -1313,12 +1289,7 @@ class Workspace:
 
     def sync_shell_directory(self):
         if self.tabs and self.shell and not self.shell.exited:
-            directory = self.browser.cwd
-            if self.shell.guest:
-                directory = Path("/") / directory.relative_to(self.shell_root)
-            else:
-                directory = self.browser.physical(directory)
-            self.shell.navigate(directory)
+            self.shell.navigate(self.browser.physical(self.browser.cwd))
 
     def new_shell(self):
         self.add_shell(self.browser.cwd)
@@ -1359,11 +1330,6 @@ class Workspace:
 
         command, env, startup, interactive = self.shell_settings()
         argv = [command, "-ic", source]
-        if tab.guest_args:
-            directory = Path("/") / self.browser.cwd.relative_to(self.shell_root)
-            argv = [*tab.guest_args, "--", "/bin/sh", "-c", 'cd -- "$1" && eval "$2"',
-                    "shaddai", str(directory), source]
-            command, startup = argv[0], None
 
         def finished(shell):
             if shell.returncode == 0 and shell.terminal.used_alternate and tab.programs.get(pane) is shell:
@@ -1395,9 +1361,7 @@ class Workspace:
             selected = self.browser.selected
             if not selected or not self.browser.physical(selected).is_file():
                 raise ValueError("Select a file to edit in Vim.")
-            path = selected if self.tab.guest_args else self.browser.physical(selected)
-        if self.tab.guest_args:
-            path = Path("/") / path.relative_to(self.shell_root)
+            path = self.browser.physical(selected)
         self.start_program(shlex.join(["vim", "--", str(path)]), title=f"Vim · {path.name}")
 
     def step_tab(self, step):
@@ -1529,9 +1493,12 @@ class Workspace:
             lines.append(f"{', '.join(map(key_label, strokes.split()))}  {description}")
         lines += ["", "Command line from Files",
                   ":help or :keys   Open this guide", ":commands   Search workspace commands",
+                  ":nsh [WORD]   Read the NSH guide or follow a word",
                   ":settings   Open Settings", ":quit or :q   Quit Shaddai",
-                  ":cd PATH   Change folder", ":open PATH   Open a file", ":un   Browse universes",
+                  ":cd PATH   Change folder", ":open PATH   Open a file",
+                  ":add-name   Create a place or thing", ":places   Browse or enable prefixes",
                   ":run COMMAND   Run a program in Files", ":!COMMAND   Run in the live shell",
+                  ":run codex   Open Codex here. Run codex login first if asked.",
                   ":play FILE [FILE ...]   Play a list of videos", ":demo   Open the pixel demos",
                   "", "Panes and tabs"]
         for action, description, _, _ in self.commands:
@@ -1561,6 +1528,38 @@ class Workspace:
                   "Commands → YHWH keyboard files lists prefix overrides."]
 
         self.show_guide("Help & keys", lines)
+
+    def nsh_guide(self, word=""):
+        try:
+            path = Path(__file__).resolve().parents[3] / "etc/nsh.json"
+            source = path.read_text() if path.is_file() else self.library.data("nsh.json").read_text()
+            guide = json.loads(source)
+        except (OSError, ValueError):
+            self.show_guide("NSH · YHWH", ["Install the YHWH data files to open the NSH guide."])
+            return
+
+        terms = guide["terms"]
+
+        def line(ids):
+            return " ".join(terms[id]["label"] for id in ids)
+
+        if word:
+            id = word if word in terms else next(
+                (id for id, term in terms.items() if term["label"].casefold() == word.casefold()), "")
+            if not id:
+                self.show_guide("NSH · YHWH", [f"Unknown NSH word: {word}", "", "Choose Word… to look again."])
+                return
+            body = terms[id]["body"]
+            lines = [f"{terms[id]['label']} [{id}]", line(body) if body else "Primitive", ""]
+            lines.extend(f"{terms[item]['label']} [{item}]" for item in dict.fromkeys(body))
+        else:
+            lines = ["Choose Word… to follow a word to its definition.", ""]
+            for chapter in guide["chapters"]:
+                lines.extend([chapter["title"], *(line(ids) for ids in chapter["lines"]), ""])
+        self.show_guide("NSH · YHWH", lines)
+
+    def nsh_word(self):
+        self.ask("Word (empty for guide)", lambda word: self.nsh_guide(word.strip()))
 
     def video_help(self):
         self.show_guide("Video", [
@@ -1799,92 +1798,102 @@ class Workspace:
         if not self.open_playlist(paths, video=False, cleanup=directory.cleanup):
             directory.cleanup()
 
-    def universe_command(self, *args):
+    def yhwh_command(self, *args):
         executable = self.config.library.command or self.library.command
         if not executable:
             raise ValueError(f"Install yhwh on PATH to run yhwh {args[0]}.")
         return [executable, *args]
 
-    def new_universe(self):
-        output = subprocess.check_output(self.universe_command("un", "ls"), text=True)
-        choices = {}
-        for line in output.splitlines():
-            name, title, description = line.split("\t", 2)
-            choices[name] = f"{title} · {description}"
+    def add_name(self):
+        directory = self.browser.cwd
 
-        def configure(name):
-            if not name or name in (".", "..") or "/" in name or "\\" in name:
-                raise ValueError("Enter one new directory name.")
-            destination = str(self.browser.write_path(self.browser.cwd / name))
+        def create(kind, type, name, language=None):
+            args = [self.browser.physical(directory), kind, type, name]
+            if language:
+                args.append(language)
+            result = call(self.yhwh_command("name", "create", "--json"), *args)
+            self.browser.refresh()
+            path = Path(result["path"])
+            if result["directory"]:
+                self.browser.navigate(path)
+            else:
+                self.open(path)
 
-            def create(template):
-                if template == "oci":
-                    self.ask("OCI image", lambda image: self.tty_command(
-                        self.universe_command("un", "new", destination, "--from", image), finished=self.browser.refresh))
-                elif template in choices:
-                    self.tty_command(self.universe_command("un", "new", destination, "--template", template),
-                                     finished=self.browser.refresh)
-                else:
-                    raise ValueError("Choose a listed template.")
+        def name_for(kind, type, language=None):
+            self.ask(f"Name in {self.path_label(directory)}",
+                     lambda name: create(kind, type, name, language))
 
-            self.ask("Universe template", create, "plain", choices=list(choices), hints=choices)
+        def named_type(type):
+            type = type.strip() or "etc"
+            if type == "lib":
+                self.ask("Import language", lambda language: name_for("thing", type, language.strip() or "bash"), "bash")
+            else:
+                name_for("thing", type)
 
-        self.ask("un new · Directory name", configure)
+        def place():
+            options = {"civ": "Civilized · bin, lib, etc", "none": "Anarchic · ordinary directory"}
+            self.ask("Place type", lambda type: name_for("place", type.strip() or "none"),
+                     "none", choices=list(options), hints=options, back=self.add_name)
 
-    def universe_target(self):
+        def named_thing():
+            options = {"bin": "Executable", "lib": "Importable", "etc": "Text", "all": "Shell"}
+            self.ask("Name type", named_type, "etc", choices=list(options), hints=options, back=thing)
+
+        def thing():
+            self.pick("Thing", {"Name": named_thing, "Plain": partial(name_for, "thing", "plain")},
+                      back=self.add_name)
+
+        self.pick("Add name", {"Place": place, "Thing": thing})
+
+    def selected_directory(self):
         selected = self.browser.selected
         if selected and selected != self.browser.cwd.parent and self.browser.physical(selected).is_dir():
             return selected
         return self.browser.cwd
 
-    def enter_universe(self, target=None):
-        target = target or self.universe_target()
-        result = subprocess.run(self.universe_command("un", "cd", str(self.browser.physical(target))),
-                                text=True, capture_output=True)
-        if result.returncode:
-            raise ValueError(result.stderr.strip() or "Choose a universe directory.")
-        self.browser.navigate(target)
-
-    def chroot_universe(self, raw=False, target=None):
-        directory = self.browser.physical(target or self.universe_target()).resolve()
+    def open_folder_root(self, target=None):
+        directory = self.browser.physical(target or self.selected_directory())
         if not directory.is_dir():
             raise ValueError("Choose an existing directory for /.")
-        if not raw:
-            result = subprocess.run(self.universe_command("un", "cd", str(directory)), text=True, capture_output=True)
-            if result.returncode:
-                raise ValueError(result.stderr.strip() or "Choose a universe directory.")
+        self.add_tab(Document())
+        self.switch_tab(len(self.tabs) - 1)
+        self.write_anchor(self.tab, directory)
+        self.browser.change_world(FolderRoot(directory))
+        self.focus("files")
 
-        def open_root(mode, mounts=()):
-            argv = None
-            if mode != "folder":
-                argv = self.universe_command("un", "go", str(directory),
-                                             "--native" if mode == "native" else "--sudo",
-                                             *(("--root",) if raw else ()),
-                                             *(arg for path in mounts for arg in ("--mount", path)))
-            self.add_tab(Document())
-            self.switch_tab(len(self.tabs) - 1)
-            self.tab.guest_args = argv
-            self.tab.native_guest = mode == "native"
-            self.tab.anchor = directory
-            self.browser.change_world(Guest(directory) if argv else FolderRoot(directory))
-            self.focus("terminal" if argv else "files")
+    def places_menu(self):
+        env = self.config.yhwh.environment.copy()
+        try:
+            records = self.anchor_file(self.tab).with_name("shell").read_bytes().split(b"\0")
+        except FileNotFoundError:
+            records = []
+        live = dict(record.split(b"=", 1) for record in records[6:] if b"=" in record)
+        for variable, record in (("PREFIX", b"__yhwh_prefix"), ("PREFIX_FILE", b"__yhwh_prefix_file")):
+            if record in live:
+                env[variable] = os.fsdecode(live[record])
+        cwd = self.browser.physical(self.browser.cwd)
+        prefixes = call(self.yhwh_command("name", "prefixes", "--json"), cwd=cwd, env=env)
 
-        modes = {"Folder view": partial(open_root, "folder")}
-        if sys.platform == "linux":
-            modes["Linux guest (Bubblewrap)"] = lambda: self.ask(
-                "Outer read-only paths (optional, shell quoting)", lambda answer: open_root("bubblewrap", shlex.split(answer)))
-            modes["System chroot (sudo, runs guest code as root)"] = partial(open_root, "native")
-        self.pick(f"Set / to {label(directory)}", modes)
+        def set_prefix(path, enabled):
+            call(self.yhwh_command("name", "enable" if enabled else "disable", "--json"), path, cwd=cwd, env=env)
+            for tab in self.tabs:
+                for shell in tab.shells:
+                    if not shell.exited:
+                        shell.refresh_anchor()
+            self.message = f"{'Enabled' if enabled else 'Disabled'} {label(path)}"
 
-    def universe_menu(self):
-        self.pick("un", {
-            "new · Create a universe": self.new_universe,
-            "cd · Enter a universe": self.enter_universe,
-            "go · Chroot": self.chroot_universe,
-            "providers · List provider trees": lambda: self.run_shell("un providers"),
-            "open · Open the first provider": lambda: self.run_shell("un open"),
-            "dn · List available files": lambda: self.run_shell("dn --cached"),
-            "ls · List seed templates": lambda: self.tty_command(self.universe_command("un", "ls"), pause=True),
+        def browse(directory):
+            path = Path(directory)
+            options = {kind: partial(self.browser.navigate, path / kind) for kind in ("bin", "lib", "etc")
+                       if (path / kind).is_dir()}
+            self.pick(label(directory), {"Open place": partial(self.browser.navigate, path), **options,
+                      "Disable prefix": partial(set_prefix, path, False)}, back=self.places_menu)
+
+        self.pick("Places", {
+            "Enable prefix…": lambda: self.ask("Place with bin, lib, and etc",
+                                              lambda directory: set_prefix(self.browser.physical(self.shell_path(directory)), True),
+                                              str(self.selected_directory()), back=self.places_menu),
+            **{label(directory): partial(browse, directory) for directory in prefixes},
         })
 
     def shell_path(self, value):
@@ -1922,7 +1931,7 @@ class Workspace:
         return Path(os.environ.get("PREFIX") or "~/.global").expanduser().resolve()
 
     def prefix_menu(self):
-        prefix = self.shell_root / "usr/local" if self.tab.guest_args else self.installation_prefix()
+        prefix = self.installation_prefix()
 
         def folder(name):
             path = prefix / name
@@ -1930,7 +1939,7 @@ class Workspace:
             self.browser.navigate(path)
 
         def profile():
-            path = self.shell_root / "etc/yhwh/profile" if self.tab.guest_args else self.config.yhwh.user / "etc/profile"
+            path = self.config.yhwh.user / "etc/profile"
             path = self.browser.physical(path)
             path.parent.mkdir(parents=True, exist_ok=True)
             try:
@@ -1949,8 +1958,6 @@ class Workspace:
         })
 
     def manage_bshrc(self):
-        if self.tab.guest_args:
-            raise ValueError("Manage ~/.bshrc from a host tab.")
         path = Path.home() / ".bshrc"
         command = self.config.library.command or self.library.command
 
@@ -2034,7 +2041,7 @@ class Workspace:
 
     def refresh_config(self, directory=None):
         previous = self.config.library
-        self.config.reload(Path.home() if isinstance(self.browser.tree.world, Guest) else directory)
+        self.config.reload(directory)
         if previous != self.config.library:
             self.services.__dict__.pop("verses", None)
         self.keys = self.workspace_keys()
@@ -2047,8 +2054,6 @@ class Workspace:
         policies = {self.config.cwd: self.config["editor"]["autosave"]}
         for tab in self.tabs:
             directory = tab.document.path.parent if tab.document.path else (self.browser.cwd if tab is self.tab else tab.view[0].root)
-            if tab.guest_args:
-                directory = Path.home()
             if directory not in policies:
                 policies[directory] = Config(directory, self.config.prefix)["editor"]["autosave"]
             tab.autosave = policies[directory]
@@ -2252,9 +2257,6 @@ class Workspace:
             self.letter("seed")
 
     def leave_world(self):
-        if isinstance(self.browser.tree.world, Guest):
-            self.close_document()
-            return
         self.browser.change_world(None)
         self.focus("files")
 
@@ -2503,10 +2505,17 @@ class Workspace:
         self.show(verse["reference"], "\n\n".join((verse["english"], verse["original"], self.services.commentary(verse))),
                   back=partial(self.verse_list, verse["book"], verse["chapter"]))
 
-    def conversation(self):
-        if self.tab.guest_args:
-            self.message = "Dave. I’m in the box. Open YHWH inside this guest for live conversation."
+    def codex_terminal(self):
+        env = self.config.yhwh.environment
+        command = env.get("YHWH_CODEX") or self.config["agent"]["codex"]
+        if not shutil.which(command, path=env.get("PATH")):
+            self.show("Codex in Terminal",
+                      "Install Codex on your PATH and run codex login. Reopen YHWH, then choose Codex in Terminal."
+                      "\n\nYou can also run lord or claude in Terminal if installed.")
             return
+        self.start_program(shlex.join([command]), pane="terminal", title="Codex")
+
+    def conversation(self):
         if self.services.current_level().get("id") in ("dawkins", "nietzsche"):
             self.message = "YHWH conversation is available in Genesis, Exodus, and 曰."
             return
@@ -2572,8 +2581,6 @@ class Workspace:
         self.tty_command([self.config.library.command, name], pause=True)
 
     def run_shell(self, source):
-        if self.tab.native_guest:
-            raise ValueError("Enter commands directly in the chroot terminal.")
         if "terminal" in self.tab.programs:
             raise ValueError("Close the Terminal program before sending a command to its shell.")
         self.focus("terminal")
@@ -2592,7 +2599,7 @@ class Workspace:
         bridge = self.config.yhwh.bridge
         if not bridge or not self.editor_keys:
             raise ValueError("The Initial needs the YHWH JavaScript runtime.")
-        if isinstance(world, (Guest, World)):
+        if isinstance(world, World):
             raise ValueError("Open the Initial from an ordinary host or folder tab.")
 
         def invoke(source=None):
@@ -2624,8 +2631,6 @@ class Workspace:
                     self.browser.change_world(FolderRoot(Path(value)) if value else None)
                 elif action == "reload-shell":
                     self.run_shell("cwat --reload")
-                elif action == "universe":
-                    self.initial_universe(value)
                 elif action == "move":
                     source, target = map(Path, value)
                     self.file_moved(source, target, source)
@@ -2647,20 +2652,6 @@ class Workspace:
         elif text := output.get("text"):
             self.show("Initial · Output", text)
 
-    def initial_universe(self, args):
-        command, *paths = args
-        target = Path(paths[0]) if paths else None
-        if command == "cd":
-            self.enter_universe(target)
-        elif command == "go":
-            self.chroot_universe(target=target)
-        elif command == "new" and not target:
-            self.new_universe()
-        elif command:
-            self.tty_command(self.universe_command("un", *args), pause=True, finished=self.browser.refresh)
-        else:
-            self.universe_menu()
-
     def command_line(self):
         def run(line):
             typed = line.lstrip()
@@ -2669,6 +2660,8 @@ class Workspace:
             command, _, argument = line.strip().partition(" ")
             if command in ("help", "keys") and not argument:
                 self.show_help()
+            elif command == "nsh":
+                self.nsh_guide(argument)
             elif command == "commands" and not argument:
                 self.palette()
             elif command == "settings" and not argument:
@@ -2678,7 +2671,7 @@ class Workspace:
             elif command in ("q", "quit") and not argument:
                 self.quit()
             elif command == "cd":
-                self.browser.navigate(self.shell_path(argument or ("/" if self.tab.guest_args else "~")))
+                self.browser.navigate(self.shell_path(argument or "~"))
             elif command in ("cwat", "@-set"):
                 if argument or command == "@-set":
                     self.set_anchor(self.shell_path(argument or "."))
@@ -2697,30 +2690,15 @@ class Workspace:
             elif command == "mkdir" and argument:
                 self.browser.write_path(Path(os.path.abspath(self.browser.cwd / argument))).mkdir()
                 self.browser.refresh()
-            elif command == "nu":
-                if argument:
-                    self.tty_command(self.universe_command("nu", *shlex.split(argument)), finished=self.browser.refresh)
-                else:
-                    self.new_universe()
+            elif command == "add-name" or line.strip() == "add name":
+                self.add_name()
+            elif command == "places":
+                self.places_menu()
             elif command == "chroot":
                 if argument == "--leave":
                     self.leave_world()
                 else:
-                    self.chroot_universe(raw=True, target=self.shell_path(argument) if argument else None)
-            elif command == "go":
-                self.chroot_universe(target=self.shell_path(argument) if argument else None)
-            elif command == "un":
-                action, _, value = argument.partition(" ")
-                if not action:
-                    self.universe_menu()
-                elif action == "cd":
-                    self.enter_universe(self.shell_path(value) if value else None)
-                elif action == "go":
-                    self.chroot_universe(target=self.shell_path(value) if value else None)
-                elif action == "new" and not value:
-                    self.new_universe()
-                else:
-                    self.run_shell(line)
+                    self.open_folder_root(self.shell_path(argument) if argument else None)
             elif command == "set" and "=" in argument:
                 key, value = argument.split("=", 1)
                 self.config.yhwh.save(self.browser.cwd, key.strip(), value.strip())
@@ -2735,13 +2713,15 @@ class Workspace:
     def key_actions(self):
         aliases = {
             "help": self.show_help,
+            "nsh-guide": self.nsh_guide,
             "palette": self.palette, "settings": self.settings, "refresh": self.refresh,
             "initial": self.initial_prompt, "language": self.choose_language,
+            "add-name": self.add_name, "places": self.places_menu, "chat": self.codex_terminal,
             "save": self.save, "save-as": partial(self.save, as_new=True), "view-mode": self.view_mode,
             "markdown-source": self.markdown_source, "follow-editor-link": self.follow_cursor_link,
             "new-tab": self.new_tab, "close-tab": self.close_document, "reopen-tab": self.reopen_tab,
             "open-file": self.quick_open,
-            "new-file": self.new_document, "open-directory": self.browser.location,
+            "new-file": self.add_name, "open-directory": self.browser.location,
             "home": self.go_home,
             "focus-editor": partial(self.focus, "editor"), "focus-files": partial(self.focus, "files"),
             "focus-terminal": partial(self.focus, "terminal"), "toggle-terminal": self.toggle_terminal,
@@ -2771,7 +2751,7 @@ class Workspace:
         return {**{name.replace("_", "-"): run for name, _, run, _ in self.commands if name}, **aliases}
 
     def go_home(self):
-        self.browser.navigate(Path("/") if self.tab.guest_args else Path.home())
+        self.browser.navigate(Path.home())
 
     def back(self):
         if self.reading and self.layout.current_control is self.reader.control:
@@ -2782,8 +2762,6 @@ class Workspace:
     captured_combo = staticmethod(capture)
 
     def capture_binding(self):
-        if self.tab.guest_args:
-            raise ValueError("Edit the host keyboard bindings from a host tab.")
         self.ask("Press a keyboard combination (Esc cancels)", lambda _: None)
         self.capturing_key = True
 
@@ -2864,6 +2842,7 @@ class Workspace:
     def workspace_commands(self):
         return [
             ("help", "Help & keys", self.show_help, True),
+            (None, "NSH guide", self.nsh_guide, True),
             ("run_program", "Run in this pane", self.program_prompt, True),
             (None, "Edit in Vim", self.edit_in_vim, True),
             (None, "Video · how to play", self.video_help, True),
@@ -2888,7 +2867,7 @@ class Workspace:
             ("focus_files", "Focus files", lambda: self.focus("files"), True),
             ("focus_editor", "Focus document", lambda: self.focus("editor"), True),
             ("focus_terminal", "Focus terminal", lambda: self.focus("terminal"), True),
-            (None, "cvnt · Covenant · Open a root shell", lambda: self.tty_command(self.universe_command("cvnt")), True),
+            (None, "cvnt · Covenant · Open a root shell", lambda: self.tty_command(self.yhwh_command("cvnt")), True),
             ("focus_next", "Focus next pane", self.cycle_focus, True),
             ("focus_previous", "Focus previous pane", partial(self.cycle_focus, -1), True),
             ("new_shell", "New shell tab", self.new_shell, True),
@@ -2903,10 +2882,8 @@ class Workspace:
             ("new_file", "Create file", lambda: self.browser.create(directory=False), False),
             ("new_directory", "Create folder", lambda: self.browser.create(directory=True), False),
             (None, "Shell directory actions", self.directory_actions, False),
-            (None, "un · Universes", self.universe_menu, False),
-            (None, "un new · Make new universe", self.new_universe, False),
-            (None, "un cd · Enter universe", self.enter_universe, False),
-            (None, "un go · Open as /", self.chroot_universe, False),
+            (None, "Add name", self.add_name, False),
+            (None, "Places", self.places_menu, False),
             (None, "--prefix · bin lib etc", self.prefix_menu, True),
             (None, "Manage ~/.bshrc", self.manage_bshrc, True),
             *([(None, "Initial · commands and pipelines", self.initial_prompt, True)] if self.editor_keys else []),
@@ -2930,7 +2907,8 @@ class Workspace:
             (None, "Play YHWH song", self.play_mode_song, True),
             (None, "Piece offering · compose email", self.piece_offering, True),
             (None, "Seed funding", self.seed_funding, True),
-            (None, "Conversation · Codex", self.conversation, True),
+            (None, "Codex in Terminal", self.codex_terminal, True),
+            (None, "Conversation · saved replies", self.conversation, True),
             (None, "Browse We The Nameless", self.verses, True),
             (None, "About YHWH", self.about, True),
             (None, "Our team", partial(self.authored, "Our team", "teamBody"), True),

@@ -22,29 +22,16 @@ async function conversation(root, cwd) {
 }
 function directory(focus, target) {
   target = path.resolve(focus.cwd, target);
-  if (focus.guest) {
-    const root = focus.worldRoot || focus.guest.cwd;
-    return inside(root, target) ? target : root;
-  }
   if (!focus.worldRoot) return target;
   if (focus.worldName !== 'folder' && inside(shared, target)) return path.join(focus.worldRoot, path.relative(shared, target));
   return inside(focus.worldRoot, target) ? target : focus.worldRoot;
 }
 async function physical(focus, target = focus.cwd) {
-  if (focus.guest) {
-    const root = focus.guest.cwd;
-    return require('../../lib/universes.cjs').guestPath(root, inside(root, target) ? path.relative(root, target) : '');
-  }
   if (!focus.worldRoot || focus.worldName === 'folder') return target;
   const overlay = path.join(shared, path.relative(focus.worldRoot, target));
   try { await fs.access(overlay); return overlay; } catch (error) { if (error.code !== 'ENOENT') throw error; return target; }
 }
 async function list(focus, hidden) {
-  if (focus.guest) {
-    const physicalDirectory = await physical(focus);
-    const entries = await files.list(physicalDirectory, hidden, filename => physical(focus, path.join(focus.cwd, path.basename(filename))));
-    return entries.map(row => ({ ...row, path: path.join(focus.cwd, row.name) }));
-  }
   if (!focus.worldRoot || focus.worldName === 'folder') return files.list(focus.cwd, hidden);
   const overlay = path.join(shared, path.relative(focus.worldRoot, focus.cwd));
   const entries = new Map();

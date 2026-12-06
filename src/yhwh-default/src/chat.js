@@ -53,11 +53,11 @@ function title({ messages, draft, files }) {
   return text.length > 80 ? text.slice(0, 79) + '…' : text || 'New chat';
 }
 
-export function mountChat(element, { active, address, level, energy, mobile, call, notice, workspaceRoot, commandSaved }) {
+export function mountChat(element, { active, address, level, energy, mobile, archive, call, notice }) {
   element.innerHTML = `<div class="chat-header">
     <button type="button" data-history-toggle aria-expanded="false" aria-controls="yhwh-chat-history">History</button>
     <button type="button" data-new-chat>＋ New chat</button>
-    <button type="button" data-command="chat" aria-label="Close conversation" title="Close conversation">×</button>
+    <button type="button" data-command="chat-close" aria-label="Close conversation" title="Close conversation">×</button>
   </div>
   <div class="chat-layout">
     <nav id="yhwh-chat-history" aria-label="Chat history" hidden></nav>
@@ -68,7 +68,7 @@ export function mountChat(element, { active, address, level, energy, mobile, cal
         <div class="chat-files" aria-label="Attached files" hidden></div>
         <textarea aria-label="Message YHWH" rows="2" maxlength="${limits.maxMessageLength}" aria-describedby="chat-hint"></textarea>
         <div class="chat-controls">
-          ${mobile ? '<button type="button" data-command="mobile-connect">Live chat setup</button>'
+          ${mobile ? '<button type="button" data-command="mobile-connect">Desktop chat guide</button>'
             : '<input type="file" multiple hidden><button type="button" data-attach title="Attach up to eight files totaling 20 MiB">＋ Attach files</button>'}
           <small class="muted" id="chat-hint">${mobile ? 'Offline workspace help' : 'Enter to send · Shift+Enter for a new line'}</small>
           <button type="submit" class="primary" disabled>Send</button>
@@ -93,17 +93,15 @@ export function mountChat(element, { active, address, level, energy, mobile, cal
   toggleHistory(!mobile && !matchMedia('(max-width: 850px)').matches);
   toggle.onclick = () => toggleHistory(history.hidden);
 
-  const conversationRoot = tab => tab.worldName === 'folder' ? null : tab.worldRoot || null;
-  const guestRoot = tab => tab.guestMode ? tab.systemRoot : null;
   const conversationPath = thread => thread.guestRoot ? thread.directory.slice(thread.guestRoot.length) || '/' : thread.directory;
   function makeThread(tab) {
-    return { id: randomUUID(), directory: tab.cwd, worldRoot: conversationRoot(tab), guestRoot: guestRoot(tab), messages: [], files: [], draft: '' };
+    return { id: randomUUID(), directory: tab.cwd, messages: [], files: [], draft: '' };
   }
   function current() {
     const tab = active();
     if (!tab) return;
     if (!tab.chatThread) {
-      const previous = [...threads.values()].filter(thread => thread.directory === tab.cwd && thread.worldRoot === conversationRoot(tab) && (thread.guestRoot || null) === guestRoot(tab))
+      const previous = [...threads.values()].filter(thread => thread.directory === tab.cwd && (archive() || !thread.guestRoot))
         .sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
       tab.chatThread = previous || makeThread(tab);
     }
@@ -140,7 +138,7 @@ export function mountChat(element, { active, address, level, energy, mobile, cal
       const messages = legacyMessage(key);
       const draft = localStorage.getItem(key + ':draft') || '';
       if (!messages && !draft) continue;
-      const thread = { id: randomUUID(), directory: location, worldRoot: workspaceRoot(location),
+      const thread = { id: randomUUID(), directory: location,
         updated: 1, messages: (messages || []).filter(message => message &&
           ['user', 'assistant'].includes(message.role) && typeof message.content === 'string'), draft, files: [] };
       await persist(thread);
@@ -159,7 +157,7 @@ export function mountChat(element, { active, address, level, energy, mobile, cal
   }
   query('[data-new-chat]').onclick = () => select(makeThread(active()));
   function renderHistory(thread) {
-    const rows = [...threads.values()].filter(item => (item.guestRoot || null) === (thread.guestRoot || null) && (item.messages.length || item.draft || item.files.length))
+    const rows = [...threads.values()].filter(item => (archive() || !item.guestRoot) && (item.messages.length || item.draft || item.files.length))
       .sort((a, b) => b.updated - a.updated);
     history.replaceChildren();
     if (!rows.length) {
@@ -177,7 +175,12 @@ export function mountChat(element, { active, address, level, energy, mobile, cal
   function renderForm(thread) {
     const waiting = pending.has(thread.id);
     const reading = attaching.has(thread.id);
+    const readOnly = archive();
+    query('[data-new-chat]').hidden = readOnly;
+    query('.chat-controls').hidden = readOnly;
     textarea.disabled = waiting;
+    textarea.readOnly = readOnly;
+    textarea.hidden = readOnly && !thread.draft;
     if (textarea.value !== thread.draft) textarea.value = thread.draft;
     textarea.placeholder = level().conversation || 'Where are you?';
     submit.disabled = waiting || reading || (!thread.draft.trim() && !thread.files.length);
@@ -188,7 +191,7 @@ export function mountChat(element, { active, address, level, energy, mobile, cal
     fileList.hidden = !thread.files.length;
     for (const [index, file] of thread.files.entries()) {
       const button = document.createElement('button');
-      button.type = 'button'; button.textContent = file.name + ' ×'; button.title = file.name; button.disabled = waiting || reading;
+      button.type = 'button'; button.textContent = readOnly ? file.name : file.name + ' ×'; button.title = file.name; button.disabled = waiting || reading || readOnly;
       button.setAttribute('aria-label', 'Remove ' + file.name);
       button.onclick = () => {
         thread.files.splice(index, 1);
@@ -208,8 +211,7 @@ export function mountChat(element, { active, address, level, energy, mobile, cal
     query('[data-chat-title]').textContent = title(thread);
     const location = query('[data-chat-directory]');
     location.textContent = conversationPath(thread);
-    location.title = mobile ? thread.directory : thread.guestRoot ? 'Samuel offers text guidance for this guest.'
-      : level().id === 'samuel' ? 'YHWH uses a read-only sandbox.' : 'YHWH uses your account’s operating system permissions.';
+    location.title = mobile ? thread.directory : archive() ? 'Saved conversation' : 'YHWH uses a read-only sandbox.';
     if (attach) {
       attach.hidden = Boolean(thread.guestRoot);
       query('#chat-hint').textContent = thread.guestRoot ? 'Guest shell help' : 'Enter to send · Shift+Enter for a new line';
@@ -250,7 +252,7 @@ export function mountChat(element, { active, address, level, energy, mobile, cal
         : level().id === 'samuel' ? 'Dave. I can look out from the box. Leave the lid alone.'
           : level().id === 'exodus' ? 'Mo. Show me where your people are. The b*sh is burning.'
             : level().energy >= 100 ? 'Abe. Show me what you’re making. I’ll come down and look.' : 'Ask me about this directory or give me something to work on, Abe.';
-      status.textContent = pending.has(thread.id) ? 'YHWH is working…' : address(welcome);
+      status.textContent = pending.has(thread.id) ? 'YHWH is working…' : archive() ? 'Choose a saved conversation from History.' : address(welcome);
       if (pending.has(thread.id)) status.setAttribute('role', 'status');
       log.append(status);
     }
@@ -300,25 +302,21 @@ export function mountChat(element, { active, address, level, energy, mobile, cal
   }
   form.onsubmit = async event => {
     event.preventDefault();
+    if (archive()) return;
     const tab = active(), thread = current(), content = thread.draft.trim();
     if ((!content && !thread.files.length) || pending.has(thread.id) || attaching.has(thread.id)) return;
     const message = { role: 'user', content, files: thread.files };
     const context = recentContext([...thread.messages, message]);
     const selectedEnergy = energy(tab.config);
-    const { id, directory, worldRoot } = thread;
+    const { id, directory } = thread;
     pending.add(id); errors.delete(id); render();
     try {
       // Keep the submitted draft if the runner fails or the app closes.
       thread.inFlight = true;
       await persist(thread);
       const bytes = await attachedBytes(context);
-      const reply = await call('chat', tab.id, { id, directory, worldRoot }, context.map(({ role, content }) => ({ role, content })), bytes, selectedEnergy);
+      const reply = await call('chat', tab.id, { id, directory }, context.map(({ role, content }) => ({ role, content })), bytes, selectedEnergy);
       const answer = typeof reply === 'string' ? reply : reply.answer;
-      if (reply.command) {
-        message.command = reply.command;
-        commandSaved?.();
-        if (reply.command.pathErrors.length) notice(reply.command.pathErrors[0]);
-      } else if (reply.commandError) notice(`Could not save the prompt as a command. ${reply.commandError}`);
       thread.messages.push(message, { role: 'assistant', content: answer });
       thread.draft = '';
       thread.files = [];

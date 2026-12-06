@@ -102,6 +102,7 @@ async function exportSupport(destination) {
   await copyFile(fileURLToPath(import.meta.url), join(destination, 'scripts/cli.mjs'));
   await copyFile(join(system, 'src/tools/obsidian/verse-css.mjs'), join(destination, 'scripts/verse-css.mjs'));
   await cp(join(system,'etc/obsidian'),join(destination,'etc'),{recursive:true});
+  await copyFile(join(system, 'etc/nsh.json'), join(destination, 'etc/nsh.json'));
   await mkdir(join(destination, 'etc/default'), { recursive: true });
   for (const file of ['levels.json', 'yhwh-emails.json', 'mode-mail.json', 'action-letters.json', 'words.json', 'text-verses.json'])
     await copyFile(join(system, 'etc/default', file), join(destination, 'etc/default', file));
@@ -115,6 +116,7 @@ async function exportSupport(destination) {
   for (const file of ['text.cjs', 'text.d.cts', 'levels.cjs', 'levels.d.cts', 'circus.cjs', 'circus.d.cts', 'universe-seeds.cjs', 'universe-seeds.d.cts',
     'inbox.cjs', 'inbox.d.cts', 'presence.cjs', 'mode-mail-images.mjs', 'mode-mail-images.d.mts', 'cvnt.cjs', 'executable.cjs', 'runtime-mode.cjs',
     'verse-display.cjs', 'verse-display.d.cts', 'verse-reference.cjs', 'key-names.cjs', 'bshrc-format.cjs',
+    'nsh.cjs', 'nsh.d.cts', 'nsh.css',
     'genesis-inscription.mjs', 'genesis-inscription.d.mts', 'welcome-background.mjs', 'welcome-background.d.mts']) {
     const source = await readFile(join(system, 'src/lib', file), 'utf8');
     await writeFile(join(destination, 'lib', file), source.replaceAll('../../etc/', '../etc/')
@@ -147,8 +149,9 @@ const css=await readFile(new URL('../etc/styles.css',import.meta.url),'utf8');
 const inscriptionsCSS=(await Promise.all(['wadi-el-hol.css','genesis-cuneiform.css'].map(file=>
   readFile(new URL('../assets/'+file,import.meta.url),'utf8')))).join('\\n');
 const schoolCSS=await readFile(new URL('../lib/nhs/view.css',import.meta.url),'utf8');
+const guideCSS=await readFile(new URL('../lib/nsh.css',import.meta.url),'utf8');
 const sourceCSS=await verseCSS(fileURLToPath(new URL('../etc/default/verse-source.css',import.meta.url)));
-await writeFile(new URL('../styles.css',import.meta.url),'@font-face{font-family:YHWH-Phoenician;src:url(data:font/ttf;base64,'+font.toString('base64')+')}\\n'+css+'\\n'+inscriptionsCSS+'\\n'+schoolCSS+'\\n'+sourceCSS);
+await writeFile(new URL('../styles.css',import.meta.url),'@font-face{font-family:YHWH-Phoenician;src:url(data:font/ttf;base64,'+font.toString('base64')+')}\\n'+css+'\\n'+inscriptionsCSS+'\\n'+schoolCSS+'\\n'+sourceCSS+'\\n'+guideCSS);
 `);
   // Export a normal lockfile using npm rather than a second dependency format.
   const lock=await json(join(system,'src/package-lock.json'));

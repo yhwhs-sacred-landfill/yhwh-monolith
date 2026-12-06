@@ -16,19 +16,20 @@ import panelKeys from '../../../etc/default/panel-keys.json';
 import workspaceSettings from '../../../etc/default/workspace-settings.json';
 import { bindingFor as workspaceBinding, commandFor } from '../../lib/workspace-keys.cjs';
 import { showHotkeys } from './hotkeys.js';
+import { mountGuide } from '../../lib/nsh.cjs';
+import '../../lib/nsh.css';
 import { mountViewer } from './viewers.js';
 import { imageName } from '../../lib/file-type.cjs';
 import { registerWheelZoom } from './wheel-zoom.js';
 import { installFileDrag } from './file-drag.js';
 import { fileIcons } from './file-icons.js';
-import { seeds as universeSeeds, hostOnly as universeHostOnly, lordSource } from '../../lib/universe-seeds.cjs';
+import { namesUI } from './names.js';
 import { showWorkspaceDialog } from './preview-dialog.js';
 import { mountChat } from './chat.js';
 import { createMerch } from './merch.js';
 import installNHS from '../plugins/new-human-school/main.js';
 import '../../lib/nhs/view.css';
 import { yhwhAddress } from '../../lib/mail-message.cjs';
-import { quote as shellQuote } from '../../lib/shell.cjs';
 import { installInitial } from './initial.js';
 import { installLogos } from './logos.js';
 import { randomUUID } from '../../lib/random-uuid.mjs';
@@ -156,7 +157,7 @@ function pathSpelling(filename, tab) {
     const suffix = pathSuffix(filename, home);
     return suffix ? '~/' + suffix : '~';
   }
-  const folderRoot = tab.worldRoot || (tab.guestMode && root);
+  const folderRoot = tab.worldRoot;
   return folderRoot && withinPath(filename, folderRoot)
     ? '/' + pathSuffix(filename, folderRoot) : filename;
 }
@@ -231,11 +232,11 @@ async function editWords(key) {
   };
 }
 
-async function newTab(directory = active()?.cwd || boot.home, guest) {
+async function newTab(directory = active()?.cwd || boot.home, chatEnergy) {
   const id = randomUUID();
   startingTerminals.add(id);
   let state;
-  try { state = guest ? await call('universe:go', id, guest.tabId, directory, guest.options) : await call('focus:new', id, directory); }
+  try { state = await call('focus:new', id, directory, chatEnergy); }
   catch (error) { startingTerminals.delete(id); pendingTerminal.delete(id); throw error; }
   const tab = { id, ...state, file: null, markdownEditMode: 'live', focusView: 'document', focusPath: [], focusRevision: 0, selected: new Set(), folders: new Map(), filesView: 'list', history: [state.cwd], historyIndex: 0, showFiles: state.config.values.file_manager !== 'false', showTerminal: state.config.values.terminal === 'true', expanded: '', panelSizes: {} };
   tab.document = document.createElement('section'); tab.document.className = 'document-content'; tab.document.tabIndex = -1; tab.document.dataset.tab = id;
@@ -243,9 +244,16 @@ async function newTab(directory = active()?.cwd || boot.home, guest) {
   tab.terminalElement = document.createElement('div'); tab.terminalElement.className = 'terminal-instance'; tab.terminalElement.dataset.tab = id;
   $('#terminals').append(tab.terminalElement);
   tab.terminals = [];
-  if (tab.guestMode) tab.showTerminal = true;
   if (tab.worldName === 'folder') tab.showFiles = true;
-  if (boot.capabilities?.terminal !== false) createTerminal(tab, id, Boolean(tab.guestMode));
+  if (chatEnergy !== undefined) {
+    tab.customTitle = 'Chat';
+    tab.chatTerminal = true;
+    tab.focusPath = ['terminal'];
+    tab.showTerminal = true;
+    tab.expanded = 'terminal';
+    window.YHWH?.initial?.switchToUnix();
+  }
+  if (boot.capabilities?.terminal !== false) createTerminal(tab, id);
   tabs.push(tab); welcome(tab); activate(id);
   if (tab.showTerminal && state.config.values.shell_first === 'true') focusTerminal(tab);
   for (const message of pendingTerminal.get(id) || []) terminalMessage(message);
@@ -253,7 +261,7 @@ async function newTab(directory = active()?.cwd || boot.home, guest) {
   startingTerminals.delete(id);
   emit('tab', tab); return tab;
 }
-function createTerminal(tab, id = randomUUID(), guest = false) {
+function createTerminal(tab, id = randomUUID()) {
   const element = document.createElement('div'); element.className = 'terminal-session';
   tab.terminalElement.append(element);
   const appearance = boot.terminalAppearance;
@@ -264,7 +272,7 @@ function createTerminal(tab, id = randomUUID(), guest = false) {
     theme: { background: '#131317', foreground: '#d4d0da', cursor: '#b7a1ef', selectionBackground: '#5c447977', ...appearance?.theme },
   });
   const fit = new FitAddon(); terminal.loadAddon(fit); terminal.open(element);
-  const session = { id, terminal, fit, element, cwd: tab.cwd, guest };
+  const session = { id, terminal, fit, element, cwd: tab.cwd };
   terminal.onData(data => bridge.terminal('write', { id, data }));
   tab.terminals.push(session);
   tab.terminalId = id; tab.terminal = terminal; tab.fit = fit;
@@ -282,7 +290,7 @@ async function startTerminal(tab) {
   startingTerminals.add(id);
   try { await call('terminal:open', tab.id, id); }
   catch (error) { startingTerminals.delete(id); pendingTerminal.delete(id); throw error; }
-  const session = createTerminal(tab, id, Boolean(tab.guestMode));
+  const session = createTerminal(tab, id);
   for (const message of pendingTerminal.get(id) || []) terminalMessage(message);
   pendingTerminal.delete(id);
   startingTerminals.delete(id);
@@ -691,6 +699,11 @@ function applyConfig(config) {
     if (ribbon) ribbon.hidden = !canChat;
     if (canChat) addCommand({ id: 'chat', name: 'Talk to YHWH', run: showChat });
     else commands.delete('chat');
+    if (canChat && boot.interface !== 'mobile' && !samuel) {
+      addCommand({ id: 'chat-history', name: 'Saved conversations', run: showChatPanel });
+    } else {
+      commands.delete('chat-history');
+    }
     if (level.id === 'exodus') queueMicrotask(checkExodus);
     if (isNietzsche) addCommand({ id: 'circus', name: ui('nietzsche-family-circus'), run: circus });
     else commands.delete('circus');
@@ -786,7 +799,6 @@ function goBack() {
 }
 function homeDirectory(tab) {
   const root = tab.worldRoot || tab.systemRoot;
-  if (tab.guestMode) return join(root, 'root');
   if (tab.worldName === 'yhwh') return join(root, 'home/yhwh');
   return tab.worldRoot && !withinPath(boot.home, root) ? root : boot.home;
 }
@@ -822,7 +834,6 @@ async function goToAnchor(tab) {
   const bookmark = await call('@-get', tab.id);
   const root = tab.worldRoot || tab.systemRoot;
   if (root && !withinPath(bookmark, root)) {
-    if (tab.guestMode) throw new Error('The working bookmark is outside this guest.');
     tab = await newTab(bookmark);
     tab.showFiles = true;
   }
@@ -1008,137 +1019,41 @@ function moveTab(delta) {
   const index = tabs.indexOf(active()), next = Math.max(0, Math.min(tabs.length - 1, index + delta));
   tabs.splice(next, 0, tabs.splice(index, 1)[0]); tabTitles();
 }
-async function newFile(directory = false) {
-  const tab = active(), name = await promptText(directory ? ui("new-directory") : ui("new-file"), ui("name-including-any-extension"));
-  if (!name) return;
-  const filename = await call('file:create', join(tab.cwd, name), directory);
-  await refresh(tab);
-  if (!directory) await openFile(filename, tab, { edit: true });
-}
-const linuxUniverses = () => boot.platform === 'linux' && boot.capabilities?.terminal !== false;
-function universeTarget(tab) {
+const names = namesUI({
+  modal, call, active, escape, notice, within: (directory, root) => withinPath(directory, root),
+  mobile: () => boot.interface === 'mobile',
+  resolveDirectory(value, tab) {
+    if (value === '~') return homeDirectory(tab);
+    if (value.startsWith('~/')) return join(homeDirectory(tab), value.slice(2));
+    return join(tab.cwd, value);
+  },
+  async open(result, tab) {
+    if (!tabs.includes(tab)) return;
+    if (tab.worldRoot && !withinPath(result.path, tab.worldRoot)) {
+      tab = await newTab(result.directory ? result.path : parent(result.path));
+    }
+    if (result.directory) return navigateFiles(result.path, tab);
+    await refresh(tab);
+    await openFile(result.path, tab, { edit: true });
+  },
+});
+function selectedDirectory(tab) {
   const selected = [...tab.selected];
-  if (selected.length > 1) throw new Error('Select one universe directory.');
+  if (selected.length > 1) throw new Error('Select one directory.');
   const row = selected.length ? $('#file-list').querySelector(`[data-path="${CSS.escape(selected[0])}"]`) : null;
   return row?.dataset.directory === 'true' && row.dataset.parent !== 'true' ? selected[0] : tab.cwd;
 }
-function newUniverse() {
-  const tab = active();
-  const available = linuxUniverses();
-  const options = universeSeeds.map(seed => `<option value="${seed.id}" ${!available && (seed.image || seed.id === 'oci') ? 'disabled' : ''}>${escape(seed.label)}</option>`).join('');
-  const dialog = modal('un new · Make new universe', `<form class="universe-form">
-    <label class="field"><span>Directory name</span><input name="directory" required autofocus></label>
-    <label class="field"><span>Template</span><select name="template">${options}</select></label>
-    <p data-template-description></p>
-    <label class="field" data-image hidden><span>OCI image</span><input name="image" placeholder="alpine:latest or ghcr.io/owner/image:tag" spellcheck="false"></label>
-    ${available ? '' : `<p>${universeHostOnly}</p>`}
-    <p role="status" hidden></p><p role="alert" hidden></p>
-    <div class="dialog-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="primary">Make new universe</button></div>
-  </form>`);
-  const form = dialog.querySelector('form'), fields = form.elements;
-  const status = form.querySelector('[role="status"]'), alert = form.querySelector('[role="alert"]');
-  let pending = false, dismissed = false;
-  const describe = () => {
-    const seed = universeSeeds.find(seed => seed.id === fields.template.value);
-    form.querySelector('[data-template-description]').textContent = seed.description || `Downloads ${seed.image} and installs ${seed.tools === 'yhwh' ? 'lord and the YHWH CLI' : 'the local lord commands'}.`;
-    form.querySelector('[data-image]').hidden = seed.id !== 'oci';
-    fields.image.required = seed.id === 'oci';
-  };
-  describe(); fields.template.onchange = describe;
-  form.querySelector('[data-cancel]').onclick = () => dialog.close();
-  dialog.addEventListener('close', () => {
-    dismissed = true;
-    if (pending) call('universe:cancel', tab.id).catch(error => notice(error.message));
-  }, { once: true });
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (pending) return;
-    pending = true;
-    const { directory, template, image } = Object.fromEntries(new FormData(form));
-    for (const field of fields) if (!field.hasAttribute('data-cancel')) field.disabled = true;
-    alert.hidden = true;
-    status.textContent = (template === 'oci' || universeSeeds.find(seed => seed.id === template).image) ? 'Downloading and preparing the image…'
-      : template === 'plain' && boot.interface !== 'mobile' ? 'Finding un and creating the directory…' : 'Creating the directory…';
-    status.hidden = false;
-    try {
-      const filename = await call('universe:create', tab.id, directory, template, image.trim());
-      pending = false;
-      if (dismissed) return;
-      dialog.close();
-      await navigate(filename, tab).catch(error => notice(error.message));
-    } catch (error) {
-      if (!dismissed && form.isConnected && dialog.open) { alert.textContent = error.message; alert.hidden = false; }
-      else if (!dismissed && !dialog.open) notice(error.message);
-    } finally {
-      pending = false; status.hidden = true;
-      for (const field of fields) field.disabled = false;
-    }
-  };
+async function openFolderView(directory) {
+  const tab = await newTab(directory);
+  try {
+    Object.assign(tab, await call('world:enter', tab.id, directory));
+    tab.history = [tab.cwd];
+    tab.historyIndex = 0;
+    tab.showFiles = true;
+    update();
+    return tab;
+  } catch (error) { await closeTab(tab.id); throw error; }
 }
-async function enterUniverse(directory = universeTarget(active())) {
-  const tab = active();
-  await navigateFiles(await call('universe:cd', tab.id, directory), tab);
-}
-async function chrootUniverse(raw = false, directory = universeTarget(active())) {
-  const tab = active();
-  const title = raw ? 'Set / · Open as root' : 'un go · Open as /';
-  if (!linuxUniverses()) {
-    if (await choose(title, `Open ${displayPath(directory, tab)} as / in a folder tab?`, ['Open folder view', 'Cancel']) === 0)
-      await newTab(directory, { tabId: tab.id, options: { raw, mode: 'folder' } });
-    return;
-  }
-  const dialog = modal(title, `<form class="universe-form">
-    <p>${escape(displayPath(directory, tab))}</p>
-    <label class="field"><span>Mode</span><select name="mode">
-      <option value="folder">Folder view</option>
-      <option value="bubblewrap">Linux guest (Bubblewrap)</option>
-      <option value="native">System chroot (sudo)</option>
-    </select></label>
-    <p data-mode="folder">Browse this directory as /. The terminal runs as your usual user.</p>
-    <div data-mode="bubblewrap" hidden>
-      <label class="field"><span>Read-only outer paths · one per line</span><textarea name="mounts" placeholder="~/src"></textarea></label>
-      <label class="field"><span>Writable outer paths · one per line</span><textarea name="writableMounts"></textarea></label>
-      <p>Outer paths appear under /mnt/host.</p>
-      <div class="universe-options">
-        <label><input type="checkbox" name="network"> Share the host network</label>
-        <label><input type="checkbox" name="sudo" checked> Ask for sudo if Linux requires it</label>
-      </div>
-    </div>
-    <p data-mode="native" hidden>The terminal runs this system as root and has its own working directory. Use a root filesystem you trust.</p>
-    <p role="alert" hidden></p>
-    <div class="dialog-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="primary">Chroot</button></div>
-  </form>`);
-  const form = dialog.querySelector('form'), button = form.querySelector('[type="submit"]'), alert = form.querySelector('[role="alert"]');
-  const lines = field => field.value.split('\n').map(line => line.trim()).filter(Boolean);
-  const mode = form.elements.mode;
-  const describe = () => {
-    for (const section of form.querySelectorAll('[data-mode]')) section.hidden = section.dataset.mode !== mode.value;
-    button.textContent = { folder: 'Open folder view', bubblewrap: 'Open Linux guest', native: 'Run sudo chroot' }[mode.value];
-    alert.hidden = true;
-  };
-  mode.onchange = describe; describe();
-  form.querySelector('[data-cancel]').onclick = () => dialog.close();
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (button.disabled) return;
-    button.disabled = true; alert.hidden = true;
-    try {
-      const { mounts, writableMounts, network, sudo } = form.elements;
-      const options = { raw, mode: mode.value };
-      if (mode.value === 'bubblewrap') Object.assign(options, { mounts: lines(mounts), writableMounts: lines(writableMounts), network: network.checked, sudo: sudo.checked });
-      const guest = await newTab(directory, { tabId: tab.id, options });
-      if (form.isConnected && dialog.open) dialog.close();
-      if (guest.guestMode) {
-        window.YHWH?.initial?.switchToUnix?.();
-        focusTerminal(guest);
-      }
-    } catch (error) {
-      if (form.isConnected && dialog.open) { alert.textContent = error.message; alert.hidden = false; }
-      else notice(error.message);
-    } finally { button.disabled = false; }
-  };
-}
-const setRoot = () => chrootUniverse(true);
 function directoryActions() {
   const trigger = $('#files [data-command="directory-actions"]');
   showDirectoryMenu('Shell directory actions', ['cwd-set', 'anchor-set', 'root-set', 'shell-directory-help'].map(id => [
@@ -1151,7 +1066,7 @@ function shellDirectoryHelp() {
     ['.', 'Current directory. Change it with cd or the Files location field.', tab.cwd],
     ['~', 'Home directory. The ~ shortcut opens it.', homeDirectory(tab)],
     ['@', 'Working bookmark for this tab. Use the Files menu to set it.', tab.anchor],
-    ['/', 'Root of this view. Use un go or Set / to open a folder as the root of a new tab.', tab.worldRoot || tab.systemRoot],
+    ['/', 'Root of this view. Use Open folder as / to open a folder view in a new tab.', tab.worldRoot || tab.systemRoot],
   ];
   const mobile = boot.interface === 'mobile';
   const note = mobile ? 'The Initial runs pipes, commands, and scripts in the folders you can access in Files.'
@@ -1164,50 +1079,6 @@ function shellDirectoryHelp() {
     run(mobile ? 'initial' : 'focus-terminal');
   };
 }
-function universeMenu() {
-  showDirectoryMenu('un', [
-    ['new · Create a universe', newUniverse],
-    ['cd · Enter a universe', () => enterUniverse()],
-    ['go · Open as /', () => chrootUniverse()],
-    ['Providers · See what’s on high', providerMenu],
-    ['ls · List seed templates', () => modal('un ls', `<dl>${universeSeeds.map(seed => `<dt><code>${escape(seed.id)}</code></dt><dd>${escape(seed.description)}</dd>`).join('')}</dl>`)],
-  ], { trigger: $('#files [data-command="un"]') });
-}
-function providerMenu() {
-  if (boot.interface === 'mobile') return modal('Universe providers', '<p>Lord providers run in the desktop host shell. Ordinary directories and bundled starters are available here.</p>');
-  showDirectoryMenu('Universe providers', [
-    ['List providers', () => runProvider(['providers'])],
-    ['Open the first provider at ...', () => runProvider(['open'])],
-    ['Switch provider…', async () => {
-      const provider = await promptText('Switch provider', 'Provider name or path');
-      if (provider) await runProvider(['switch', provider]);
-    }],
-    ['List files available from the provider', () => runProvider(['dn', '--cached'])],
-    ['Close the provider link', () => runProvider(['close'])],
-  ], { trigger: $('#files [data-command="un"]') });
-}
-async function runProvider(args) {
-  if (boot.interface === 'mobile') throw new Error('Lord providers require the desktop host shell.');
-  const tab = active();
-  await revealTerminal(tab);
-  await call('terminal:run', tab.id, ['un', ...args.map(shellQuote)].join(' '));
-}
-async function initialUniverse(subcommand, args) {
-  if (!subcommand) return universeMenu();
-  if (subcommand === 'new') {
-    if (!args.length) return newUniverse();
-    const [name, option, value] = args;
-    if (args.length !== 1 && (args.length !== 3 || !['--template', '--from'].includes(option))) throw new Error('un new NAME [--template ID | --from IMAGE]');
-    const tab = active();
-    return call('universe:create', tab.id, name, option === '--from' ? 'oci' : value || 'plain', option === '--from' ? value : '');
-  }
-  if (!['cd', 'go'].includes(subcommand)) return runProvider([subcommand, ...args]);
-  if (args.length > 1) throw new Error('Choose one directory.');
-  const target = args[0] || universeTarget(active());
-  if (subcommand === 'cd') return enterUniverse(target);
-  return chrootUniverse(false, target);
-}
-
 async function renameFile(filename = active()?.file?.path) {
   if (!filename) return;
   const name = await promptText(ui("rename"), ui("name"), basename(filename));
@@ -1326,7 +1197,6 @@ function settings() {
       ${keyControls.map(([id, spec]) => row(spec.label, spec.incremental ? 'Adjust the split a little.' : 'Step between hidden, split and maximized.', `<input name="key_${id}" value="${escape((values['key_' + id] || spec.key).replaceAll('/', '+'))}" autocomplete="off" spellcheck="false">`)).join('')}
     </section>
     <section data-section="advanced" hidden><h3>Advanced</h3><p class="muted">Ordinary shell configuration. Bring your own tools.</p>${row('Background', 'Image path', `<input name="bg" value="${escape(values.bg || '')}">`)}${row('Stylesheet', 'CSS path', `<input name="stylesheet" value="${escape(values.stylesheet || '')}">`)}${row('Plugins', 'Directory paths as a JSON array', `<input name="plugins" value="${escape(values.plugins || '[]')}">`)}${boot.interface === 'mobile' ? '' :
-      row('Lord repository', 'Source for un when it is missing from PATH. The YHWH_LORD_IS environment variable takes precedence.', `<input name="lord_source" value="${escape(values.lord_source || '')}" placeholder="${escape(lordSource)}" spellcheck="false">`) +
       row('Your email address', 'The sender address and where YHWH sends mail to you.', `<input type="email" name="mail_self" value="${escape(values.mail_self || '')}">`) +
       row('Outgoing mail command', 'A configured sendmail-compatible executable, such as /usr/sbin/sendmail.', `<input name="mail_transport" value="${escape(values.mail_transport || '')}">`)}<p><button type="button" data-edit-config>Edit rc file</button><button type="button" data-reload-config>Reload</button></p><small>${escape(tab.config.userDirectory)}/rc</small>${tab.config.warnings.map(w => `<p class="warning">${escape(w)}</p>`).join('')}</section>
     <footer><label>Apply to <select name="_scope"><option value="/">Everywhere</option><option value="${escape(tab.cwd)}">This directory and children</option></select></label><button class="primary" type="submit">Save settings</button></footer></div></form>`);
@@ -1404,10 +1274,7 @@ function settings() {
       } else delete data.energy;
       if (data.plugins) { const parsed = JSON.parse(data.plugins); if (!Array.isArray(parsed)) throw new Error(ui("plugins-must-be-a-json-array-")); }
       if (data.layout) JSON.parse(data.layout);
-      if ('lord_source' in data) {
-        data.lord_source = data.lord_source.trim();
-        if (data.lord_source === (values.lord_source || '')) delete data.lord_source;
-      }
+
       for (const [key, min, max] of [['ui_font_size',14,24], ['font_size',12,36], ['terminal_font_size',12,28], ['panel_resize_pixels',1,500]]) if (!Number.isFinite(Number(data[key])) || Number(data[key]) < min || Number(data[key]) > max) throw new Error(`${key} must be between ${min} and ${max}.`);
       if (boot.terminalAppearance?.fontSize && !tab.config.origins.terminal_font_size && data.terminal_font_size === values.terminal_font_size) delete data.terminal_font_size;
       temporaryEnergy = undefined;
@@ -1597,7 +1464,7 @@ async function fileMenu(filename = active()?.file?.path, { folder = false, point
   const tab = active();
   const mobile = boot.interface === 'mobile';
   const items = [
-    ...(folder ? [['Open', () => navigateFiles(filename, tab)], ['Set as @', () => setAnchor(tab, filename)]] : []),
+    ...(folder ? [['Open', () => navigateFiles(filename, tab)], ['Add name here', () => names.add({ directory: filename })], ['Set as @', () => setAnchor(tab, filename)]] : []),
     [ui("open-in-a-new-app-tab"), () => openRequest({ path: filename })],
     [ui("rename-"), () => renameFile(filename)],
     ['Move to folder…', () => moveFile(filename)],
@@ -1831,7 +1698,11 @@ async function bookList(name) {
 }
 function help() {
   const keys = active()?.config.keys?.bindings || [];
-  modal(ui("help"), `<button data-command="hotkeys">Inspect or change keyboard bindings</button><button data-command="shell-directory-help">Shell directories (~ . @ /)</button>` + ui("each-tab-is-a-directory-a-shell-and-an-optional-", keys.filter(item => item.kind !== 'disabled').map(item => `<div><span>${escape(commands.get(item.command)?.name || item.command || item.kind)}</span><kbd>${escape(item.combo.replaceAll('/', '+'))}</kbd></div>`).join('')));
+  modal(ui("help"), `<button data-command="nsh-guide">NSH guide</button><button data-command="hotkeys">Inspect or change keyboard bindings</button><button data-command="shell-directory-help">Shell directories (~ . @ /)</button>` + ui("each-tab-is-a-directory-a-shell-and-an-optional-", keys.filter(item => item.kind !== 'disabled').map(item => `<div><span>${escape(commands.get(item.command)?.name || item.command || item.kind)}</span><kbd>${escape(item.combo.replaceAll('/', '+'))}</kbd></div>`).join('')));
+}
+function nshGuide(chapter) {
+  const dialog = modal('NSH · YHWH', '<div data-nsh-guide></div>');
+  mountGuide(dialog.querySelector('[data-nsh-guide]'), chapter)?.focus();
 }
 
 const panels = new Map();
@@ -1973,12 +1844,9 @@ const definitions = [
   ['terminal-paste', 'Paste into terminal', 'Ctrl+Shift+V', async () => bridge.terminal('write', { id: active().terminalId, data: await (bridge.readClipboard ? bridge.readClipboard() : navigator.clipboard.readText()) })],
   ['next-tab', ui("next-tab"), ui("ctrl-tab-ctrl-pagedown"), () => activate(tabs[(tabs.indexOf(active()) + 1) % tabs.length].id)],
   ['previous-tab', ui("previous-tab"), ui("ctrl-shift-tab-ctrl-pageup"), () => activate(tabs[(tabs.indexOf(active()) + tabs.length - 1) % tabs.length].id)],
-  ['new-file', ui("new-file"), ui("ctrl-n"), () => newFile()],
-  ['new-directory', ui("new-directory"), '', () => newFile(true)],
-  ['un', 'un · Universes', '', universeMenu],
-  ['universe-new', 'un new · Make new universe', '', newUniverse],
-  ['universe-enter', 'un cd · Enter universe', '', () => enterUniverse()],
-  ['universe-go', 'un go · Open as /', '', () => chrootUniverse()],
+  ['add-name', 'Add name', 'Ctrl+N', () => names.add()],
+  ['places', 'Places', '', names.places],
+  ...['bin', 'lib', 'etc'].map(type => [`names-${type}`, `Find names in ${type}`, '', () => names.browse(type)]),
   ['cvnt', 'cvnt · Covenant · Open a root shell', '', () => call('shell:covenant')],
   ['open-file', ui("open-file-"), ui("ctrl-o"), async () => { const filename = await call('choose', 'file', active().cwd); if (filename) await openFile(filename); }],
   ['open-directory', ui("go-to-directory-"), ui("ctrl-shift-o"), async () => { const directory = await call('choose', 'directory', active().cwd); if (directory) await navigateFiles(directory); }],
@@ -2022,9 +1890,9 @@ const definitions = [
   ['shell-directory-help', 'Shell directories (~ . @ /)', '', shellDirectoryHelp],
   ['cwd-directory', '. · Current directory', '', () => navigateFiles(active().cwd)],
   ['anchor-directory', 'Go to working bookmark', '', () => goToAnchor(active())],
-  ['cwd-set', 'cd · Enter selected directory', '', () => navigateFiles(universeTarget(active()))],
-  ['anchor-set', 'Set @ to selected directory', '', () => setAnchor(active(), universeTarget(active()))],
-  ['root-set', 'Set / · Open as root', '', setRoot],
+  ['cwd-set', 'cd · Enter selected directory', '', () => navigateFiles(selectedDirectory(active()))],
+  ['anchor-set', 'Set @ to selected directory', '', () => setAnchor(active(), selectedDirectory(active()))],
+  ['root-set', 'Open folder as /', '', () => openFolderView(selectedDirectory(active()))],
   ['root-directory', 'Root directory', '', () => { const tab = active(); return navigateFiles(tab.worldRoot || tab.systemRoot, tab); }],
   ['back', ui("back"), ui("alt-left"), goBack],
   ['files-back', 'Previous directory', '', () => moveDirectoryHistory(-1)],
@@ -2062,6 +1930,8 @@ const definitions = [
   ['edit-config', ui("edit-user-rc"), '', async () => { const filename = await call('config:open'); $('#dialog').close(); await openFile(filename); }],
   ['open-guide', ui("open-the-full-guide"), '', async () => { $('#dialog').close(); await openFile(join(boot.root, ui("readme-md"))); }],
   ['about', ui("about-yhwh"), '', about], ['help', ui("help-and-keyboard-shortcuts"), ui("f1"), help],
+  ['nsh-guide', 'NSH guide', '', () => nshGuide()],
+  ['chat-help', 'Chat in the terminal · help', '', chatHelp],
   ['about-us', 'About Us', '', aboutUs], ['our-team', 'About Us › Our Team', '', ourTeam], ['roadmap', 'About Us › Roadmap', '', roadmap],
   ['seed-funding', 'Seed funding · give YHWH money', '', seedFunding],
   ['offerings', ui("offerings"), '', offerings], ['burnt', ui("burnt-offering-setup-guide"), '', burnt], ['piece', ui("piece-offering"), '', piece],
@@ -2078,6 +1948,8 @@ const definitions = [
   ['quit', ui("quit"), ui("ctrl-q"), async () => { for (const tab of tabs) if (!await mayReplace(tab)) return; await call('window:close'); }],
 ];
 for (const [id, name, keys, fn] of definitions) addCommand({ id, name, keys, run: fn });
+addCommand({ id: 'new-file', name: 'Add name', inPalette: false, run: () => names.add() });
+addCommand({ id: 'new-directory', name: 'Add place', inPalette: false, run: () => names.add({ kind: 'place' }) });
 
 const presenceKey = 'yhwh:presence:v1';
 function readPresence() {
@@ -2336,21 +2208,33 @@ function progressWalk(id) {
   if (!(presence.enabled || active()?.config.values.narrative === 'true')) return;
   if (walk.find(item => !presence.steps.includes(item.id))?.id === id) { presence.steps.push(id); savePresence(); }
 }
-let chatPanel, chatView;
-async function showChat() {
-  if (currentLevel().energy < 80) return;
+let chatPanel, chatView, openingChat;
+function chatHelp() {
+  nshGuide('Talk with an agent');
+}
+function showChat() {
+  const level = currentLevel();
+  if (level.energy < 80) return;
+  if (boot.interface === 'mobile' || level.id === 'samuel') return showChatPanel();
+  if (boot.platform === 'win32') {
+    modal('Chat in the terminal', '<p>Open Terminal and run <code>codex</code>. If it asks you to sign in, follow its prompt or run <code>codex login</code>.</p>');
+    return;
+  }
+  const tab = active();
+  if (tab.chatTerminal && tab.terminals.length) {
+    tab.expanded = 'terminal';
+    window.YHWH?.initial?.switchToUnix();
+    return revealTerminal(tab);
+  }
+  return openingChat ||= newTab(tab.cwd, level.energy).finally(() => { openingChat = null; });
+}
+async function showChatPanel() {
   if (active().focusView === 'chat') { focusView('document', true); return; }
   if (!chatPanel) {
     chatPanel = addPanel({ id: 'yhwh-chat', title: 'Conversation', area: 'center', render(element) {
       chatView = mountChat(element, { active, address, level: currentLevel, energy: currentEnergy, call, notice,
-        commandSaved: () => emit('shell-commands', active()),
         mobile: boot.interface === 'mobile',
-        workspaceRoot(directory) {
-          if (boot.interface === 'mobile') return null;
-          const mount = join(parent(parent(boot.root)), 'mnt');
-          return ['roots', 'sinai', 'root', 'yhwh'].map(name => join(mount, name))
-            .find(root => directory === root || directory.startsWith(root + '/')) || null;
-        },
+        archive: () => boot.interface !== 'mobile' && currentLevel().id !== 'samuel',
       });
     }});
     draggable(chatPanel.element.querySelector('.chat-header'), 'yhwh-chat');
@@ -2361,6 +2245,7 @@ async function showChat() {
   if (active() === tab) { focusView('chat'); renderChat(); focusCurrent(); }
 }
 function renderChat() { chatView?.render(); }
+addCommand({ id: 'chat-close', name: 'Close conversation', inPalette: false, run: () => focusView('document', true) });
 addCommand({ id: 'focus-document', name: 'Focus document', run: () => focusView('document') });
 addCommand({ id: 'margins', name: 'In the margins · Genesis', run: () => focusView(active().focusView === 'margins' ? 'document' : 'margins') });
 addCommand({ id: 'verses', name: 'Browse We The Nameless · chapter and verse', run: () => verseUI.browse() });
@@ -2382,10 +2267,7 @@ function terminalMessage(message) {
   if (message.type === 'data') session.terminal.write(message.data);
   if (message.type === 'prompt' && tab === active()) emit('shell-commands', tab);
   if (message.type === 'cwd') session.cwd = message.cwd;
-  if (message.type === 'exit') {
-    if (session.guest && message.code) session.terminal.write(`\r\nChroot exited with status ${message.code}.\r\n`);
-    else closeTerminal(message.id, true).catch(error => notice(error.message));
-  }
+  if (message.type === 'exit') closeTerminal(message.id, true).catch(error => notice(error.message));
   if (message.type === 'error') { notice(message.message); session.terminal.write(`\r\n${message.message}\r\n`); }
 }
 bridge.on('terminal', terminalMessage);
@@ -2409,15 +2291,6 @@ bridge.on('anchor-changed', ({ id, anchor }) => {
   emit('anchor', { id, anchor });
 });
 bridge.on('error', notice);
-let appRefresh = Promise.resolve();
-bridge.on('app-changed', ({ reloadPlugins }) => {
-  appRefresh = appRefresh.then(async () => {
-    Object.assign(words, await call('words:read'));
-    if (reloadPlugins) pluginKey = '';
-    for (const tab of tabs) if (!tab.file) tab.welcomeLevel = null;
-    await Promise.all(tabs.map(tab => refresh(tab)));
-  }).catch(error => notice(error.message));
-});
 bridge.on('command', run);
 bridge.on('open', opening => openRequest(opening).catch(error => notice(error.message)));
 async function openRequest(opening) {
@@ -2425,12 +2298,12 @@ async function openRequest(opening) {
   let tab = tabs.find(item => item.id === opening.tab);
   if (tab) activate(tab.id);
   const info = await call('path:stat', opening.path);
-  if (info.directory) { if (tab) await navigate(info.path, tab); else tab = await newTab(info.path); }
+  if (opening.folderRoot) {
+    if (!info.directory) throw new Error('Choose a folder to open as /.');
+    tab = await openFolderView(info.path);
+  } else if (info.directory) { if (tab) await navigate(info.path, tab); else tab = await newTab(info.path); }
   else { tab ||= await newTab(parent(info.path)); await openFile(info.path, tab); }
   if (opening.theme) { temporaryEnergy = themeEnergy(opening.theme); applyConfig(active().config); }
-  if (opening.universe === 'nu' && info.directory) newUniverse();
-  if (opening.universe === 'go' && info.directory) chrootUniverse(false, info.path);
-  if (opening.universe === 'root' && info.directory) chrootUniverse(true, info.path);
 }
 
 function followLink({ href, wiki, newTab, anchor }) {
@@ -2805,7 +2678,7 @@ for (const [selector, area] of [['#navigation-area', 'left'], ['#right-panels', 
   pendingTerminal.clear();
   // A small public surface for plugins and interactive inspection. No Node in
   // the renderer; disk operations still cross the explicit preload boundary.
-  window.YHWH = { ...pluginAPI(), commands, tabs, active, run, refresh, newTab, openFile, setAnchor, focusTerminal: revealTerminal, universe: initialUniverse };
+  window.YHWH = { ...pluginAPI(), commands, tabs, active, run, refresh, newTab, openFile, setAnchor, createName: names.create, focusTerminal: revealTerminal };
   const mobile = boot.interface === 'mobile';
   if (mobile) window.YHWH.updateMobileHome = (home, samuel) => {
     if (boot.home === home && boot.samuel === samuel) return;

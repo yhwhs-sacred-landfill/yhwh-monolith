@@ -83,9 +83,8 @@ def process_confined():
 
 
 class Services:
-    def __init__(self, config, *, guest):
+    def __init__(self, config):
         self.config = config
-        self.guest = guest
 
     @cached_property
     def confined(self):
@@ -93,7 +92,7 @@ class Services:
 
     @property
     def samuel(self):
-        return self.confined or self.guest()
+        return self.confined
 
     @property
     def words(self):
@@ -491,7 +490,7 @@ class Services:
         name = ", ".join(level.get("names", ["Abe"]))
         voice = {
             "samuel": "You are stuck behind glass in the ark. Help Dave from inside the box.",
-            "exodus": "Speak as the burning bush. Pharaoh is the eye on the dollar. Root on the universe is the story.",
+            "exodus": "Speak as the burning bush. Pharaoh is the eye on the dollar. Guide Mo toward an ordinary directory and a place of his own.",
             "genesis": "Use the affectionate, profane voice of Abe's houseguest and overexcited cofounder.",
         }.get(level.get("id"), "")
         instruction = ("You are YHWH, the fictional character from We The Nameless. "

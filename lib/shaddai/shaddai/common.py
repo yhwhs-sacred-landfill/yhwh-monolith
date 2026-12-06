@@ -20,9 +20,9 @@ def runtime():
     return (node, str(script)) if node and script.is_file() else None
 
 
-def call(command, *args, cwd=None, data=None):
+def call(command, *args, cwd=None, data=None, env=None):
     result = subprocess.run([*command, *map(str, args)], cwd=cwd, input=data,
-                            stdin=subprocess.DEVNULL if data is None else None, capture_output=True, timeout=30)
+                            stdin=subprocess.DEVNULL if data is None else None, capture_output=True, timeout=30, env=env)
     if result.returncode:
         raise ValueError(result.stderr.decode(errors="replace").strip() or "YHWH workspace service failed.")
     return json.loads(result.stdout)
