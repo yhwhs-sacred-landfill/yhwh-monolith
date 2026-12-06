@@ -20,6 +20,7 @@ const retiredDefaults = Object.fromEntries([
   ['ctrl/pageup.js', 'previous-tab', "api.keyContext === 'terminal' ? 'previous-terminal' : 'previous-tab'"],
   ['ctrl/shift/tab.js', 'previous-tab', "api.keyContext === 'terminal' ? 'previous-terminal' : 'previous-tab'"],
   ['ctrl/shift/t.js', 'reopen-tab', "api.keyContext === 'terminal' ? 'new-terminal' : 'reopen-tab'"],
+  ['ctrl/shift/b.js', 'expand-terminal', "'expand-terminal'"],
   ['ctrl/shift/backtick.js', 'new-terminal', "'new-terminal'"],
   ['ctrl/shift/w.js', 'quit', "api.keyContext === 'terminal' ? 'close-terminal' : 'quit'"],
   ['f6.js', 'maximize', "'maximize'"],

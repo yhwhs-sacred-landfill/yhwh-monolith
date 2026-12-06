@@ -172,6 +172,7 @@ test('retired defaults upgrade without changing customized, executable or symlin
   const base = await fixture(t), directory = path.join(base, 'etc/keys');
   const legacy = "// command: new-terminal\nexport default api => api.run('new-terminal');\n";
   await write(path.join(directory, 'ctrl/shift/backtick.js'), legacy);
+  await write(path.join(directory, 'ctrl/shift/b.js'), keys.commandSource('expand-terminal'));
   await write(path.join(directory, 'ctrl/1.js'), "// command: tab-1\nexport default api => api.run(api.keyContext === 'files' ? 'files-view-icons' : 'tab-1');\n");
   await write(path.join(directory, 'ctrl/2.js'), keys.commandSource('new-tab'));
   await write(path.join(directory, 'alt/1.js'), keys.commandSource('focus-files'));
@@ -183,6 +184,7 @@ test('retired defaults upgrade without changing customized, executable or symlin
   await fs.symlink(source, path.join(directory, 'ctrl/shift/w.js'));
   await keys.seed(base);
   assert.match(await fs.readFile(path.join(directory, 'ctrl/shift/backtick.js'), 'utf8'), /run\('toggle-terminal'\)/);
+  assert.equal(await fs.readFile(path.join(directory, 'ctrl/shift/b.js'), 'utf8'), keys.commandSource('toggle-maximized-terminal'));
   assert.equal(await fs.readFile(path.join(directory, 'ctrl/1.js'), 'utf8'), keys.commandSource('tab-1'));
   assert.equal(await fs.readFile(path.join(directory, 'ctrl/2.js'), 'utf8'), keys.commandSource('new-tab'));
   assert.match(await fs.readFile(path.join(directory, 'ctrl/tab.js'), 'utf8'), /notice\('custom'\)/);
