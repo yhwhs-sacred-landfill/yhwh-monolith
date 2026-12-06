@@ -37,7 +37,7 @@ The app opens in a normal window. Each **app tab** owns a current directory, zer
 | Commands | Ctrl+P, Ctrl+Shift+P |
 | Settings / help | Ctrl+, / F1 |
 
-Ctrl+Shift+T reopens a closed app tab. Ctrl+Shift+PageUp/PageDown move it. Middle-click closes tabs and dragging reorders them. Closing the final tab returns to the welcome screen after checking unsaved edits. Escape restores an expanded pane. A focused shell or Eternal session receives modified arrows and Ctrl+H/J/K/L as terminal input.
+Ctrl+Shift+T reopens a closed app tab. Ctrl+Shift+PageUp/PageDown move it. Drag a tab over either half of a neighbor to insert it before or after that neighbor. The highlight marks the exact gap, and holding the pointer near an edge scrolls a crowded strip. Press Escape or release outside the strip to cancel. Middle-click closes a tab. Closing the final tab returns to the welcome screen after checking unsaved edits. Escape restores an expanded pane when no drag is active. A focused shell or Eternal session receives modified arrows and Ctrl+H/J/K/L as terminal input.
 
 Open **Settings → Hotkeys** or press **F12** to search commands and add, disable, or restore shortcuts. Advanced includes wildcard and regex search and a shell view. Edits use `# yhwh-key` directives in `~/.bshrc`. Unix tools can also manage bindings through prefix files and `yhwh keys list`. [Keyboard system and prefix configuration](../../doc/keys.md)
 

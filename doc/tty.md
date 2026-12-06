@@ -26,7 +26,8 @@ Files, `q` and `:quit` also work.
   Ctrl+Alt+1/2/3 opens Editor, Files, or Terminal. Plain Tab completes
   commands and paths in the shell.
 - **Tabs and editing.** Ctrl+1–9 and Alt+1–9 select workspace tabs by
-  position. Ctrl+T opens a tab, Ctrl+W closes it, and
+  position. Drag a tab to the marked gap to reorder it when mouse input is
+  enabled. Press Esc or release outside the tab bar to cancel. Ctrl+T opens a tab, Ctrl+W closes it, and
   Ctrl+Shift+T reopens a closed document tab. Ctrl+O opens a file into the
   active tab. Ctrl+S saves and Ctrl+Shift+S opens Save As. In Markdown,
   Ctrl+E switches Source and Live Preview and Alt+R opens or leaves Reading.

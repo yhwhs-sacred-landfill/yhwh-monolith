@@ -44,6 +44,9 @@ or simply copy the three plugin files to your vault's plugin directory.
 - **Ctrl+1–9** and **Alt+1–9** select tabs in the current document tab group.
   **Alt+H/J/K/L** moves focus between the navigator, vault console, and
   document. **F6** and **Shift+F6** cycle visible panes.
+- When dragging a workspace tab, the brighter insertion line follows
+  Obsidian’s drop position. The mobile tab switcher highlights the slot the
+  dragged card will occupy. Obsidian handles tab order, splits, and docking.
 - **Alt+Backspace**, **←** and the first file row (`..`) go up a folder, stopping
   at the vault root. **Ctrl+H/J/K/L** or the arrows move within the navigator.
   **Enter** opens the selection and **F2** renames. **Alt+`[` / Alt+`]`**

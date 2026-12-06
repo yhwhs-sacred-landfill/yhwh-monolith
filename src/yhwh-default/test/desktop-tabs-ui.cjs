@@ -59,6 +59,8 @@ async function main() {
     await page.waitForFunction(() => window.YHWH?.active());
     await page.evaluate(async () => {
       for (let i = 0; i < 4; i++) await window.YHWH.newTab();
+      for (const [index, title] of ['Welcome', 'Notes', 'Shell', 'Inbox', 'Draft'].entries())
+        window.YHWH.tabs[index].customTitle = title;
       await window.YHWH.run('expand-files');
     });
     const tab = id => page.locator(`#tabs [data-tab-id="${id}"]`);
