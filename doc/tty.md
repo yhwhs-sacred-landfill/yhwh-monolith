@@ -2,7 +2,8 @@
 
 From the repository root, `make tty` opens the Python workspace in your
 terminal. Use `make tty OPEN=PATH` to open a directory or file, `make tty-build`
-to build the console diagnostic, and `make tty-check` to run the PTY tests.
+to build the console diagnostic and renderer, and `make tty-check` to run the
+PTY tests.
 
 **F1 Help** opens the scrollable key guide from any pane. In Files, `:help`
 and `:keys` open the same guide. F12 opens the searchable Hotkeys list. Esc returns
@@ -105,16 +106,16 @@ the bindings in `etc/mpv-input.conf` under your Shaddai config prefix.
 
 ## Graphical console
 
-From an active Linux virtual console, `yhwh tty` draws the workspace in full
-color through mpv's DRM/KMS output. Files, editing, shell tabs, mouse input,
-and the usual shortcuts work in this mode. Each unit of GPM mouse movement
-moves the pointer about a third of a cell, and clicks use the visible pointer
-position. `vision` from the embedded shell borrows the display and returns it
-on exit.
+From an active Linux virtual console, `yhwh tty` draws the workspace directly
+through DRM/KMS at the display's current resolution, with antialiased text
+and a smooth cursor. Files, editing, shell tabs, mouse input, and the usual
+shortcuts work in this mode. The cursor moves in pixels and clicks use its
+visible position. `vision` from the embedded shell borrows the display and
+returns it on exit.
 
-Use `yhwh tty --text` for the character-cell interface. Shaddai also uses
-the text interface if DRM output is unavailable or when launched inside a
-terminal emulator.
+If direct graphics are unavailable, Shaddai tries mpv's DRM output and then
+the character-cell interface. Use `yhwh tty --text` to start in that interface.
+Shaddai also uses it when launched inside a terminal emulator.
 
 ## Screen recording
 

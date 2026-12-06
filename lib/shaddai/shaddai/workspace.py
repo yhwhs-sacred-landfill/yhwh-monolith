@@ -519,11 +519,10 @@ class Workspace:
                           before_render=self.before_render, after_render=self.after_render)
         if graphics and self.fonts.console:
             program = find_player(self.config.yhwh.environment, self.config.prefix / "var/mpv-profile")
-            if program:
-                text_size = app.output.get_size
-                self.graphics = ConsoleDisplay(self.fonts.device, program, self.display_error, self.record_frame,
-                                               console_size=text_size, capture=lambda: self.recording is not None)
-                app.output.get_size = lambda: self.graphics.size or text_size()
+            text_size = app.output.get_size
+            self.graphics = ConsoleDisplay(self.fonts.device, program, self.display_error, self.record_frame,
+                                           console_size=text_size, capture=lambda: self.recording is not None)
+            app.output.get_size = lambda: self.graphics.size or text_size()
         app.timeoutlen, app.ttimeoutlen = 0.25, 0.08
         if self.fonts.console and self.config["fonts"]["apply_on_start"]:
             self.attempt(self.fonts.apply, self.config["fonts"]["default"], self.config["fonts"])
@@ -534,7 +533,8 @@ class Workspace:
             app.key_processor.before_key_press += self.mail_input
             app.create_background_task(self.watch_mail(app))
             if self.fonts.console:
-                self.console_mouse = ConsoleMouse(app, self.fonts.device, mouse, self.console_point)
+                self.console_mouse = ConsoleMouse(app, self.fonts.device, mouse, self.console_point,
+                                                  hover=self.console_hover)
             try:
                 if self.graphics:
                     try:
@@ -611,9 +611,18 @@ class Workspace:
     def console_point(self, x, y, dx, dy):
         if not self.graphics or not self.graphics.ready:
             return Point(x - 1, y - 1), False
-        point = self.graphics.move_pointer(x, y, dx, dy)
-        get_app().invalidate()
-        return point, True
+        return self.graphics.move_pointer(x, y, dx, dy), True
+
+    def console_hover(self):
+        # The workspace uses buttonless motion only for an active selection or
+        # a visible PTY that requested any-event mouse tracking (DEC mode 1003).
+        if self.tab_drag:
+            return True
+        for control in (self.terminal, self.video_control, *self.program_controls.values()):
+            if control.size and (shell := control.shell()):
+                if shell.selecting or (shell.screen and 1003 << 5 in shell.screen.mode):
+                    return True
+        return False
 
     def style(self):
         theme = self.config["ui"]["theme"]

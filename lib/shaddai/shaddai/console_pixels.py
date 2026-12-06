@@ -9,16 +9,24 @@ from pathlib import Path
 from PIL import Image
 
 
-@lru_cache(maxsize=1)
-def pixel_writer():
+def native_libraries():
     directory = Path(__file__).resolve().parent
     locations = [directory, directory.parent / "build"]
     if native := os.environ.get("SHADDAI_NATIVE_DIR"):
         locations.insert(0, Path(native))
     for location in locations:
         try:
-            convert = ctypes.CDLL(str(location / "shaddai-pixels.so")).shaddai_write_bgra
-        except (OSError, AttributeError):
+            yield ctypes.CDLL(str(location / "shaddai-pixels.so"), use_errno=True)
+        except OSError:
+            continue
+
+
+@lru_cache(maxsize=1)
+def pixel_writer():
+    for library in native_libraries():
+        try:
+            convert = library.shaddai_write_bgra
+        except AttributeError:
             continue
         convert.argtypes = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t
         convert.restype = None

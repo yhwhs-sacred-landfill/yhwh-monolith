@@ -18,38 +18,52 @@ MODIFIERS = [(1, MouseModifier.SHIFT), (4, MouseModifier.CONTROL), (8, MouseModi
 
 
 class ConsoleMouse:
-    def __init__(self, app, device, enabled, project):
+    def __init__(self, app, device, enabled, project, *, hover):
         self.app, self.enabled = app, enabled
         self.project = project
+        self.hover = hover
         self.number = int(device.removeprefix("/dev/tty"))
         self.loop = asyncio.get_running_loop()
         self.socket = None
+        self.connection = None
         self.retry = None
         self.pending = bytearray()
         self.pointer = True
+        self.last_motion = None
 
     def sync(self, enabled):
         if not enabled:
             self.close()
-        elif self.socket is None and self.retry is None:
+        elif self.socket is None and self.connection is None and self.retry is None:
             self.start()
 
     def start(self):
         self.retry = None
+        self.connection = self.loop.create_task(self.connect())
+
+    async def connect(self):
         stream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        stream.setblocking(False)
         try:
-            stream.settimeout(0.2)
-            stream.connect("/dev/gpmctl")
-            stream.sendall(CONNECT.pack(MOVE | DRAG | DOWN | UP, 0, 0, 0xffff, os.getpid(), self.number))
-            stream.setblocking(False)
-        except OSError:
-            stream.close()
+            async with asyncio.timeout(0.2):
+                await self.loop.sock_connect(stream, "/dev/gpmctl")
+                await self.loop.sock_sendall(stream, CONNECT.pack(
+                    MOVE | DRAG | DOWN | UP, 0, 0, 0xffff, os.getpid(), self.number))
+        except (OSError, TimeoutError):
             self.retry = self.loop.call_later(1, self.start)
-            return
-        self.socket = stream
-        self.loop.add_reader(stream.fileno(), self.read)
+        else:
+            self.loop.add_reader(stream.fileno(), self.read)
+            self.socket = stream
+        finally:
+            if self.connection is asyncio.current_task():
+                self.connection = None
+            if self.socket is not stream:
+                stream.close()
 
     def close(self):
+        if self.connection is not None:
+            self.connection.cancel()
+            self.connection = None
         if self.retry is not None:
             self.retry.cancel()
             self.retry = None
@@ -58,6 +72,7 @@ class ConsoleMouse:
             self.socket.close()
             self.socket = None
             self.pending.clear()
+        self.last_motion = None
 
     def read(self):
         try:
@@ -80,12 +95,9 @@ class ConsoleMouse:
 
     def dispatch(self, event):
         buttons, mods, vt, dx, dy, x, y, kind, _, _, _, wheel = event
-        screen = self.app.renderer.last_rendered_screen
         if vt != self.number:
             return
         point, graphics = self.project(x, y, dx, dy)
-        if not (0 <= point.x < self.app.output.get_size().columns and 0 <= point.y < screen.height):
-            return
         if wheel:
             action = MouseEventType.SCROLL_UP if wheel > 0 else MouseEventType.SCROLL_DOWN
         elif kind & UP:
@@ -95,6 +107,22 @@ class ConsoleMouse:
         else:
             action = MouseEventType.MOUSE_MOVE
 
+        screen = self.app.renderer.last_rendered_screen
+        if graphics and action == MouseEventType.MOUSE_MOVE:
+            # Apply every relative delta to the pixel pointer first. Workspace
+            # mouse handlers only receive cell coordinates.
+            if not buttons and not kind & DRAG and not self.hover():
+                self.last_motion = None
+                return
+            previous = self.last_motion
+            if previous and previous[0] is screen and previous[1:] == (point, buttons, mods):
+                return
+            self.last_motion = screen, point, buttons, mods
+        else:
+            self.last_motion = None
+
+        if not (0 <= point.x < self.app.output.get_size().columns and 0 <= point.y < screen.height):
+            return
         button = next((button for bit, button in BUTTONS if buttons & bit), MouseButton.NONE)
         modifiers = frozenset(modifier for bit, modifier in MODIFIERS if mods & bit)
         handler = self.app.renderer.mouse_handlers.mouse_handlers[point.y][point.x]

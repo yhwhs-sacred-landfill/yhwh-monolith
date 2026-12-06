@@ -1,6 +1,9 @@
+import asyncio
 import os
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock
+from unittest.mock import patch
 
 from prompt_toolkit.data_structures import Point, Size
 from prompt_toolkit.enums import EditingMode
@@ -8,12 +11,46 @@ from prompt_toolkit.key_binding.vi_state import InputMode
 from prompt_toolkit.layout.screen import Char, Screen, WritePosition
 from prompt_toolkit.styles import DummyStyleTransformation, Style
 
+from shaddai.console_display import ConsoleDisplay
 from shaddai.console_paint import ConsolePaint
 from shaddai.console_pixels import ConsolePixels, pixel_writer
 
 
-@unittest.skipUnless(hasattr(os, "memfd_create") and pixel_writer(), "native console pixels unavailable")
+class ConsoleDisplayTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pointer_updates_coalesce_without_repainting_the_workspace(self):
+        grid = Size(rows=12, columns=21)
+        display = ConsoleDisplay("/dev/tty2", None, Mock(), Mock(), console_size=lambda: grid)
+        display.frame_pixels = (322, 198)
+        display.fit_mouse_grid()
+        display.paint.paint_pointer = Mock(return_value=((10, 12, 20, 24),))
+        display.paint.paint_native = Mock(return_value=((0, 0, 322, 198),))
+        display.scanout = Mock()
+        display.pixels = Mock()
+        display.ready = True
+        app = SimpleNamespace(create_background_task=asyncio.create_task)
+
+        display.present(app, palette=True)
+        await display.draw
+        display.scanout.present.reset_mock()
+        display.move_pointer(2, 3, 1, 0)
+        display.move_pointer(3, 3, 1, 0)
+        await display.draw
+
+        display.paint.paint_native.assert_called_once()
+        display.paint.paint_pointer.assert_called_once_with(display.pixels, display.pointer, True)
+        display.scanout.present.assert_called_once_with(display.pixels, ((10, 12, 20, 24),))
+
+
+def console_app(screen, window):
+    return SimpleNamespace(renderer=SimpleNamespace(style=Style([]), last_rendered_screen=screen),
+                           layout=SimpleNamespace(current_window=window), editing_mode=EditingMode.VI,
+                           vi_state=SimpleNamespace(input_mode=InputMode.NAVIGATION),
+                           style_transformation=DummyStyleTransformation())
+
+
+@unittest.skipUnless(hasattr(os, "memfd_create"), "console frame storage unavailable")
 class ConsolePixelTests(unittest.TestCase):
+    @unittest.skipUnless(pixel_writer(), "native pixel writer unavailable")
     def test_damage_tracks_text_pointer_focus_and_palette(self):
         size = (322, 198)
         paint = ConsolePaint(*size, grid=Size(rows=12, columns=21))
@@ -25,10 +62,7 @@ class ConsolePixelTests(unittest.TestCase):
         screen.data_buffer[6][4] = Char("A", "class:active underline")
         screen.data_buffer[8][7] = Char("好", "class:bar")
         screen.data_buffer[10][8] = Char("─", "class:selected")
-        app = SimpleNamespace(renderer=SimpleNamespace(style=Style([]), last_rendered_screen=screen),
-                              layout=SimpleNamespace(current_window=window), editing_mode=EditingMode.VI,
-                              vi_state=SimpleNamespace(input_mode=InputMode.NAVIGATION),
-                              style_transformation=DummyStyleTransformation())
+        app = console_app(screen, window)
         fd = os.memfd_create("shaddai-test")
         self.addCleanup(os.close, fd)
         pixels = ConsolePixels.open(fd, size)
@@ -49,3 +83,28 @@ class ConsolePixelTests(unittest.TestCase):
         matches(palette=False)
         app.renderer.last_rendered_screen = None
         matches(palette=False)
+
+    def test_pointer_only_restores_old_pixels_and_clips_damage(self):
+        size = (322, 198)
+        paint = ConsolePaint(*size, grid=Size(rows=12, columns=21))
+        screen = Screen(initial_width=21, initial_height=12)
+        screen.data_buffer[0][0] = Char("A", "class:active underline")
+        app = console_app(screen, object())
+        fd = os.memfd_create("shaddai-test-cursor")
+        self.addCleanup(os.close, fd)
+        pixels = ConsolePixels(fd, size, None)
+        self.addCleanup(pixels.close)
+        old, new = Point(7, 9), Point(319, 196)
+        paint.paint_native(pixels, app, old)
+        snapshot = pixels.snapshot
+        sprite = paint.cursor_sprite(True)
+        old_box = (old.x, old.y, old.x + sprite.width, old.y + sprite.height)
+        new_box = (new.x, new.y, *size)
+
+        with patch.object(paint, "prepare", side_effect=AssertionError("pointer must not repaint the workspace")):
+            self.assertEqual(paint.paint_pointer(pixels, new), (old_box, new_box))
+            self.assertEqual(paint.paint_pointer(pixels, new), ())
+        self.assertIs(pixels.snapshot, snapshot)
+        self.assertEqual(pixels.image().tobytes(), paint.paint(app, new).tobytes())
+        self.assertEqual(paint.paint_pointer(pixels, None), (new_box,))
+        self.assertEqual(pixels.image().tobytes(), paint.paint(app).tobytes())

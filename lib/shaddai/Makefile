@@ -32,10 +32,10 @@ build: build/shaddai-console
 ifeq ($(shell uname -s),Linux)
 build: build/shaddai-pixels.so
 
-build/shaddai-pixels.so: shaddai/pixels.c
+build/shaddai-pixels.so: shaddai/pixels.c shaddai/kms.c shaddai/drm_uapi.h
 	mkdir -p build
 	@set -e; temporary="$@.$$$$"; trap 'rm -f "$$temporary"' EXIT; \
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c99 -fPIC -shared -o "$$temporary" "$<" $(LDLIBS); \
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c99 -fPIC -shared -o "$$temporary" $(filter %.c,$^) $(LDLIBS); \
 	mv -f "$$temporary" "$@"
 endif
 

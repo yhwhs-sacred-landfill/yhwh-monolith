@@ -21,7 +21,7 @@ from prompt_toolkit.data_structures import Point, Size
 from prompt_toolkit.layout.mouse_handlers import MouseHandlers
 from prompt_toolkit.mouse_events import MouseButton, MouseEventType, MouseModifier
 
-from shaddai.console import ConsoleMouse, EVENT, MOVE, UP
+from shaddai.console import ConsoleMouse, DRAG, EVENT, MOVE, UP
 from shaddai.console_display import ConsoleDisplay
 from shaddai.terminal import TerminalScreen, TerminalStream
 from shaddai.config import Config
@@ -1065,6 +1065,7 @@ class TerminalScreenTests(unittest.TestCase):
         handlers.set_mouse_handler_for_range(1, 2, 0, 1, handler)
         mouse = ConsoleMouse.__new__(ConsoleMouse)
         mouse.number, mouse.pointer = 2, True
+        mouse.hover = lambda: False
         mouse.project = lambda *coordinates: Workspace.console_point(workspace, *coordinates)
         mouse.app = SimpleNamespace(
             renderer=SimpleNamespace(last_rendered_screen=SimpleNamespace(height=grid.rows), mouse_handlers=handlers),
@@ -1074,7 +1075,8 @@ class TerminalScreenTests(unittest.TestCase):
         for x in (2, 3, 4):
             mouse.dispatch((0, 0, 2, 1, 0, x, 1, MOVE, 0, 0, 0, 0))
 
-        handler.reset_mock()
+        handler.assert_not_called()
+        mouse.app.invalidate.assert_not_called()
         mouse.dispatch((4, 0, 2, 0, 0, 4, 1, UP, 0, 0, 0, 0))
         handler.assert_called_once()
         released = handler.call_args.args[0]
@@ -1098,6 +1100,22 @@ class TerminalScreenTests(unittest.TestCase):
         mouse.dispatch(EVENT.unpack(EVENT.pack(0, 0, 2, 0, 0, 5, 3, 0, 0, 0, 0, -1)))
         self.assertEqual(handler.call_args.args[0].event_type, MouseEventType.SCROLL_DOWN)
         self.assertEqual(mouse.app.invalidate.call_count, 2)
+
+    def test_gpm_projects_every_delta_and_dispatches_distinct_drag_cells(self):
+        handler = Mock()
+        handlers = MouseHandlers()
+        handlers.set_mouse_handler_for_range(0, 10, 0, 10, handler)
+        mouse = ConsoleMouse.__new__(ConsoleMouse)
+        mouse.number, mouse.pointer, mouse.last_motion = 2, True, None
+        mouse.project = Mock(side_effect=[(Point(x, 0), True) for x in (0, 0, 1, 1, 1)])
+        mouse.app = SimpleNamespace(renderer=SimpleNamespace(last_rendered_screen=SimpleNamespace(height=10), mouse_handlers=handlers),
+                                    output=SimpleNamespace(get_size=lambda: Size(rows=10, columns=10)), invalidate=Mock())
+        for kind, mods in ((DRAG, 0), (DRAG, 0), (DRAG, 0), (DRAG, 4), (UP, 4)):
+            mouse.dispatch((4, mods, 2, 1, 0, 1, 1, kind, 0, 0, 0, 0))
+
+        self.assertEqual(mouse.project.call_count, 5)
+        self.assertEqual([call.args[0].position.x for call in handler.call_args_list], [0, 1, 1, 1])
+        self.assertEqual(handler.call_args.args[0].event_type, MouseEventType.MOUSE_UP)
 
     def test_vim_private_rendition_query_does_not_interrupt_the_screen(self):
         terminal = TerminalScreen(80, 24, 100, lambda _: None)
