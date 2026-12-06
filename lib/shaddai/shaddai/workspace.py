@@ -20,10 +20,10 @@ from uuid import uuid4
 from prompt_toolkit.application import Application, get_app, in_terminal, run_in_terminal, set_app
 from prompt_toolkit.clipboard import ClipboardData
 from prompt_toolkit.enums import EditingMode
-from prompt_toolkit.completion import FuzzyCompleter, WordCompleter
+from prompt_toolkit.completion import Completion, FuzzyCompleter, WordCompleter
 from prompt_toolkit.data_structures import Point
 from prompt_toolkit.document import Document as BufferDocument
-from prompt_toolkit.filters import Condition
+from prompt_toolkit.filters import Condition, vi_navigation_mode
 from prompt_toolkit.key_binding import DynamicKeyBindings, KeyBindings
 from prompt_toolkit.key_binding.vi_state import InputMode
 from prompt_toolkit.keys import Keys
@@ -44,6 +44,7 @@ from pygments.lexers import get_lexer_by_name, get_lexer_for_filename
 from pygments.util import ClassNotFound
 
 from .browser import Browser, clickable, label
+from .command_line import CommandCompleter, command_source
 from .common import PANELS, SETTINGS, VALUES, call, runtime_root
 from .config import Config, DEFAULTS, EDITOR_MODES, atomic_write
 from .console import ConsoleMouse
@@ -255,6 +256,7 @@ class Workspace:
                 pass  # The Python-only installation still has its native editing keys.
         self.message = next(iter(config.yhwh.warnings), "")
         self.question = ""
+        self.vi_buffer = None
         self.answer_back = None
         self.answer_action = None
         self.answer_change = None
@@ -281,7 +283,8 @@ class Workspace:
         self.tab.pane_path = [self.pane]
         if file:
             self.browser.tree.reveal(file)
-        self.answer = TextArea(height=1, multiline=False, name="shaddai-prompt", prompt=lambda: f" {self.question} › ",
+        self.answer = TextArea(height=1, multiline=False, name="shaddai-prompt",
+                               prompt=lambda: " :" if self.question == ":" else f" {self.question} › ",
                                accept_handler=self.accept_answer, style="class:bar")
         self.answer.buffer.on_text_changed += self.answer_changed
         mouse_enabled = lambda: self.answer_action is None
@@ -451,6 +454,7 @@ class Workspace:
                 if self.window_session:
                     app.create_background_task(self.watch_registered_tabs(app))
                 def open_initial():
+                    self.sync_editor_keys(app)
                     if self.startup_media:
                         self.attempt(self.open_media, *self.startup_media)
                     if self.startup_pdf:
@@ -484,8 +488,17 @@ class Workspace:
         return STYLES[theme]
 
     def sync_editor_keys(self, app):
-        document_focused = self.layout.current_control is self.tab.editor.control
-        app.editing_mode = EditingMode.VI if document_focused and self.config.preferred_editor == "vim" else EditingMode.EMACS
+        editor = self.tab.editor.control
+        document_focused = self.layout.current_control is editor
+        vim = self.config.preferred_editor == "vim"
+        if not vim:
+            self.vi_buffer = None
+        elif document_focused and self.vi_buffer is not editor.buffer:
+            app.vi_state.reset()
+            app.vi_state.input_mode = InputMode.NAVIGATION
+            self.vi_buffer = editor.buffer
+        in_editor = document_focused or self.layout.search_target_buffer_control is editor
+        app.editing_mode = EditingMode.VI if vim and in_editor else EditingMode.EMACS
 
     def before_render(self, app):
         self.rows, self.columns = app.output.get_size()
@@ -795,6 +808,8 @@ class Workspace:
         if self.help_return is not None:
             return " Up/Down or j/k Scroll   Page Up/Down   Esc Back"
         if self.answer_action is not None:
+            if isinstance(self.answer.buffer.completer, CommandCompleter):
+                return " Tab Complete   Shift+Tab Previous   Enter Run   Esc Cancel"
             return " Up/Down Choose   Enter Confirm   Esc Cancel" if self.answer.buffer.completer else " Enter Confirm   Esc Cancel"
         if self.message:
             return " " + label(self.message)
@@ -825,7 +840,11 @@ class Workspace:
             mode = self.config.preferred_editor
             label_mode = mode.capitalize()
             if mode == "vim":
-                label_mode = "Vim " + get_app().vi_state.input_mode.name.lower()
+                input_mode = get_app().vi_state.input_mode
+                if self.tab.editor.buffer.selection_state:
+                    label_mode = "Vim visual"
+                else:
+                    label_mode = "Vim normal" if input_mode == InputMode.NAVIGATION else "Vim " + input_mode.name.lower()
             if mode == "nano":
                 label_mode = "Nano   Ctrl+O Write Out   Ctrl+W Where Is   Ctrl+X Close"
             details = f"Ln {cursor.cursor_position_row + 1}, Col {cursor.cursor_position_col + 1}   {label_mode}"
@@ -866,6 +885,7 @@ class Workspace:
         self.message = ""
         self.quoted = False
         self.layout.focus(self.control(pane))
+        self.sync_editor_keys(get_app())
 
     def toggle_files(self):
         if self.visible("files"):
@@ -1520,13 +1540,16 @@ class Workspace:
         self.flush_edits()
         self.confirm_discard(self.tabs, get_app().exit)
 
-    def ask(self, question, action, initial="", *, choices=None, hints=None, on_change=None, back=None):
+    def ask(self, question, action, initial="", *, choices=None, hints=None, completer=None, on_change=None, back=None):
         self.question = question
         self.answer_back = back
         self.return_focus = self.layout.current_control
         self.answer_change = None
-        completer = WordCompleter(choices, ignore_case=True, sentence=True, meta_dict=hints) if choices else None
-        self.answer.buffer.completer = FuzzyCompleter(completer, pattern=r"^.*") if completer else None
+        if choices:
+            words = WordCompleter(choices, ignore_case=True, sentence=True, meta_dict=hints)
+            completer = FuzzyCompleter(words, pattern=r"^.*")
+        self.answer.buffer.completer = completer
+        self.answer.complete_while_typing = bool(choices)
         self.answer.buffer.reset()
         self.answer.text = initial
         self.answer.buffer.cursor_position = len(initial)
@@ -1632,6 +1655,7 @@ class Workspace:
         for strokes, description, _ in self.browser.shortcuts():
             lines.append(f"{', '.join(map(key_label, strokes.split()))}  {description}")
         lines += ["", "Command line from Files",
+                  "Tab  Complete a command or path    Shift+Tab  Previous match",
                   ":help or :keys   Open this guide", ":commands   Search workspace commands",
                   ":nsh [WORD]   Read the NSH guide or follow a word",
                   ":dict   Read about dictionary scopes",
@@ -1650,11 +1674,14 @@ class Workspace:
         for name, (title, _, _, _) in PANEL_KEYS.items():
             shortcut(name, title)
         lines += ["", "Editor and shell"]
+        if self.config.preferred_editor == "vim":
+            lines += ["Vim · i Insert   Esc Normal   v Visual   / Search   u Undo   Ctrl+R Redo",
+                      ":w Save   :q Close tab   :wq Save and close   :e PATH Open"]
         for action, description, _, _ in self.commands:
             if action in {"quick_open", "new", "save", "save_as", "close", "find", "undo", "redo", "preview",
                           "follow_link", "clear_terminal", "location", "reload"}:
                 shortcut(action, description)
-        lines.append("Tab completes in the shell and indents while editing text.")
+        lines.append("Tab completes in the shell and command line and indents while inserting text.")
         lines.append("Shift+Page Up / Down   Scroll shell history")
         shortcut("terminal_quote", "Send the next key directly to the pane program or shell")
         shortcut("font_smaller", "Smaller Linux console font")
@@ -1735,12 +1762,14 @@ class Workspace:
         if self.help_return is None:
             self.help_return = self.layout.current_control
         self.layout.focus(self.help_page)
+        self.sync_editor_keys(get_app())
 
     def close_help(self):
         if self.help_return is not None:
             previous = self.help_return
             self.help_return = None
             self.layout.focus(previous)
+            self.sync_editor_keys(get_app())
 
     def show(self, title, text, links=None, *, back=None, wrap=True):
         self.reader_title = title
@@ -2522,8 +2551,9 @@ class Workspace:
     def editor_modes(self):
         def set_mode(mode):
             self.config.save("editor", "mode", mode)
-            get_app().vi_state.reset()
-            self.message = f"Editor keys: {mode}"
+            self.vi_buffer = None
+            self.sync_editor_keys(get_app())
+            self.message = f"Editor keys: {self.config['editor']['mode']}"
 
         self.pick("Editor keys", {mode: partial(set_mode, mode) for mode in EDITOR_MODES})
 
@@ -2950,71 +2980,110 @@ class Workspace:
         elif text := output.get("text"):
             self.show("Initial · Output", text)
 
-    def command_line(self):
-        def run(line):
-            typed = line.lstrip()
-            if typed.startswith(":"):
-                line = typed[1:]
-            command, _, argument = line.strip().partition(" ")
-            if command in ("help", "keys") and not argument:
-                self.show_help()
-            elif command == "nsh":
-                self.nsh_guide(argument)
-            elif command == "dict" and not argument:
-                self.dictionary_help()
-            elif command == "commands" and not argument:
-                self.palette()
-            elif command == "settings" and not argument:
-                self.settings()
-            elif command in ("eternal", "chat") and not argument:
-                self.eternal_terminal()
-            elif command in ("/name", "/place") and not argument:
-                self.add_name("skill" if command == "/name" else "place")
-            elif command == "terminal" and not argument:
-                self.show_terminal()
-            elif command == "initial":
-                self.initial_prompt()
-            elif command in ("q", "quit") and not argument:
-                self.quit()
-            elif command == "cd":
-                self.browser.navigate(self.shell_path(argument or "~"))
-            elif command in ("cwat", "@-set"):
-                if argument or command == "@-set":
-                    self.set_anchor(self.shell_path(argument or "."))
-                else:
-                    self.message = f"@ · {label(self.tab.anchor.name or '/')}"
-            elif command == "--prefix":
-                self.prefix_menu()
-            elif command == "open" and argument:
-                self.open(self.shell_path(argument))
-            elif command in ("run", "exec"):
-                self.start_program(argument) if argument else self.program_prompt()
-            elif command == "play":
-                self.play_command(argument)
-            elif command == "demo" and not argument:
-                self.pixel_demos()
-            elif command == "mkdir" and argument:
-                self.browser.write_path(Path(os.path.abspath(self.browser.cwd / argument))).mkdir()
-                self.browser.refresh()
-            elif command == "add-name" or line.strip() == "add name":
-                self.add_name()
-            elif command == "places":
-                self.places_menu()
-            elif command == "chroot":
-                if argument == "--leave":
-                    self.leave_world()
-                else:
-                    self.open_folder_root(self.shell_path(argument) if argument else None)
-            elif command == "set" and "=" in argument:
-                key, value = argument.split("=", 1)
-                self.config.yhwh.save(self.browser.cwd, key.strip(), value.strip())
-                self.refresh()
-            elif command.startswith("!"):
-                self.run_shell(line.lstrip()[1:])
-            elif command:
-                self.run_shell(line)
+    def complete_command_path(self, argument, *, directories_only):
+        if argument in {"~", "@"}:
+            yield Completion("/", display=argument + "/")
+            return
+        parent, _, prefix = argument.rpartition("/")
+        try:
+            directory = self.shell_path(parent + "/" if "/" in argument else ".")
+            world = self.browser.tree.world
+            entries = world.entries(directory) if world and directory.is_relative_to(world.root) else directory.iterdir()
+            for entry in sorted(entries, key=lambda path: path.name):
+                name = entry.name
+                if not name.startswith(prefix) or not name.isprintable():
+                    continue
+                if name.startswith(".") and not (prefix.startswith(".") or self.browser.tree.hidden):
+                    continue
+                is_dir = self.browser.physical(directory / name).is_dir()
+                if is_dir:
+                    name += "/"
+                elif directories_only or name != name.rstrip():
+                    continue
+                yield Completion(name, start_position=-len(prefix), display=name)
+        except (OSError, RuntimeError, ValueError):
+            return
 
-        self.ask("Command (help for keys)", run)
+    def command_line(self, *, editor=False):
+        def make_directory(argument):
+            self.browser.write_path(Path(os.path.abspath(self.browser.cwd / argument))).mkdir()
+            self.browser.refresh()
+
+        def set_option(argument):
+            key, value = argument.split("=", 1)
+            self.config.yhwh.save(self.browser.cwd, key.strip(), value.strip())
+            self.refresh()
+
+        def print_anchor():
+            self.message = f"@ · {label(self.tab.anchor.name or '/')}"
+
+        commands = {
+            "help": self.show_help, "keys": self.show_help, "dict": self.dictionary_help,
+            "commands": self.palette, "settings": self.settings,
+            "eternal": self.eternal_terminal, "chat": self.eternal_terminal, "terminal": self.show_terminal,
+            "/name": partial(self.add_name, "skill"), "/place": partial(self.add_name, "place"),
+            "q": self.quit, "quit": self.quit, "demo": self.pixel_demos, "add name": self.add_name,
+            "cd": lambda: self.browser.navigate(self.shell_path("~")), "cwat": print_anchor,
+            "@-set": lambda: self.set_anchor(self.browser.cwd), "chroot": self.open_folder_root,
+        }
+        ignore_arguments = {"--prefix": self.prefix_menu, "initial": self.initial_prompt,
+                            "add-name": self.add_name, "places": self.places_menu}
+        def program(argument):
+            self.start_program(argument) if argument else self.program_prompt()
+
+        arguments = {"nsh": self.nsh_guide, "run": program, "exec": program, "play": self.play_command}
+        paths = {"cd": (self.browser.navigate, True), "cwat": (self.set_anchor, True),
+                 "@-set": (self.set_anchor, True), "chroot": (self.open_folder_root, True),
+                 "open": (self.open, False)}
+
+        if editor:
+            def save_and_close():
+                self.save(after=self.close_document)
+
+            def exit_editor():
+                save_and_close() if self.tab.dirty else self.close_document()
+
+            commands.update({"w": self.save, "write": self.save, "q": self.close_document,
+                             "quit": self.close_document, "wq": save_and_close, "x": exit_editor,
+                             "e": self.reload_document, "edit": self.reload_document})
+            paths.update({"e": paths["open"], "edit": paths["open"]})
+
+        def run(line):
+            source = command_source(line)
+            typed = source.strip()
+            command, _, argument = typed.partition(" ")
+            if typed in commands:
+                commands[typed]()
+            elif command in ignore_arguments:
+                ignore_arguments[command]()
+            elif command in arguments:
+                arguments[command](argument)
+            elif command == "chroot" and argument == "--leave":
+                self.leave_world()
+            elif command in paths and argument:
+                paths[command][0](self.shell_path(argument))
+            elif command == "mkdir" and argument:
+                make_directory(argument)
+            elif command == "set" and "=" in argument:
+                set_option(argument)
+            elif command.startswith("!"):
+                self.run_shell(source.lstrip()[1:])
+            elif command:
+                if editor:
+                    self.message = f"Unknown command: {command}. Use :help for keys."
+                else:
+                    self.run_shell(source)
+
+        def complete_argument(command, argument):
+            if command == "chroot" and argument.startswith("-") and "--leave".startswith(argument):
+                yield Completion("--leave", start_position=-len(argument))
+            if command in paths:
+                yield from self.complete_command_path(argument, directories_only=paths[command][1])
+
+        argument_commands = arguments.keys() | paths.keys() | {"mkdir", "set"}
+        names = commands.keys() | ignore_arguments.keys() | argument_commands | {"!"}
+        self.ask(":" if editor else "Command (help for keys)", run,
+                 completer=CommandCompleter(names, argument_commands, complete_argument))
 
     def key_actions(self):
         aliases = {
@@ -3225,7 +3294,7 @@ class Workspace:
             ("save_as", "Save document as", lambda: self.save(as_new=True), False),
             ("close", "Close document tab", self.close_document, False),
             ("find", "Find in document", self.find, False),
-            (None, "Editor keys (Vim, Emacs, Nano)", self.editor_modes, False),
+            (None, "Editor keys (Vim, Plain, Emacs, Nano)", self.editor_modes, False),
             ("undo", "Undo", lambda: self.tab.editor.buffer.undo(), False),
             ("redo", "Redo", lambda: self.tab.editor.buffer.redo(), False),
             ("toggle_tree", "Toggle files", self.toggle_files, True),
@@ -3354,6 +3423,7 @@ class Workspace:
         emacs = editing & Condition(lambda: self.config.preferred_editor == "emacs")
         nano = editing & Condition(lambda: self.config.preferred_editor == "nano")
         vim = editing & Condition(lambda: self.config.preferred_editor == "vim")
+        vim_normal = vim & vi_navigation_mode
 
         @keys.add("escape", filter=answering & ~capturing, eager=~inbox_prompt)
         def cancel(event):
@@ -3524,6 +3594,11 @@ class Workspace:
                             ("c-v", self.browser.paste)):
             command = {"c-c": "files-copy", "c-x": "files-cut", "c-v": "files-paste"}[key]
             default_key((key,), file_focus, lambda event, action=action: action(), command.replace("-", " "), command)
+
+        @keys.add("c-r", filter=vim_normal, save_before=lambda event: False)
+        def vim_redo(event):
+            event.current_buffer.redo()
+
         for group, combos in self.editor_keys.items():
             for combo in combos:
                 if combination := stroke(combo):
@@ -3582,6 +3657,8 @@ class Workspace:
                         continue
                     active &= eternal_start
                 built_in = binding.path.is_relative_to(runtime_root() / "etc/keys") or binding.path.is_relative_to(DEFAULTS / "keys")
+                if built_in and binding.name == "ctrl/r":
+                    active &= ~vim_normal
                 origin = "default" if built_in or panel else "custom"
                 title = command.replace("-", " ").capitalize() or binding.path.name
                 def invoke(event, handler=handler, title=title, command=command, binding=binding, origin=origin):
@@ -3592,7 +3669,17 @@ class Workspace:
                         keys.add(alias, filter=active)(invoke)
 
         initial_prompt = answering & ~capturing & Condition(lambda: self.question == "Initial")
+        colon_prompt = answering & ~capturing & Condition(lambda: isinstance(self.answer.buffer.completer, CommandCompleter))
         choosing = answering & ~capturing & Condition(lambda: self.answer.buffer.completer is not None)
+
+        @keys.add("s-tab", filter=colon_prompt)
+        def previous_completion(event):
+            buffer = event.current_buffer
+            if buffer.complete_state:
+                buffer.complete_previous()
+            else:
+                buffer.start_completion(select_last=True)
+
         def back_from_prompt(event):
             back = self.answer_back
             self.finish_answer()
@@ -3659,16 +3746,8 @@ class Workspace:
         def emacs_save(event):
             self.attempt(self.save)
 
-        @keys.add(":", filter=vim & Condition(lambda: get_app().vi_state.input_mode == InputMode.NAVIGATION))
+        @keys.add(":", filter=vim_normal)
         def vim_command(event):
-            def execute(command):
-                action = {"w": self.save, "q": self.close_document,
-                          "wq": lambda: self.save(after=self.close_document)}.get(command.strip())
-                if action:
-                    self.attempt(action)
-                else:
-                    self.message = "Vim commands: w, q, wq. Use F1 for all workspace actions."
-
-            self.ask("Vim", execute)
+            self.command_line(editor=True)
 
         return keys

@@ -17,7 +17,10 @@ Files, `q` and `:quit` also work.
   Choose **Files: Icon view** or **Files: List view** from Commands. Ctrl+A selects visible
   files and folders. Enter opens a multiple selection in separate tabs.
   Press `e` to open the selected file in Vim in Files. The built-in editor
-  defaults to Vim keys.
+  opens in Vim Normal mode by default. Press `i` to insert text and Esc to
+  return to Normal. Use `v` to select, `/` to search, `u` to undo, and Ctrl+R
+  to redo. **Settings → Files and editor → Editor keys** offers Vim, Plain,
+  Emacs, Nano, and Auto. Choose Plain for direct typing with workspace shortcuts.
 - **Focus.** Ctrl+H/J/K/L moves within Files and the default editor.
   Alt+H/J/K/L moves between panes. F6 and Shift+F6 cycle visible panes.
   Ctrl+Alt+1/2/3 opens Editor, Files, or Terminal. Plain Tab completes
@@ -26,7 +29,7 @@ Files, `q` and `:quit` also work.
   position. Ctrl+T opens a tab, Ctrl+W closes it, and
   Ctrl+Shift+T reopens a closed document tab. Ctrl+O opens a file into the
   active tab. Ctrl+S saves and Ctrl+Shift+S opens Save As. In Markdown,
-  Ctrl+E switches Source and Live Preview and Ctrl+R opens or leaves Reading.
+  Ctrl+E switches Source and Live Preview and Alt+R opens or leaves Reading.
   Markdown formatting and line movement use the desktop's CodeMirror
   commands when the shared JavaScript dependencies are installed.
 - **Layout.** F3 toggles Files, F4 toggles Terminal, and Alt+Enter maximizes or restores
@@ -94,8 +97,11 @@ from a console with FbTerm and an accessible framebuffer, run
 The file bar shows `~`, `@`, and `/`, alongside the menu for assigning
 directories. **Add name** creates places and things from Files or the Initial.
 **Places** opens or changes the enabled prefix list. The `/` action opens an
-ordinary directory as a folder root. Type `:` in Files for a command line.
-Try `:commands` or `:settings` for workspace controls. `:!COMMAND` runs in
+ordinary directory as a folder root. Type `:` in Files or in Vim Normal mode
+for a command line. Tab completes names and paths in commands such as `:open`,
+`:cd`, and `:edit`. Shift+Tab steps backward through matches. Try `:commands`
+or `:settings` for workspace controls. In the editor, `:w` saves, `:q` closes
+the tab, and `:wq` saves and closes. `:!COMMAND` runs in
 the embedded shell, so aliases, functions and exports remain in that shell.
 Bash reads `~/.bashrc`, `~/.bshrc`, and the Root Enterprise setup when
 available. If a shell shortcut changes directory, Files follows it. Browsing
@@ -129,15 +135,16 @@ OS confinement forces read-only Samuel.
 
 Shaddai has its own [package and install guide](../lib/shaddai/README.md).
 The package also provides the `el-shaddai` launcher.
-The prefix includes `yhwh-tty`. Use `yhwh tty [PATH]` or
-`YHWH_INTERFACE=tty yhwh open [PATH]`.
+The prefix includes `yhwh-tty`. Use `yhwh tty [PATH]`, `yhwh shaddai [PATH]`,
+or `YHWH_INTERFACE=tty yhwh open [PATH]`.
 
 Clients share YHWH prefix files and executable [key bindings](keys.md).
 Use ordinary Bash assignments such as `yhwh_autosave=true` in `~/.bshrc` or
 `etc/profile`. To use an existing Bash startup file from every Unix client,
 set `yhwh_bashrc_file="$HOME/src/exec/etc/bashrc"` in a prefix profile.
 Shaddai-specific settings such as console fonts can still use
-`~/.config/shaddai/etc/config.toml`.
+`~/.config/shaddai/etc/config.toml`. Set `mode = "plain"` under `[editor]`
+there for direct typing, or use `mode = "auto"` to follow `$EDITOR`.
 
 From a Shaddai shell, `shaddai PATH` sends the path back
 to the current tab through `YHWH_TTY_SOCKET`. With YHWH available, `yhwh open PATH`

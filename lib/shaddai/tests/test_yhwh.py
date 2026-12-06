@@ -481,7 +481,7 @@ printf 'Codex received input\\n'
         note = put(self.work / "notes.md", "# Note\r\n")
         note.write_bytes(b"# Note\r\n")
         tty = self.launch(args=[note])
-        tty.send(b"First ")
+        tty.send(b"iFirst ")
         tty.wait_for(lambda _: note.read_bytes() == b"First # Note\r\n")
         note.write_bytes(b"external\r\n")
         tty.send(b"Second ")

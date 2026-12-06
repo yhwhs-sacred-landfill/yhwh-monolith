@@ -28,6 +28,7 @@ function commands(additional=[]) {
       } catch {}
     }
   }
+  if (!found.has('shaddai') && found.has('tty')) found.set('shaddai', found.get('tty'));
   return found;
 }
 async function execute(executable,args,options={}) {

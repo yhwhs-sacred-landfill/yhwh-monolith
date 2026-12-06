@@ -11,7 +11,7 @@ import tomllib
 from .yhwh import Library, Prefixes
 from .common import DEFAULTS
 
-EDITOR_MODES = ("auto", "vim", "emacs", "nano")
+EDITOR_MODES = ("auto", "vim", "plain", "emacs", "nano")
 LEGACY_CHAT_SETTINGS = {"backend", "sandbox", "timeout", "command", "include_document"}
 
 
@@ -108,7 +108,7 @@ class Config:
             if not low <= data[section][key] <= high:
                 raise ValueError(f"{section}.{key} must be between {low} and {high}")
         if data["editor"]["mode"] not in EDITOR_MODES:
-            raise ValueError("editor.mode must be auto, vim, emacs, or nano")
+            raise ValueError(f"editor.mode must be one of {', '.join(EDITOR_MODES)}")
         if data["ui"]["theme"] not in ("auto", "console", "dark", "light", "mono"):
             raise ValueError("ui.theme must be auto, console, dark, light, or mono")
         self.cwd, self.yhwh, self.library, self.paths, self.data = cwd, yhwh, library, paths, data

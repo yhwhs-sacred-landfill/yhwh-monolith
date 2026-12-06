@@ -70,13 +70,17 @@ shortcut from the current session’s history.
 
 ## Editor keys
 
-Open **Settings → Files and editor → Editor keys** to select Vim, Emacs or
-Nano. The default, **auto**, reads `$EDITOR` and recognizes paths and
+Open **Settings → Files and editor → Editor keys** to select Vim, Plain,
+Emacs, or Nano. The default, **auto**, reads `$EDITOR` and recognizes paths and
 arguments such as `nvim -f` or `emacsclient -t`. An unset or unrecognized
 editor uses Vim bindings. Press `e` from Files to run Vim on the selected file.
 
-Vim uses modal editing and supports `:w`, `:q` and `:wq`. Emacs uses its
-line-editing keys and Ctrl+X Ctrl+S to save.
+Vim opens documents in Normal mode. Press `i` to type and Esc to return to
+Normal. `:e PATH` opens a file, `:w` saves, `:q` closes the tab and `:wq` saves
+and closes. In the Files and Vim command lines, Tab completes commands and
+paths for `:cd`, `:open` and `:e`. Shift+Tab cycles backward. Plain uses direct
+typing and workspace shortcuts. Emacs uses its line-editing keys and
+Ctrl+X Ctrl+S to save.
 Nano adds Write Out (Ctrl+O), Where Is (Ctrl+W), Close (Ctrl+X), Cut Line
 (Ctrl+K), Paste (Ctrl+U), Undo (Alt+U) and Redo (Alt+E). F1 opens Help & keys
 from every editor mode.

@@ -11,7 +11,8 @@ mouse = true
 theme = "auto" # Use the 16-color console theme on a Linux VT, dark elsewhere.
 
 [editor]
-# Auto recognizes vi, Vim, Neovim, Emacs, and nano from $EDITOR. It defaults to Vim.
+# Auto starts in Vim Normal mode unless $EDITOR selects Emacs or Nano.
+# Use "plain" for direct typing with the usual workspace shortcuts.
 mode = "auto"
 wrap = true
 line_numbers = true
