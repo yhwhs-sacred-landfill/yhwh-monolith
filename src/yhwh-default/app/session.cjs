@@ -57,7 +57,9 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
   const { handle, send, shell, clipboard } = platform;
   const binnamonDirectory = !three && process.env.YHWH_BINNAMON_BRIDGE_DIR;
   const binnamon = binnamonDirectory && platform.setFocusShape ? connectBinnamon(binnamonDirectory, platform.setFocusShape) : null;
-  const nativeDirectory = !three && process.platform === 'linux' && process.env.YHWH_NATIVE_TERMINAL_DIR;
+  const qdeWallpaper = !three && process.env.QDE_MINIMAL === '1' ? process.env.QDE_WALLPAPER : undefined;
+  // Older Binnamon launchers also set YHWH_NATIVE_TERMINAL_DIR.
+  const nativeDirectory = !three && !binnamonDirectory && process.platform === 'linux' && process.env.YHWH_NATIVE_TERMINAL_DIR;
   const native = nativeDirectory ? nativeTerminals(nativeDirectory, message => host.send(message), terminalEvent) : null;
   const modeSongs = createModeSongs(state => send('song:state', state));
   const configOptions = three ? { variant: 'three' } : {};
@@ -117,7 +119,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       const tracked = locations.flatMap(({ directory }) => [directory, ...['etc/profile', ruleFile, ...variants].map(name => path.join(directory, name)),
         ...scopes.flatMap(scope => variants.map(name => settingsFile(directory, scope, name)))]);
       tracked.push(path.join(os.homedir(), '.bshrc'));
-      tracked.push(...[values.stylesheet, values.bg].filter(Boolean));
+      tracked.push(...[values.stylesheet, values.bg || qdeWallpaper].filter(Boolean));
       return (await Promise.all(tracked.map(async filename => { try { const stat = await fs.stat(filename); return `${filename}:${stat.mtimeMs}:${stat.size}:${stat.mode}`; } catch { return filename; } }))).join('|');
     }
     const signature = await stamp(previous?.config.values);
@@ -139,9 +141,10 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
         config.css = await fs.readFile(filename, 'utf8');
       } catch (error) { config.warnings.push(ui("theme-", error.message)); }
     }
-    if (config.values.bg) {
+    const background = config.values.bg || qdeWallpaper;
+    if (background) {
       try {
-        const filename = config.values.bg.startsWith('file:') ? require('node:url').fileURLToPath(config.values.bg) : config.values.bg;
+        const filename = background.startsWith('file:') ? require('node:url').fileURLToPath(background) : background;
         const bytes = await fs.readFile(filename);
         const mime = (await files.detect(filename, bytes)).mime;
         if (mime.startsWith('image/') && bytes.length < 16 * 1024 * 1024) config.background = `data:${mime};base64,${bytes.toString('base64')}`;

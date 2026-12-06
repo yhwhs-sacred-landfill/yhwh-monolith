@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell, clipboard } = require('electron');
+const { mkdirSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const paths = require('../../lib/paths.cjs');
@@ -11,7 +12,10 @@ const { binnamonWindowShape } = require('../../lib/binnamon-shape.mjs');
 
 const three = process.env.YHWH_INTERFACE === 'three';
 const development = process.env.YHWH_DESKTOP_FLAVOR === 'development';
-const profile = (three ? process.env.YHWH_THREE_DATA_DIR : process.env.YHWH_DATA_DIR) || path.join(userDirectory(), three ? 'state-three' : development ? 'state-development' : 'state');
+const binnamon = !three && process.env.BINNAMON_SESSION === '1';
+const qde = !three && process.env.QDE_MINIMAL === '1';
+const dataDirectory = three ? process.env.YHWH_THREE_DATA_DIR : process.env.YHWH_DATA_DIR;
+const profile = dataDirectory || path.join(userDirectory(), three ? 'state-three' : development ? 'state-development' : 'state');
 const entry = pathToFileURL(paths.etc('default', 'index.html')).href;
 let window, recorder;
 const merch = createMerchBrowser({ window: () => window, profile });
@@ -45,7 +49,11 @@ const session = createSession({
   },
 }, { profile, interfaceName: three ? 'three' : 'default' });
 
-app.setPath(ui("userdata"), profile);
+// Chromium locks its data directory to a display. Keep Binnamon's lock separate
+// while the app continues to read and write the existing YHWH profile.
+const userData = binnamon && !dataDirectory ? path.join(userDirectory(), 'state-binnamon') : profile;
+mkdirSync(userData, { mode: 0o700, recursive: true });
+app.setPath(ui("userdata"), userData);
 app.setName(ui("yhwh"));
 if (process.platform === 'linux') {
   app.setDesktopName(development ? 'yhwh-development.desktop' : 'yhwh.desktop');
@@ -77,6 +85,7 @@ async function launch() {
   const { maximized, ...geometry } = require('../../../etc/default/window.json');
   window = new BrowserWindow({
     ...geometry,
+    ...(qde && { frame: false }),
     title: ui("yhwh"), icon, autoHideMenuBar: true,
     webPreferences: { preload: paths.output('default/ui/preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });

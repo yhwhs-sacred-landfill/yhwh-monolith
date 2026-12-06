@@ -134,7 +134,8 @@ class YhwhTTYTests(unittest.TestCase):
         capture = self.song_player()
         tty = self.launch()
         tty.shows("▶")
-        self.command(tty, "Play YHWH song")
+        column = tty.screen.display[0].index("▶") + 1
+        tty.send(f"\x1b[<0;{column};1M\x1b[<0;{column};1m".encode())
         tty.shows("Song playing in main pane")
         args = capture.read_text().splitlines()
         self.assertIn("--start=140", args)
@@ -299,6 +300,11 @@ class YhwhTTYTests(unittest.TestCase):
         tty.shows("Shell 1")
         shell_row = lambda lines: next((i for i, line in enumerate(lines) if "Shell 1" in line), -1)
         split = shell_row(tty.screen.display)
+        workspace_tabs = "Untitled ×  +"
+        terminal_controls = "Terminal  Initial  Eternal  ↗  ×"
+        self.assertEqual(tty.screen.display[1].strip(), workspace_tabs)
+        self.assertEqual(tty.screen.display[split - 1].rsplit("│", 1)[-1].strip(), terminal_controls)
+        self.assertEqual(tty.screen.display[split].rsplit("│", 1)[-1].strip(), "Shell 1 ×  +")
         tty.send(b"\x1bK")
         tty.wait_for(lambda lines: shell_row(lines) == split - 1)
         tty.send(b"\x1bJ")
@@ -310,19 +316,32 @@ class YhwhTTYTests(unittest.TestCase):
             tty.exact_line("arrow=$'\\E" + sequence[1:].decode() + "'")
         self.assertEqual(shell_row(tty.screen.display), split - 1)
         tty.send(b"\x02")
-        tty.wait_for(lambda lines: shell_row(lines) == 1)
+        tty.wait_for(lambda lines: shell_row(lines) == 3)
+        self.assertEqual(tty.screen.display[1].strip(), workspace_tabs)
+        self.assertIn("Terminal  Initial  Eternal  ↙  ×", tty.screen.display[2])
         tty.send(b"\x02")
         tty.wait_for(lambda lines: shell_row(lines) == -1)
         tty.send(b"\x02")
         tty.wait_for(lambda lines: shell_row(lines) == split - 1)
         tty.send(b"\x1b[96;5u")
         tty.wait_for(lambda lines: shell_row(lines) == -1)
-        files_width = lambda lines: next(line.strip().index("│") for line in lines if "Untitled" in line)
+        files_width = lambda lines: next(line.strip().index("│") for line in lines
+                                         if line.lstrip().startswith("Files") and "│" in line)
         width = files_width(tty.screen.display)
         tty.send(b"\x1bL")
         tty.wait_for(lambda lines: files_width(lines) == width + 3)
         tty.send(b"\x1bH")
         tty.wait_for(lambda lines: files_width(lines) == width)
+
+        tty.resize(24, 60)
+        tty.send(b"\x1bj")
+        tty.shows("Terminal ▾  ↗  ×")
+        row, column = next((y, line.index("Terminal ▾") + 2)
+                           for y, line in enumerate(tty.screen.display, 1) if "Terminal ▾" in line)
+        tty.click(column, row)
+        tty.shows("Terminal interface ›")
+        tty.send(b"Initial\r")
+        tty.shows("Initial ›")
 
     def test_launcher_uses_the_global_default_directory(self):
         destination = self.work / "Start here"

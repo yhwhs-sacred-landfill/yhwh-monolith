@@ -574,9 +574,22 @@ function activate(id) {
     if (tab.focusRevision === revision && externalTab === null) restoreFocus(tab);
   });
 }
-let reportedTabOrder, renderedTabs, shownSelectedTab;
+let reportedTabOrder, shownSelectedTab;
+const renderedTabs = new WeakMap();
 const visibleTabIds = () => stripOrder.filter(id => id !== 'desktop' || nativeTabs.has(id));
 const tabTitle = tab => tab.customTitle || focusViews.get(tab.focusView)?.title || ({ margins: 'In the margins', inbox: 'Inbox', chat: 'Conversation' })[tab.focusView] || tab.file?.name || basename(tab.cwd);
+
+function renderTabList(list, html) {
+  if (renderedTabs.get(list) === html) return;
+  const focused = list.contains(document.activeElement) && document.activeElement;
+  const focusedId = focused?.closest?.('[data-tab-id]')?.dataset.tabId;
+  list.innerHTML = html;
+  renderedTabs.set(list, html);
+  if (focusedId) {
+    const element = list.querySelector(`[data-tab-id="${CSS.escape(focusedId)}"]`);
+    (focused.matches('button') ? element?.querySelector('button') : element)?.focus({ preventScroll: true });
+  }
+}
 
 function tabTitles() {
   const workspaceTabs = new Map(tabs.map(tab => [tab.id, tab]));
@@ -589,6 +602,9 @@ function tabTitles() {
     if (id === 'desktop') stripOrder.splice(stripOrder.findLastIndex(id => workspaceTabs.has(id)) + 1, 0, id);
     else stripOrder.push(id);
   }
+  if (boot.binnamon) {
+    stripOrder = [...stripOrder.filter(id => workspaceTabs.has(id)), ...stripOrder.filter(id => !workspaceTabs.has(id))];
+  }
   const order = visibleTabIds();
   if (boot.interface !== 'mobile') {
     const signature = [activeId, ...order].join(':');
@@ -598,9 +614,10 @@ function tabTitles() {
     }
   }
   const list = $('#tabs');
+  const applications = $('#binnamon-tabs');
   const selectedId = externalTab ?? activeId;
   if (sharedDesktopTabs) list.dataset.tabOrder = JSON.stringify(order.map(id => ({ id, native: nativeTabs.has(id) })));
-  const html = order.map(id => {
+  function tabMarkup(id) {
     const tab = workspaceTabs.get(id), selected = selectedId === id;
     if (tab) {
       const title = escape(tabTitle(tab));
@@ -608,23 +625,19 @@ function tabTitles() {
     }
     const title = escape(nativeTabs.get(id)), key = escape(id);
     return `<div class="tab" role="tab" tabindex="0" aria-selected="${selected}" data-tab-id="${key}" data-native-tab data-drag-label="${title}"><span title="${title}">${title}</span><button type="button" data-close-native-tab aria-label="Close ${title}">×</button></div>`;
-  }).join('');
-  if (renderedTabs !== html) {
-    const focused = list.contains(document.activeElement) && document.activeElement;
-    const focusedId = focused?.closest?.('[data-tab-id]')?.dataset.tabId;
-    list.innerHTML = renderedTabs = html;
-    if (focusedId) {
-      const element = list.querySelector(`[data-tab-id="${CSS.escape(focusedId)}"]`);
-      (focused.matches('button') ? element?.querySelector('button') : element)?.focus({ preventScroll: true });
-    }
   }
-  if (selectedId !== shownSelectedTab && !list.classList.contains('tab-dragging')) {
-    list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const workspaceCount = boot.binnamon ? tabs.length : order.length;
+  renderTabList(list, order.slice(0, workspaceCount).map(tabMarkup).join(''));
+  renderTabList(applications, order.slice(workspaceCount).map(tabMarkup).join(''));
+  applications.hidden = !applications.childElementCount;
+  const tabBar = list.parentElement;
+  if (selectedId !== shownSelectedTab && !tabBar.querySelector('.tab-dragging')) {
+    tabBar.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     shownSelectedTab = selectedId;
   }
   const current = active();
   const shortcuts = current ? workspaceShortcuts(current.config) : new Map();
-  for (const [index, element] of [...list.children].entries()) {
+  for (const [index, element] of [...list.children, ...applications.children].entries()) {
     const keys = shortcuts.get(`tab-${index + 1}`);
     const title = element.querySelector('span').title;
     element.title = title;
@@ -1407,7 +1420,9 @@ async function closeTab(id = activeId) {
     tab.terminalElement.remove();
     tabs.splice(index, 1);
     const selected = activeId === id;
-    const right = tabs[index], neighbor = order[position + 1] ?? order[position - 1];
+    const right = tabs[index];
+    const firstNative = boot.binnamon && !right && order.find(id => id !== 'desktop' && nativeTabs.has(id));
+    const neighbor = firstNative || (order[position + 1] ?? order[position - 1]);
     if (selected && !right && !sharedDesktopTabs) $('#tabs').dispatchEvent(new Event('yhwh:activate-first-native-tab'));
     if (!tabs.length) await newWelcomeTab(tab.cwd, id);
     else if (selected) activate((tabs.find(item => item.id === neighbor) || right || tabs.at(-1)).id);
@@ -1459,7 +1474,9 @@ function reorderTab(id, gap) {
 function moveTab(delta) {
   const id = nativeTabs.has(externalTab) ? externalTab : activeId;
   const order = visibleTabIds(), next = order.indexOf(id) + delta;
-  if (next >= 0 && next < order.length) reorderTab(id, next + Number(delta > 0));
+  if (next >= 0 && next < order.length && (!boot.binnamon || nativeTabs.has(id) === nativeTabs.has(order[next]))) {
+    reorderTab(id, next + Number(delta > 0));
+  }
 }
 
 function selectStripTab(id) {
@@ -3077,7 +3094,7 @@ document.addEventListener('click', event => {
     return;
   }
   const button = event.target.closest('[data-command]'); if (button) { run(button.dataset.command); return; }
-  const tab = event.target.closest('#tabs [data-tab-id]');
+  const tab = event.target.closest(':is(#tabs, #binnamon-tabs) [data-tab-id]');
   if (!tab) return;
   if (event.target.closest('[data-close-tab], [data-close-native-tab]')) {
     Promise.resolve(closeStripTab(tab.dataset.tabId)).catch(error => notice(error.message));
@@ -3086,14 +3103,15 @@ document.addEventListener('click', event => {
 const tabStrip = $('#tabs');
 tabStrip.dataset.sharedDesktopTabs = '';
 installTabDrag(tabStrip, { move: reorderTab });
-tabStrip.addEventListener('auxclick', event => {
+installTabDrag($('#binnamon-tabs'), { move: (id, gap) => reorderTab(id, tabs.length + gap) });
+tabStrip.parentElement.addEventListener('auxclick', event => {
   const tab = event.target.closest('[data-tab-id]');
   if (event.button === 1 && tab) {
     event.preventDefault();
     Promise.resolve(closeStripTab(tab.dataset.tabId)).catch(error => notice(error.message));
   }
 });
-tabStrip.addEventListener('keydown', event => {
+tabStrip.parentElement.addEventListener('keydown', event => {
   if (event.target.hasAttribute('data-tab-id') && (event.key === ' ' || event.key === 'Enter')) {
     event.preventDefault();
     selectStripTab(event.target.dataset.tabId);

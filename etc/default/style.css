@@ -65,14 +65,14 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 .profile-setting .profile-picture { width: 44px; height: 44px; }
 .profile-setting strong { margin-inline-end: auto; }
 .tab-strip { height: 39px; min-height: 39px; display: flex; align-items: center; background: var(--sidebar); border-bottom: 1px solid var(--line); padding: 0 8px 0 48px; gap: 6px; }
-#tabs { display: flex; min-width: 0; overflow: auto; scrollbar-width: none; gap: 3px; }
-#tabs::-webkit-scrollbar { display: none; }
-.tab { display: flex; align-items: center; gap: 12px; border: 1px solid transparent; padding: 4px 8px 4px 12px; min-width: 130px; max-width: 230px; border-radius: 6px 6px 0 0; color: var(--muted); }
-#tabs > .tab { flex-shrink: 0; user-select: none; }
-#tabs:has(> .tab:nth-child(2)) > .tab, #tabs:has(> .tab:nth-child(2)) > .tab > span { cursor: grab; }
+.tab-strip > [data-command="new-tab"] { cursor: default; }
+#tabs, #binnamon-tabs { display: flex; min-width: 0; overflow: auto; scrollbar-width: none; gap: 3px; }
+#tabs::-webkit-scrollbar, #binnamon-tabs::-webkit-scrollbar { display: none; }
+.tab { display: flex; align-items: center; gap: 12px; border: 1px solid transparent; padding: 4px 8px 4px 12px; min-width: 130px; max-width: 230px; border-radius: 6px 6px 0 0; color: var(--muted); cursor: default; }
+:is(#tabs, #binnamon-tabs) > .tab { flex-shrink: 0; user-select: none; }
 .tab[aria-selected='true'] { background: var(--bg); border-color: var(--line); color: var(--text); }
-.tab > span { cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; }
-.tab button { padding: 1px 5px; color: var(--faint); }
+.tab > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; }
+.tab button { padding: 1px 5px; color: var(--faint); cursor: inherit; }
 .tab-reorder-list > [data-tab-id] { position: relative; }
 .tab-reorder-list > .tab-drag-source { opacity: .48; }
 .tab-reorder-list.tab-dragging, .tab-reorder-list.tab-dragging :is(.tab, .tab > span, .tab-drag-handle) { cursor: grabbing !important; }

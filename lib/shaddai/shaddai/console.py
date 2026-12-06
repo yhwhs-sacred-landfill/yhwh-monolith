@@ -79,11 +79,11 @@ class ConsoleMouse:
                 self.dispatch(event)
 
     def dispatch(self, event):
-        buttons, mods, vt, _, _, x, y, kind, _, _, _, wheel = event
+        buttons, mods, vt, dx, dy, x, y, kind, _, _, _, wheel = event
         screen = self.app.renderer.last_rendered_screen
         if vt != self.number:
             return
-        point, graphics = self.project(x, y)
+        point, graphics = self.project(x, y, dx, dy)
         if not (0 <= point.x < self.app.output.get_size().columns and 0 <= point.y < screen.height):
             return
         if wheel:

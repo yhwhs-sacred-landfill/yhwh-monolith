@@ -21,7 +21,7 @@ from prompt_toolkit.data_structures import Point, Size
 from prompt_toolkit.layout.mouse_handlers import MouseHandlers
 from prompt_toolkit.mouse_events import MouseButton, MouseEventType, MouseModifier
 
-from shaddai.console import ConsoleMouse, EVENT, UP
+from shaddai.console import ConsoleMouse, EVENT, MOVE, UP
 from shaddai.console_display import ConsoleDisplay
 from shaddai.terminal import TerminalScreen, TerminalStream
 from shaddai.config import Config
@@ -77,6 +77,9 @@ class WorkspaceTTY:
 
     def send(self, keys):
         os.write(self.fd, keys)
+
+    def click(self, column, row, button=0):
+        self.send(f"\x1b[<{button};{column};{row}M\x1b[<{button};{column};{row}m".encode())
 
     def wait_for(self, predicate):
         deadline = monotonic() + 4
@@ -331,8 +334,8 @@ class WorkspaceTests(unittest.TestCase):
         tty.shows("Help & keys")
         tty.wait_for(lambda lines: not any("Shell 1" in line for line in lines))
         tty.send(F1_LINUX)
-        tty.shows("Shell 1")
-        tty.wait_for(lambda lines: not any("Untitled" in line for line in lines))
+        tty.wait_for(lambda lines: "Shell 1" in lines[3] and all("A   B" not in line for line in lines))
+        self.assertIn("Untitled", tty.screen.display[1])
         tty.send(b"\x1bh")
         tty.shows(": Command line")
         tty.send(b"\x1bl")
@@ -665,13 +668,13 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
 
         tty.send(TERMINAL)
         tty.send(b"printf 'MAXIMIZED: '; stty size\r")
-        tty.exact_line("MAXIMIZED: 27 80")
+        tty.exact_line("MAXIMIZED: 25 80")
         tty.send(TERMINAL)
         tty.wait_for(lambda lines: not any("Shell 1" in line for line in lines))
         tty.send(b"\x1b[96;5u")
         tty.shows("New shell")
         tty.send(b"export SHADDAI_TEST=kept; stty size\r")
-        tty.exact_line("9 80")
+        tty.exact_line("8 80")
 
         tty.send(b"\x1b[1;6A")  # Ctrl+Shift+Up changes the split height.
         tty.send(TERMINAL + TERMINAL)
@@ -679,16 +682,16 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.send(TERMINAL)
         tty.shows("New shell")
         tty.send(b"printf 'RESTORED: '; stty size\r")
-        tty.exact_line("RESTORED: 10 80")
+        tty.exact_line("RESTORED: 9 80")
         tty.send(b'printf "state-%s\\n" "$SHADDAI_TEST"\r')
         tty.exact_line("state-kept")
 
         tty.send(ALT_ENTER)
-        tty.wait_for(lambda lines: "Terminal" in lines[1])
+        tty.wait_for(lambda lines: "Terminal" in lines[2] and "Shell 1" in lines[3])
         tty.send(b"stty size\r")
-        tty.exact_line("27 80")
+        tty.exact_line("25 80")
 
-        tty.send(b"\x1bT")
+        tty.click(tty.screen.display[3].index(" + ") + 2, 4)
         tty.shows("Shell 2")
         tty.send(b'printf "state-%s\\n" "${SHADDAI_TEST:-empty}"\r')
         tty.exact_line("state-empty")
@@ -702,8 +705,9 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.exact_line("right-neighbor")
         tty.send(b"\x1b[")
         tty.exact_line("state-empty")
-        tty.send(b"\x1bw")
+        tty.click(tty.screen.display[3].index("Shell 2 ×") + len("Shell 2 ") + 1, 4)
         tty.exact_line("right-neighbor")
+        self.assertNotIn("Shell 2", tty.screen.display[3])
         tty.send(b"\x1bw")
         tty.exact_line("state-kept")
 
@@ -766,6 +770,7 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.shows("Places")
         tty.shows("alpha.md")
         tty.wait_for(lambda lines: not any("Shell 1" in line for line in lines))
+        self.assertEqual(tty.screen.display[1].strip(), "Untitled ×  +")
 
         tty.send(b"j")
         tty.shows("Plain text document")
@@ -795,7 +800,10 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.send(FOCUS_TERMINAL)
         tty.shows("Shell 1")
         tty.send(b"stty size\r")
-        tty.exact_line("9 45")
+        tty.exact_line("7 45")
+        tty.click(tty.screen.display[3].index("Shell 1 ×") + len("Shell 1 ") + 1, 4)
+        tty.wait_for(lambda lines: any("Edited: Plain text document" in line for line in lines)
+                     and all("Shell 1" not in line for line in lines))
         tty.quit()
 
     def test_closing_a_document_tab_selects_its_neighbor(self):
@@ -816,17 +824,22 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         tty.shows("Third tab content")
         tty.send(b"\x17")
         tty.shows("Plain text document")
+        tty.send(b"\x17")
+        tty.wait_for(lambda lines: lines[1] == "Untitled ×  +")
         tty.quit()
 
     def test_mouse_tab_drag_previews_a_gap_and_keeps_the_selected_document(self):
         root, tty = self.start(args=["readme.txt"], env={"yhwh_terminal": "false"})
         (root / "third.txt").write_text("Third tab content\n")
         tty.shows("Plain text document")
-        for filename, text in ((b"alpha", "An Obsidian-style note"), (b"third", "Third tab content")):
-            tty.send(b"\x14\x0f")
-            tty.shows("Quick open")
-            tty.send(filename + b"\r")
-            tty.shows(text)
+        tty.click(tty.screen.display[1].index(" + ") + 2, 2)
+        tty.wait_for(lambda lines: lines[1] == "readme.txt ×  Untitled ×  +")
+        tty.send(b"\x0falpha\r")
+        tty.shows("An Obsidian-style note")
+        tty.send(b"\x14\x0f")
+        tty.shows("Quick open")
+        tty.send(b"third\r")
+        tty.shows("Third tab content")
 
         def tab_row():
             return next((y, line) for y, line in enumerate(tty.screen.display, 1)
@@ -836,22 +849,37 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
             tty.send(f"\x1b[<{button};{x};{y}{'m' if release else 'M'}".encode())
 
         y, line = tab_row()
+        self.assertEqual(y, 2)
         first, last = line.index("readme.txt") + 2, line.index("third.txt") + len("third.txt")
         mouse(0, first, y)
         mouse(32, last, y)
-        tty.shows("third.txt┃")
+        tty.shows("third.txt ×┃")
         mouse(0, last, y + 1, release=True)
         tty.wait_for(lambda _: "┃" not in tab_row()[1])
         self.assertLess(tab_row()[1].index("readme.txt"), tab_row()[1].index("alpha.md"))
 
         mouse(0, first, y)
         mouse(32, last, y)
-        tty.shows("third.txt┃")
+        tty.shows("third.txt ×┃")
         mouse(0, last, y, release=True)
-        tty.shows("alpha.md  third.txt  readme.txt")
+        tty.shows("alpha.md ×  third.txt ×  readme.txt ×")
         tty.shows("Third tab content")
         tty.send(b"\x1b3")
         tty.shows("Plain text document")
+        tty.send(TERMINAL + TERMINAL)
+        tty.wait_for(lambda lines: "Shell 1" in lines[3])
+        self.assertEqual(tab_row()[0], y)
+        alpha = tab_row()[1].index("alpha.md") + 2
+        tty.click(alpha, y)
+        tty.shows("An Obsidian-style note")
+        third_close = tab_row()[1].index("third.txt ×") + len("third.txt ") + 1
+        tty.click(third_close, y)
+        tty.wait_for(lambda lines: lines[1] == "alpha.md ×  readme.txt ×  +")
+        tty.shows("An Obsidian-style note")
+        readme = tty.screen.display[1].index("readme.txt") + 2
+        tty.click(readme, y, button=1)
+        tty.wait_for(lambda lines: lines[1] == "alpha.md ×  +")
+        tty.shows("An Obsidian-style note")
         tty.quit()
 
     def test_file_operations_keep_an_open_document_attached_to_its_new_path(self):
@@ -999,22 +1027,58 @@ class TerminalScreenTests(unittest.TestCase):
         display.frame_pixels = (1920, 1080)
         display.fit_mouse_grid()
 
-        self.assertEqual(display.move_pointer(1, 1), Point(0, 0))
+        self.assertEqual(display.move_pointer(1, 1, 0, 0), Point(0, 0))
         start = display.pointer
-        self.assertEqual(display.move_pointer(2, 1), Point(1, 0))
-        self.assertLessEqual(display.pointer.x - start.x, display.paint.cell_width)
-        self.assertEqual({display.move_pointer(x, 1).x for x in range(1, grid.columns + 1)},
-                         set(range(display.size.columns)))
-        self.assertEqual({display.move_pointer(1, y).y for y in range(1, grid.rows + 1)},
-                         set(range(display.size.rows)))
+        self.assertEqual(display.move_pointer(2, 2, 1, 1), Point(0, 0))
+        self.assertLess(0, display.pointer.x - start.x)
+        self.assertLess(display.pointer.x - start.x, display.paint.cell_width)
+        self.assertLess(0, display.pointer.y - start.y)
+        self.assertLess(display.pointer.y - start.y, display.paint.cell_height)
+        display.move_pointer(1, 1, -1, -1)
+        self.assertEqual(display.pointer, start)
+
+        # GPM's absolute positions stop at the console edges, but its deltas continue.
+        points = {Point(0, 0)}
+        for step in range(2, grid.columns * 4):
+            points.add(display.move_pointer(min(step, grid.columns), min(step, grid.rows), 1, 1))
+        self.assertEqual({point.x for point in points}, set(range(display.size.columns)))
+        self.assertEqual({point.y for point in points}, set(range(display.size.rows)))
+        self.assertEqual(display.pointer, Point(display.paint.right - 1, display.paint.bottom - 1))
 
         grid = Size(rows=25, columns=80)
         display.fit_mouse_grid()
         self.assertEqual(display.size, grid)
         self.assertIsNone(display.pointer)
-        self.assertEqual(display.move_pointer(80, 25), Point(79, 24))
-        self.assertEqual(display.move_pointer(81, 25), Point(-1, -1))
-        self.assertIsNone(display.pointer)
+        self.assertEqual(display.move_pointer(81, 26, 0, 0), Point(79, 24))
+
+    def test_gpm_click_uses_the_painted_pointer(self):
+        grid = Size(rows=33, columns=120)
+        display = ConsoleDisplay("/dev/tty2", "mpv", Mock(), Mock(), console_size=lambda: grid)
+        display.frame_pixels = (1920, 1080)
+        display.fit_mouse_grid()
+        display.ready = True
+        workspace = SimpleNamespace(graphics=display)
+
+        handler = Mock()
+        handlers = MouseHandlers()
+        handlers.set_mouse_handler_for_range(1, 2, 0, 1, handler)
+        mouse = ConsoleMouse.__new__(ConsoleMouse)
+        mouse.number, mouse.pointer = 2, True
+        mouse.project = lambda *coordinates: Workspace.console_point(workspace, *coordinates)
+        mouse.app = SimpleNamespace(
+            renderer=SimpleNamespace(last_rendered_screen=SimpleNamespace(height=grid.rows), mouse_handlers=handlers),
+            output=SimpleNamespace(get_size=lambda: display.size), invalidate=Mock(),
+        )
+        mouse.dispatch((0, 0, 2, 0, 0, 1, 1, MOVE, 0, 0, 0, 0))
+        for x in (2, 3, 4):
+            mouse.dispatch((0, 0, 2, 1, 0, x, 1, MOVE, 0, 0, 0, 0))
+
+        handler.reset_mock()
+        mouse.dispatch((4, 0, 2, 0, 0, 4, 1, UP, 0, 0, 0, 0))
+        handler.assert_called_once()
+        released = handler.call_args.args[0]
+        self.assertEqual(released.position, Point(1, 0))
+        self.assertEqual((released.event_type, released.button), (MouseEventType.MOUSE_UP, MouseButton.LEFT))
 
     def test_gpm_release_and_wheel_dispatch_mouse_events(self):
         handler = Mock()
@@ -1022,7 +1086,7 @@ class TerminalScreenTests(unittest.TestCase):
         handlers.set_mouse_handler_for_range(0, 10, 0, 10, handler)
         mouse = ConsoleMouse.__new__(ConsoleMouse)
         mouse.number, mouse.pointer = 2, False
-        mouse.project = lambda x, y: (Point(x - 1, y - 1), False)
+        mouse.project = lambda x, y, _dx, _dy: (Point(x - 1, y - 1), False)
         mouse.app = SimpleNamespace(renderer=SimpleNamespace(last_rendered_screen=SimpleNamespace(height=10), mouse_handlers=handlers),
                                     output=SimpleNamespace(get_size=lambda: SimpleNamespace(columns=10)), invalidate=Mock())
         mouse.dispatch(EVENT.unpack(EVENT.pack(4, 4, 2, 0, 0, 5, 3, UP, 0, 0, 0, 0)))

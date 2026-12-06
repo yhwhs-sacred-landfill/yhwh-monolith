@@ -32,6 +32,9 @@ at one, such as the `.venv/bin/python` created by `make deps`.
 
 On an active Linux console, Shaddai uses mpv with DRM/KMS output to draw the
 workspace with antialiased text, full-color controls, and a navigation grid.
+On Linux, `make tty-build` compiles a C helper that updates changed screen
+rows directly in the overlay buffer. `make install` includes it. Without the
+helper, Shaddai uses the full-frame painter.
 Use `yhwh tty --text` to start the text workspace. Shaddai falls back to text
 when it cannot open the display. A running GPM service provides mouse input.
 `shaddai --smooth --font-size 18` also supports FbTerm with an accessible

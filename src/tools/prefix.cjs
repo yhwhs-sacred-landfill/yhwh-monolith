@@ -195,7 +195,7 @@ async function withLock(scope, action) {
 }
 
 const sharedRecord = 'var/lib/yhwh/prefix-install.json';
-const ttyFiles = /^(?:bin\/(?:el-shaddai|shaddai(?:-console|-fonts)?|yhwh-tty)|lib\/yhwh\/(?:path|session)|usr\/share\/man\/man1\/shaddai\.1|etc\/(?:nsh\.json|dictionary\.md)|etc\/default\/(?:defaults|panel-keys|workspace-settings)\.json)$|^(?:etc\/(?:chat|shaddai|shell|keys)|lib\/shaddai\/shaddai)\//;
+const ttyFiles = /^(?:bin\/(?:el-shaddai|shaddai(?:-console|-fonts)?|yhwh-tty)|lib\/yhwh\/(?:path|session)|usr\/share\/man\/man1\/shaddai\.1|etc\/(?:nsh\.json|dictionary\.md)|etc\/default\/(?:defaults|panel-keys|unix-basics|workspace-settings)\.json)$|^(?:etc\/(?:chat|shaddai|shell|keys)|lib\/shaddai\/shaddai)\//;
 const excluded = new Set(['.DS_Store', '.venv', '__pycache__', '.pytest_cache', '.gradle', '.kotlin']);
 
 function include(source) {
@@ -215,6 +215,8 @@ async function sharedSources(ttyOnly) {
   for (const directory of ['bin', 'etc', 'lib', 'share', 'usr/share/man']) await leaves(directory);
   const consoleHelper = path.join(root, 'lib/shaddai/build/shaddai-console');
   if (await stat(consoleHelper)) files.set('bin/shaddai-console', consoleHelper);
+  const consolePixels = path.join(root, 'lib/shaddai/build/shaddai-pixels.so');
+  if (await stat(consolePixels)) files.set('lib/shaddai/shaddai/shaddai-pixels.so', consolePixels);
   if (!ttyOnly) {
     // Keep the source layout that the launchers and the shared renderer use.
     for (const filename of profilePictures) files.set(filename, path.join(root, filename));

@@ -27,9 +27,10 @@ Files, `q` and `:quit` also work.
   commands and paths in the shell.
 - **Tabs and editing.** Workspace tabs sit just below the Shaddai header,
   above Files and the main pane, even when a pane is maximized. Ctrl+1–9 and
-  Alt+1–9 select them from left to right. Drag a tab to the marked gap to
-  reorder it when mouse input is enabled. Press Esc or release outside the
-  tab bar to cancel. Ctrl+T opens a tab, Ctrl+W closes it, and
+  Alt+1–9 select them from left to right. Click **+** to open a tab and **×**
+  to close the tab beside it. Middle-click also closes a tab. Drag a tab to the
+  marked gap to reorder it when mouse input is enabled. Press Esc or release
+  outside the tab bar to cancel. Ctrl+T opens a tab, Ctrl+W closes it, and
   Ctrl+Shift+T reopens a closed document tab. Ctrl+O opens a file into the
   active tab. Ctrl+S saves and Ctrl+Shift+S opens Save As. In Markdown,
   Ctrl+E switches Source and Live Preview and Alt+R opens or leaves Reading.
@@ -64,10 +65,11 @@ and shell support drag selection. A numbered console uses the host's GPM
 service. A PTY uses the outer terminal's mouse protocol. Settings → Appearance
 can toggle mouse input and change the theme.
 
-The Terminal pane header contains **Terminal**, **Initial**, **Eternal**, and
-**Add name**. In a narrow pane, choose the mode from the current mode's menu.
-Individual shell tabs sit below that header. **Initial** opens the shared
-interpreter with a typed command prompt. `:initial` opens it from Files. It
+The Terminal pane header contains **Terminal**, **Initial**, and **Eternal**.
+In a narrow pane, choose the mode from the current mode's menu. Shell tabs
+sit below the header. Use **+** to start a shell or **×** to close a shell.
+**Initial** opens the shared interpreter with a typed command prompt.
+`:initial` opens it from Files. It
 reads `~/.initialrc` and Logos in `~/bin`, and runs the same pipelines as the
 graphical Initial.
 PDFs can open in the system viewer or show selectable text through `pdftotext`.
@@ -105,8 +107,10 @@ the bindings in `etc/mpv-input.conf` under your Shaddai config prefix.
 
 From an active Linux virtual console, `yhwh tty` draws the workspace in full
 color through mpv's DRM/KMS output. Files, editing, shell tabs, mouse input,
-and the usual shortcuts work in this mode. `vision` from the embedded shell
-borrows the display and returns it on exit.
+and the usual shortcuts work in this mode. Each unit of GPM mouse movement
+moves the pointer about a third of a cell, and clicks use the visible pointer
+position. `vision` from the embedded shell borrows the display and returns it
+on exit.
 
 Use `yhwh tty --text` for the character-cell interface. Shaddai also uses
 the text interface if DRM output is unavailable or when launched inside a

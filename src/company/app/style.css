@@ -1388,6 +1388,9 @@ b {
   padding: 12px 0;
   white-space: nowrap;
 }
+.tabs button:enabled {
+  cursor: default;
+}
 .tabs button .icon {
   width: 14px;
   height: 14px;

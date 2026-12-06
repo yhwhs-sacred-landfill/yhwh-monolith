@@ -11,11 +11,12 @@ from prompt_toolkit.data_structures import Point
 
 
 class ConsoleDisplay:
-    def __init__(self, device, program, on_error, on_frame, *, console_size):
+    def __init__(self, device, program, on_error, on_frame, *, console_size, capture=lambda: False):
         self.device = device
         self.program = program
         self.on_error = on_error
         self.on_frame = on_frame
+        self.capture = capture
         self.console_size = console_size
         self.mouse_grid = None
         self.paint = None
@@ -23,8 +24,10 @@ class ConsoleDisplay:
         self.ready = False
         self.reader = self.writer = None
         self.frame = None
+        self.pixels = None
         self.pending = None
         self.draw = None
+        self.next_frame = 0
         self.pointer = None
         self.paused = asyncio.Lock()
 
@@ -41,17 +44,22 @@ class ConsoleDisplay:
             self.paint = ConsolePaint(*self.frame_pixels, max_grid=grid)
             self.mouse_grid = grid
             self.pointer = None
+            if self.pixels:
+                self.pixels.snapshot = None, (), ()
 
-    def move_pointer(self, x, y):
+    def move_pointer(self, x, y, dx, dy):
         paint = self.paint
-        columns, rows = self.mouse_grid.columns, self.mouse_grid.rows
-        if not (1 <= x <= columns and 1 <= y <= rows):
-            self.pointer = None
-            return Point(-1, -1)
-
-        # Map the center of each GPM cell into the painted grid, inside the gutters.
-        px = (2 * x - 1) * (paint.right - paint.left) // (2 * columns)
-        py = (2 * y - 1) * (paint.bottom - paint.top) // (2 * rows)
+        width, height = paint.right - paint.left, paint.bottom - paint.top
+        if self.pointer is None:
+            # Start at the reported GPM cell center, with drag margins clamped below.
+            px = (2 * x - 1) * width // (2 * self.mouse_grid.columns)
+            py = (2 * y - 1) * height // (2 * self.mouse_grid.rows)
+        else:
+            # GPM still reports relative motion at the edges of its console grid.
+            px = self.pointer.x - paint.left + dx * max(1, paint.cell_width // 3)
+            py = self.pointer.y - paint.top + dy * max(1, paint.cell_height // 3)
+        px = max(0, min(px, width - 1))
+        py = max(0, min(py, height - 1))
         self.pointer = Point(paint.left + px, paint.top + py)
         return Point(px // paint.cell_width, py // paint.cell_height)
 
@@ -95,6 +103,10 @@ class ConsoleDisplay:
             scale = min(1, 1920 / width, 1200 / height)
             self.frame_pixels = round(width * scale), round(height * scale)
             self.fit_mouse_grid()
+            from .console_pixels import ConsolePixels
+
+            with suppress(OSError):
+                self.pixels = ConsolePixels.open(self.frame, self.frame_pixels)
             self.ready = True
         except TimeoutError as error:
             await self.stop()
@@ -105,6 +117,7 @@ class ConsoleDisplay:
 
     async def stop(self, *, retain_paint=False):
         self.ready = False
+        self.next_frame = 0
         draw, self.draw = self.draw, None
         self.pending = self.pointer = None
         if not retain_paint:
@@ -129,6 +142,9 @@ class ConsoleDisplay:
                     with suppress(ProcessLookupError):
                         player.kill()
                     await player.wait()
+        if self.pixels:
+            self.pixels.close()
+            self.pixels = None
         if self.frame is not None:
             os.close(self.frame)
             self.frame = None
@@ -158,17 +174,27 @@ class ConsoleDisplay:
 
     async def _draw_frames(self):
         app, _ = self.pending
+        loop = asyncio.get_running_loop()
         try:
             while self.pending is not None:
+                delay = self.next_frame - loop.time()
+                if delay > 0:
+                    await asyncio.sleep(delay)
                 app, palette = self.pending
                 self.pending = None
-                image = self.paint.paint(app, self.pointer, palette=palette)
-                width, height = image.size
-                frame = image.convert("RGBA").tobytes("raw", "BGRA")
-                # mpv copies the overlay before replying. Reuse the same anonymous
-                # buffer on the next frame and keep redraws off the filesystem.
-                if os.pwrite(self.frame, frame, 0) != len(frame):
-                    raise OSError("could not write the console frame")
+                started = loop.time()
+                image = None
+                if self.pixels:
+                    if not self.paint.paint_native(self.pixels, app, self.pointer, palette):
+                        continue
+                else:
+                    image = self.paint.paint(app, self.pointer, palette=palette)
+                    frame = image.convert("RGBA").tobytes("raw", "BGRA")
+                    if os.pwrite(self.frame, frame, 0) != len(frame):
+                        raise OSError("could not write the console frame")
+                self.next_frame = started + 1 / (60 if self.pixels else 30)
+                # mpv copies the overlay before replying. Reuse the same mapping on the next frame.
+                width, height = self.frame_pixels
                 display_width, display_height = self.screen_pixels
                 result = await self.command({
                     "_name": "overlay-add", "id": 0, "x": 0, "y": 0, "file": f"@{self.frame}",
@@ -177,8 +203,8 @@ class ConsoleDisplay:
                 })
                 if result.get("error") != "success":
                     raise OSError(f"mpv could not draw the overlay ({result.get('error', 'no response')})")
-                self.on_frame(image)
-                await asyncio.sleep(1 / 30)
+                if self.capture():
+                    self.on_frame(image if image is not None else self.pixels.image())
         except (OSError, ValueError) as error:
             await self.stop()
             self.on_error(error)

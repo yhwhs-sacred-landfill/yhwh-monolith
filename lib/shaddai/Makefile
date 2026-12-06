@@ -29,6 +29,14 @@ python-develop:
 
 build: build/shaddai-console
 
+ifeq ($(shell uname -s),Linux)
+build: build/shaddai-pixels.so
+
+build/shaddai-pixels.so: shaddai/pixels.c
+	mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c99 -fPIC -shared -o $@ $< $(LDLIBS)
+endif
+
 build/shaddai-console: console.c
 	mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)

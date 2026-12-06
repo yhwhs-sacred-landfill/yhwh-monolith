@@ -151,6 +151,7 @@ body.is-mobile {
 .mobile-picker-path { overflow-wrap: anywhere; }
 .mobile-tab-list { display: grid; gap: 4px; max-height: min(58dvh, 520px); overflow: auto; overscroll-behavior: contain; }
 .mobile-tab-row { display: flex; gap: 4px; }
+.mobile-tab-row > button, #mobile-dialog [data-mail-command="new-tab"] { cursor: default; }
 .mobile-tab-row .mobile-tab-title { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .mobile-tab-row .tab-drag-handle { flex: none; width: 44px; color: var(--text-muted); font-size: 1.25rem; cursor: grab; touch-action: none; user-select: none; -webkit-touch-callout: none; }
 .mobile-tab-moves { display: flex; gap: 2px; }

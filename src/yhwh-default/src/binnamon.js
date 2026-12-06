@@ -11,7 +11,7 @@ export function mountBinnamon(sync) {
 
   appTabs.addEventListener('yhwh:desktop-action', event => actions.push(JSON.parse(event.detail)));
   document.addEventListener('click', event => {
-    if (event.target.closest('#tabs, #navigation-area, #terminal-panel, [data-command="toggle-files"], [data-command="toggle-terminal"]')) return;
+    if (event.target.closest('#tabs, #binnamon-tabs, #navigation-area, #terminal-panel, [data-command="toggle-files"], [data-command="toggle-terminal"]')) return;
     if (state.active !== null || state.desktop)
       actions.push({ action: 'home', ifNative: document.hasFocus() });
   }, true);

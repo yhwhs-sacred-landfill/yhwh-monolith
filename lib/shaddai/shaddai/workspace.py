@@ -73,6 +73,7 @@ from .yhwh import FolderRoot, KeyFile, Prefixes, World, home_key_bindings, save_
 PANES = ("files", "editor", "terminal")
 FOCUS_ORDER = ("files", "terminal", "editor")
 DIRECTIONS = ("left", "down", "up", "right")
+TAB_CLOSE = "× "
 TAB_ACTIONS = {f"tab-{index}" for index in range(1, 10)} | {"next-tab", "previous-tab"}
 MOVE_ACTIONS = {"move-" + direction for direction in DIRECTIONS}
 VIDEO_KEYS = [
@@ -407,9 +408,15 @@ class Workspace:
         def divider():
             return Window(char="│", width=1, style="class:divider")
 
-        def bar(content, cursor=None, *, style="class:bar"):
-            return Window(FormattedTextControl(content, get_cursor_position=cursor), height=1, style=style,
-                          wrap_lines=False, always_hide_cursor=True)
+        def bar(content, *, style="class:bar", **options):
+            return Window(FormattedTextControl(content), height=1, style=style,
+                          wrap_lines=False, always_hide_cursor=True, **options)
+
+        def tab_strip(content, create):
+            tabs = bar(content, style="", dont_extend_width=True)
+            add = bar(lambda: [("class:heading", " + ", clickable(create))], style="", width=3)
+            # Let the pane set the width even when the tabs only occupy a few cells.
+            return tabs, VSplit([tabs, add], width=Dimension(), style="class:sidebar")
 
         def with_program(pane, normal, **size):
             program = HSplit([bar(partial(self.program_bar, pane)),
@@ -460,8 +467,9 @@ class Workspace:
             when(bar(self.editor_bar), lambda: self.tab.video is None),
             DynamicContainer(lambda: song_picker if self.tab.song_picker else video if self.tab.video else editor_contents),
         ])
+        _, shell_tabs = tab_strip(self.shell_bar, self.new_shell)
         shell = HSplit([
-            bar(self.shell_bar, lambda: self.tab_position(self.shell_bar())),
+            shell_tabs,
             Window(self.terminal, style="class:terminal", wrap_lines=False),
         ])
         terminal = HSplit([bar(self.terminal_bar), with_program("terminal", shell)],
@@ -470,11 +478,10 @@ class Workspace:
         files_visible = lambda: self.visible("files")
         center_visible = lambda: self.visible("editor") or self.visible("terminal")
         in_workspace = lambda: self.help_return is None
-        self.document_tab_bar = bar(self.document_bar, lambda: self.tab_position(self.document_bar()),
-                                    style="class:sidebar")
+        self.document_tab_bar, document_tabs = tab_strip(self.document_bar, self.new_tab)
         base = HSplit([
             bar(self.workspace_bar),
-            when(self.document_tab_bar, in_workspace),
+            when(document_tabs, in_workspace),
             when(VSplit([
                 when(files, files_visible),
                 when(divider(), lambda: files_visible() and center_visible()),
@@ -496,7 +503,7 @@ class Workspace:
             return pane == "terminal" or (pane == "files" and self.tree_visible and self.columns >= 56)
         if self.zoom:
             return pane == self.zoom
-        if self.rows < 15 and (self.pane == "terminal" or pane == "terminal"):
+        if self.rows < 15 and self.terminal_visible and (self.pane == "terminal" or pane == "terminal"):
             return self.pane == pane
         if pane == "terminal":
             return self.terminal_visible
@@ -515,7 +522,7 @@ class Workspace:
             if program:
                 text_size = app.output.get_size
                 self.graphics = ConsoleDisplay(self.fonts.device, program, self.display_error, self.record_frame,
-                                               console_size=text_size)
+                                               console_size=text_size, capture=lambda: self.recording is not None)
                 app.output.get_size = lambda: self.graphics.size or text_size()
         app.timeoutlen, app.ttimeoutlen = 0.25, 0.08
         if self.fonts.console and self.config["fonts"]["apply_on_start"]:
@@ -601,10 +608,10 @@ class Workspace:
                 self.console_mouse.sync(False)
             yield
 
-    def console_point(self, x, y):
+    def console_point(self, x, y, dx, dy):
         if not self.graphics or not self.graphics.ready:
             return Point(x - 1, y - 1), False
-        point = self.graphics.move_pointer(x, y)
+        point = self.graphics.move_pointer(x, y, dx, dy)
         get_app().invalidate()
         return point, True
 
@@ -918,12 +925,13 @@ class Workspace:
             if index == gap:
                 parts.append(("class:heading", "┃"))
                 title = title[1:]
+            parts.append((style, title))
+            if tab is self.tab:
+                parts.append(("[SetCursorPosition]", ""))
             if gap == len(self.tabs) and index == gap - 1:
-                parts.extend([(style, title[:-1]), ("class:heading", "┃")])
+                parts.extend([(style, TAB_CLOSE.rstrip()), ("class:heading", "┃")])
             else:
-                parts.append((style, title))
-        parts.append(("class:heading", " + ", clickable(self.new_tab)))
-        parts.append(("class:muted", " × ", clickable(self.close_document)))
+                parts.append((style, TAB_CLOSE))
         return parts
 
     def editor_bar(self):
@@ -946,7 +954,6 @@ class Workspace:
             return
 
         handlers = app.renderer.mouse_handlers
-        fallback = handlers.mouse_handlers[area.ypos][area.xpos]
         right = area.xpos + area.width
 
         def capture():
@@ -959,12 +966,13 @@ class Workspace:
             in_bar = point.y == area.ypos and area.xpos <= point.x < right
             down = action == MouseEventType.MOUSE_DOWN and button == MouseButton.LEFT
             up = action == MouseEventType.MOUSE_UP and button in {MouseButton.LEFT, MouseButton.NONE}
-            index, gap = self.document_tab_hit(point.x - area.xpos + self.document_tab_bar.horizontal_scroll) if in_bar else (None, None)
+            column = point.x - area.xpos + self.document_tab_bar.horizontal_scroll
+            index, gap, close = self.document_tab_hit(column) if in_bar else (None, None, False)
             drag = self.tab_drag
             if down:
                 self.tab_drag = None
                 app.renderer.mouse_handlers = handlers
-                if index is not None:
+                if index is not None and not close:
                     self.tab_drag = TabDrag(self.tabs[index].identifier, point)
                     capture()
                     return None
@@ -984,10 +992,15 @@ class Workspace:
                     source = next((i for i, tab in enumerate(self.tabs) if tab.identifier == drag.source), None)
                     drag.target_gap = gap if drag.moved and source is not None and gap not in (source, source + 1) else None
                 return None
-            elif up and index is not None:
-                self.switch_tab(index)
+            elif index is not None and action == MouseEventType.MOUSE_UP:
+                if button == MouseButton.MIDDLE or (up and close):
+                    self.close_document(self.tabs[index])
+                elif up:
+                    self.switch_tab(index)
+                else:
+                    return NotImplemented
                 return None
-            return fallback(event) if in_bar else NotImplemented
+            return NotImplemented
 
         handlers.set_mouse_handler_for_range(area.xpos, right, area.ypos, area.ypos + 1, route)
         if self.tab_drag:
@@ -996,11 +1009,13 @@ class Workspace:
     def document_tab_hit(self, column):
         start = 0
         for index, title in enumerate(self.document_tab_labels()):
-            width = get_cwidth(title)
+            title_width = get_cwidth(title)
+            width = title_width + get_cwidth(TAB_CLOSE)
             if column < start + width:
-                return index, index + (2 * (column - start) >= width)
+                offset = column - start
+                return index, index + (2 * offset >= width), offset >= title_width
             start += width
-        return None, len(self.tabs)
+        return None, len(self.tabs), False
 
     def terminal_bar(self):
         bridge = self.config.yhwh.bridge
@@ -1011,12 +1026,11 @@ class Workspace:
         modes["Eternal"] = partial(self.attempt, self.eternal_terminal)
         mode_buttons = [("class:heading" if name == current else "", f" {name} ", clickable(action))
                         for name, action in modes.items()]
-        controls = [("", " Add name ", clickable(self.add_name))] if bridge else []
-        controls.extend([
+        controls = [
             ("class:muted", " ↙ " if self.zoom == "terminal" else " ↗ ",
              clickable(lambda: self.maximize("terminal"))),
             ("class:muted", " × ", clickable(self.toggle_terminal)),
-        ])
+        ]
         width = self.columns - (self.file_width() + 1 if self.visible("files") else 0)
         if sum(get_cwidth(text) for _, text, _ in mode_buttons + controls) > width:
             mode_buttons = [("class:heading", f" {current} ▾ ",
@@ -1062,10 +1076,12 @@ class Workspace:
     def shell_bar(self):
         parts = []
         for index, shell in enumerate(self.shells):
-            style = "class:active" if shell is self.shell else ""
+            style = "class:active" if shell is self.shell else "class:muted"
             mark = " (exited)" if shell.exited else ""
             parts.append((style, f" Shell {shell.number}{mark} ", clickable(partial(self.switch_shell, index))))
-        parts.append(("class:heading", " + ", clickable(self.new_shell)))
+            if shell is self.shell:
+                parts.append(("[SetCursorPosition]", ""))
+            parts.append((style, TAB_CLOSE, clickable(partial(self.close_shell, index))))
         return parts
 
     def program_bar(self, pane):
@@ -1076,15 +1092,6 @@ class Workspace:
             ("class:active" if self.pane == pane else "", f" {label(shell.program)}{code} ",
              clickable(partial(self.focus, pane))),
         ]
-
-    @staticmethod
-    def tab_position(fragments):
-        offset = 0
-        for style, text, *_ in fragments:
-            offset += len(text)
-            if "class:active" in style.split():
-                return Point(offset - 1, 0)
-        return Point(0, 0)
 
     def status(self):
         if self.help_return is not None:
@@ -1558,10 +1565,11 @@ class Workspace:
             self.browser.tree.reveal(path)
         self.restore_pane(keep_expanded=True)
 
-    def close_document(self):
-        tab = self.tab
+    def close_document(self, tab=None):
+        tab = tab or self.tab
 
         def close():
+            selected = self.tab
             if tab.pending_save:
                 tab.pending_save.cancel()
             if tab.video:
@@ -1571,13 +1579,17 @@ class Workspace:
             if tab.shell_state:
                 tab.shell_state.cleanup()
             if tab.document.path:
-                self.closed.append((tab.document.path, self.browser.snapshot(clone=True)))
+                view = self.browser.snapshot(clone=True) if tab is selected else tab.view
+                self.closed.append((tab.document.path, view))
                 del self.closed[:-20]
             index = self.tabs.index(tab)
             self.tabs.pop(index)
-            if not self.tabs:
-                self.add_tab(Document())
-            self.activate_tab(min(index, len(self.tabs) - 1))
+            if tab is selected:
+                if not self.tabs:
+                    self.add_tab(Document())
+                self.activate_tab(min(index, len(self.tabs) - 1))
+            elif index < self.tab_index:
+                self.tab_index -= 1
 
         self.flush_edits()
         self.confirm_discard([tab], close)
@@ -1781,10 +1793,14 @@ class Workspace:
             self.shell_directory(self.tab, shell, shell.cwd)
         self.show_terminal()
 
-    def close_shell(self):
-        if self.shell:
-            self.shells.pop(self.shell_index).close()
-            self.shell_index = min(self.shell_index, max(0, len(self.shells) - 1))
+    def close_shell(self, index=None):
+        if self.shells:
+            selected = self.shell_index
+            index = selected if index is None else index
+            self.shells.pop(index).close()
+            self.shell_index = min(selected - (index < selected), max(0, len(self.shells) - 1))
+            if index == selected and (shell := self.shell) and shell.hooked:
+                self.shell_directory(self.tab, shell, shell.cwd)
         if not self.shells and self.terminal_visible:
             self.toggle_terminal()
 

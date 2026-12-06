@@ -22,6 +22,8 @@ const path = require('node:path');
       '#!/bin/sh\nprintf "%s\\n" "$@" > "$TEST_COVENANT_ARGS"\n', { mode: 0o700 });
   }
   delete env.ELECTRON_RUN_AS_NODE;
+  delete env.YHWH_BINNAMON_BRIDGE_DIR;
+  delete env.YHWH_NATIVE_TERMINAL_DIR;
   let app;
   try {
     app = await electron.launch({ executablePath: require('../../lib/electron.cjs')(), args: [path.resolve(__dirname, `../../yhwh-${variant}`), '--disable-gpu', '--cwd', directory], env });

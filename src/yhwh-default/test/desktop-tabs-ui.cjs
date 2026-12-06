@@ -55,22 +55,52 @@ async function main() {
     if (qde) {
       delete env.YHWH_BINNAMON_BRIDGE_DIR;
       Object.assign(env, { QDE_SESSION: bridge, QDE_YHWH_APP: entry });
+    } else {
+      // Installed Binnamon launchers may still request a native terminal.
+      env.YHWH_NATIVE_TERMINAL_DIR = bridge;
     }
     app = await electron.launch({ executablePath: require('../../lib/electron.cjs')(),
       args: [qde || entry, '--disable-gpu', '--cwd', temp], env });
     const page = await app.firstWindow();
     await page.waitForFunction(() => window.YHWH?.active());
+    if (!qde) {
+      const terminal = page.locator('#terminal-panel');
+      await terminal.waitFor({ state: 'hidden' });
+      await page.keyboard.press('Control+b');
+      await terminal.locator('.xterm').waitFor({ timeout: 5000 });
+      const input = terminal.locator('.xterm-helper-textarea');
+      await input.focus();
+      await page.keyboard.insertText("printf 'BINNAMON_%s\\n' PTY_OK");
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => {
+        const buffer = window.YHWH.active().terminal.buffer.active;
+        return Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index)?.translateToString(true)).includes('BINNAMON_PTY_OK');
+      });
+      await page.keyboard.press('Control+b');
+      await page.waitForFunction(() => window.YHWH.active().expanded === 'terminal');
+      await page.keyboard.press('Control+b');
+      await terminal.waitFor({ state: 'hidden' });
+    }
     await page.evaluate(async () => {
       for (let i = 0; i < 4; i++) await window.YHWH.newTab();
       for (const [index, title] of ['Welcome', 'Notes', 'Shell', 'Inbox', 'Draft'].entries())
         window.YHWH.tabs[index].customTitle = title;
       await window.YHWH.run('expand-files');
     });
-    const tab = id => page.locator(`#tabs [data-tab-id="${id}"]`);
+    const tab = id => page.locator(`:is(#tabs, #binnamon-tabs) [data-tab-id="${id}"]`);
     const mpv = tab('mpv');
-    const order = () => page.locator('#tabs [data-tab-id]').evaluateAll(tabs => tabs.map(tab => tab.dataset.tabId));
+    const order = () => page.locator(':is(#tabs, #binnamon-tabs) [data-tab-id]').evaluateAll(tabs => tabs.map(tab => tab.dataset.tabId));
     const workspace = await page.evaluate(() => window.YHWH.tabs.map(tab => tab.id));
     await mpv.waitFor();
+    const cursor = locator => locator.evaluate(element => getComputedStyle(element).cursor);
+    for (const surface of [tab(workspace[0]), mpv]) {
+      const label = surface.locator('span');
+      await label.hover();
+      assert.equal(await cursor(surface), 'default');
+      assert.equal(await cursor(label), 'default');
+      assert.equal(await cursor(surface.locator('button')), 'default');
+    }
+    assert.equal(await cursor(page.getByRole('button', { name: 'New tab', exact: true })), 'default');
     assert.equal(await page.locator('#focus-area').isHidden(), true);
     await waitForJSON(layoutFile, layout => layout.width > 0 && layout.tabKeySerial === 0);
     await page.keyboard.press('Control+6');
@@ -101,41 +131,44 @@ async function main() {
       assert.equal(await page.locator('.tab-drag-preview').count(), 1);
     }
     if (!qde) {
-      await dragTo('desktop', workspace[0], .2);
-      await expectDrop(workspace[0], 'before');
+      assert.equal(await tab('desktop').evaluate(element => element.parentElement.id), 'binnamon-tabs');
+      assert.equal(await tab(workspace[0]).evaluate(element => element.parentElement.id), 'tabs');
+      await dragTo('mpv', workspace[0], .2);
       await page.mouse.up();
-      assert.equal((await order())[0], 'desktop');
+      assert.equal((await order())[0], workspace[0]);
       await publish({ active: 'vlc' });
       await tab('desktop').waitFor({ state: 'hidden' });
-      await publish({ desktop: true });
-      await tab('desktop').waitFor();
-      assert.equal((await order())[0], 'desktop');
     }
     await publish({ active: 'vlc' });
     await tab('vlc').and(page.locator('[aria-selected="true"]')).waitFor();
-    await dragTo('mpv', workspace[0], .2);
-    await expectDrop(workspace[0], 'before');
+    await dragTo('mpv', qde ? workspace[0] : 'vlc', qde ? .2 : .9);
+    if (qde) await expectDrop(workspace[0], 'before');
+    else await expectDrop('vlc', 'after');
+    assert.equal(await cursor(mpv.locator('span')), 'grabbing');
     assert.deepEqual(await order(), [...workspace, 'mpv', 'vlc']);
     assert.equal(await mpv.evaluate(tab => tab.classList.contains('tab-drag-source')), true);
     if (!qde) await page.screenshot({ path: output('default/screenshots/tab-drop.png') });
     await page.mouse.up();
-    assert.deepEqual(await order(), ['mpv', ...workspace, 'vlc']);
+    assert.equal(await cursor(mpv.locator('span')), 'default');
+    assert.deepEqual(await order(), qde ? ['mpv', ...workspace, 'vlc'] : [...workspace, 'vlc', 'mpv']);
     assert.equal(await tab('vlc').getAttribute('aria-selected'), 'true');
-    await waitForJSON(layoutFile, layout => layout.tabOrder?.[0]?.id === 'mpv');
+    await waitForJSON(layoutFile, layout => layout.tabOrder?.[qde ? 0 : workspace.length]?.id === (qde ? 'mpv' : 'vlc'));
     const yhwh = (...args) => execFileSync(path.resolve(__dirname, '../../../bin/yhwh'), args, { env, encoding: 'utf8' }).trim();
-    assert.deepEqual(yhwh('ps').split('\n').slice(1).map(row => row.split('\t')[1]), ['2', '3', '4', '5', '6']);
-    assert.equal(yhwh('get', 'at', '1', '2'), temp);
+    assert.deepEqual(yhwh('ps').split('\n').slice(1).map(row => row.split('\t')[1]), qde ? ['2', '3', '4', '5', '6'] : ['1', '2', '3', '4', '5']);
+    assert.equal(yhwh('get', 'at', '1', qde ? '2' : '1'), temp);
 
-    await dragTo('mpv', 'vlc', .72);
-    await expectDrop('vlc', 'after');
+    await dragTo('mpv', 'vlc', qde ? .72 : .25);
+    await expectDrop('vlc', qde ? 'after' : 'before');
     await page.keyboard.press('Escape');
     await page.mouse.up();
     assert.equal(await page.locator('.tab-drag-preview, [data-tab-drop]').count(), 0);
-    assert.equal((await order())[0], 'mpv');
+    assert.equal((await order())[0], qde ? 'mpv' : workspace[0]);
 
-    await dragTo('mpv', 'vlc', .72);
-    await expectDrop('vlc', 'after');
-    await page.mouse.up();
+    if (qde) {
+      await dragTo('mpv', 'vlc', .72);
+      await expectDrop('vlc', 'after');
+      await page.mouse.up();
+    }
     assert.deepEqual(await order(), [...workspace, 'vlc', 'mpv']);
     await page.keyboard.press('Alt+6');
     assert.equal((await nextAction()).id, 'vlc');
@@ -151,7 +184,17 @@ async function main() {
     await page.mouse.up();
     assert.deepEqual(await order(), [...workspace, 'vlc', 'mpv']);
     assert.equal(await page.locator('.tab-drag-preview, [data-tab-drop], .tab-drag-source').count(), 0);
-    console.log(`✓ ${qde ? 'QDE' : 'Binnamon'} mixed tab order, precise drop markers, cancellation, edge scrolling and numbered shortcuts`);
+    if (!qde) {
+      await publish({ active: null });
+      await page.locator('#binnamon-tabs [aria-selected="true"]').waitFor({ state: 'hidden' });
+      const lastWorkspace = tab(workspace.at(-1));
+      await lastWorkspace.locator('span').click();
+      assert.equal((await nextAction()).action, 'home');
+      await lastWorkspace.locator('button').click();
+      assert.deepEqual(await nextAction(), { action: 'activate', id: 'vlc' });
+      assert.deepEqual(await order(), [...workspace.slice(0, -1), 'vlc', 'mpv']);
+    }
+    console.log(`✓ ${qde ? 'QDE shared' : 'Binnamon workspace and native'} tabs, drag and numbered shortcuts`);
   } finally {
     if (app) await app.close();
     await fs.rm(temp, { recursive: true, force: true });

@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 from prompt_toolkit.data_structures import Size
 from prompt_toolkit.enums import EditingMode
 from prompt_toolkit.key_binding.vi_state import InputMode
+from prompt_toolkit.layout.screen import Char
 from prompt_toolkit.output.vt100 import ANSI_COLORS_TO_RGB
 from prompt_toolkit.styles import Style, merge_styles
 
@@ -22,6 +23,7 @@ ACTIVE = "#205a65"
 SELECTION = "#613b48"
 ACCENT = "#7ce8e0"
 CORAL = "#ffb49a"
+EMPTY_CELL = Char("")
 
 PALETTE = Style.from_dict({
     "": f"{INK} bg:{FIELD}",
@@ -200,7 +202,7 @@ class ConsolePaint:
             self.styles[style] = fg, bg, attr
         return self.styles[style]
 
-    def paint(self, app, pointer=None, palette=True):
+    def prepare(self, app, pointer, palette):
         current = app.renderer.style
         transform = app.style_transformation
         style_hash = current.invalidation_hash(), transform.invalidation_hash(), palette
@@ -210,25 +212,27 @@ class ConsolePaint:
             self.styles.clear()
 
         foreground, background, _ = self.cell_style("", transform, palette)
-        frame = self.backdrop.copy() if palette else Image.new("RGB", (self.width, self.height), background)
         screen = app.renderer.last_rendered_screen
-        if screen is None:
-            return frame
+        return screen, transform, background, self.details(app, screen, pointer, foreground, background, palette)
 
-        accent = ACCENT if palette else foreground
-        cursor_color = CORAL if palette else foreground
-        draw = ImageDraw.Draw(frame)
-        rows = min(self.size.rows, screen.height)
-        for y in range(rows):
-            row = screen.data_buffer.get(y, {})
+    def row(self, screen, y):
+        if screen is None or y >= screen.height:
+            return ()
+        row = screen.data_buffer.get(y, {})
+        return tuple(row.get(x, EMPTY_CELL) for x in range(self.size.columns))
+
+    def paint_rows(self, frame, draw, rows, first, top, transform, background, palette):
+        for y, row in enumerate(rows, first):
+            y0 = self.top + y * self.cell_height - top
+            y1 = y0 + self.cell_height
             cells = [(x, cell, *self.cell_style(cell.style, transform, palette))
-                     for x, cell in enumerate(row.get(x) for x in range(self.size.columns)) if cell is not None]
+                     for x, cell in enumerate(row) if cell is not EMPTY_CELL]
             for bg, group in groupby(cells, key=lambda item: item[3]):
                 if bg == background:
                     continue
                 items = list(group)
-                x0, y0 = self.cell_position(items[0][0], y)
-                x1, y1 = self.cell_position(items[-1][0] + 1, y + 1)
+                x0 = self.left + items[0][0] * self.cell_width
+                x1 = self.left + (items[-1][0] + 1) * self.cell_width
                 if palette and bg in (ACTIVE, SELECTION):
                     draw.rounded_rectangle((x0, y0 + 2, x1 - 1, y1 - 2), radius=4, fill=bg)
                     draw.line((x0 + 4, y1 - 2, x1 - 5, y1 - 2), fill=ACCENT if bg == ACTIVE else CORAL)
@@ -238,7 +242,7 @@ class ConsolePaint:
                         draw.line((x0, y0, x1 - 1, y0), fill="#204051")
                         draw.line((x0, y1 - 1, x1 - 1, y1 - 1), fill="#315061")
             for x, cell, fg, _, attr in cells:
-                x0, y0 = self.cell_position(x, y)
+                x0 = self.left + x * self.cell_width
                 width = min(cell.width, self.size.columns - x)
                 if width and cell.char.strip() and not attr.hidden:
                     glyph = self.glyph(cell.char, width, attr.bold, attr.italic)
@@ -249,19 +253,83 @@ class ConsolePaint:
                         if enabled:
                             draw.line((x0, line, x0 + self.cell_width - 1, line), fill=fg)
 
+    def details(self, app, screen, pointer, foreground, background, palette):
+        if screen is None:
+            return ()
+        accent = ACCENT if palette else foreground
+        cursor_color = CORAL if palette else foreground
+        details = []
         window = app.layout.current_window
         if position := screen.visible_windows_to_write_positions.get(window):
             x0, y0 = self.cell_position(position.xpos, position.ypos)
             x1, y1 = self.cell_position(position.xpos + position.width, position.ypos + position.height)
-            draw.line((x0, y0 + 10, x0, y0, x0 + 20, y0), fill=accent)
-            draw.line((x1 - 21, y1 - 1, x1 - 1, y1 - 1, x1 - 1, y1 - 11), fill=accent)
+            details.extend((
+                ("line", (x0, y0 + 10, x0, y0, x0 + 20, y0), accent, None),
+                ("line", (x1 - 21, y1 - 1, x1 - 1, y1 - 1, x1 - 1, y1 - 11), accent, None),
+            ))
         if screen.show_cursor and (cursor := screen.cursor_positions.get(window)):
             x, y = self.cell_position(*cursor)
             if app.editing_mode == EditingMode.VI and app.vi_state.input_mode != InputMode.INSERT:
-                draw.rectangle((x, y + 2, x + self.cell_width - 1, y + self.cell_height - 3), outline=cursor_color)
+                details.append(("rectangle", (x, y + 2, x + self.cell_width - 1, y + self.cell_height - 3),
+                                None, cursor_color))
             else:
-                draw.rectangle((x, y + 2, x + 1, y + self.cell_height - 3), fill=cursor_color)
+                details.append(("rectangle", (x, y + 2, x + 1, y + self.cell_height - 3), cursor_color, None))
         if pointer is not None:
             x, y = pointer
-            draw.polygon(((x, y), (x + 3, y + 15), (x + 6, y + 10), (x + 11, y + 9)), fill=accent, outline=background)
+            details.append(("polygon", (x, y, x + 3, y + 15, x + 6, y + 10, x + 11, y + 9), accent, background))
+        return tuple(details)
+
+    @staticmethod
+    def paint_details(draw, details, top=0):
+        for shape, points, fill, outline in details:
+            coordinates = tuple(value - top if i % 2 else value for i, value in enumerate(points))
+            if shape == "line":
+                draw.line(coordinates, fill=fill)
+            else:
+                getattr(draw, shape)(coordinates, fill=fill, outline=outline)
+
+    def paint(self, app, pointer=None, palette=True):
+        screen, transform, background, details = self.prepare(app, pointer, palette)
+        frame = self.backdrop.copy() if palette else Image.new("RGB", (self.width, self.height), background)
+        draw = ImageDraw.Draw(frame)
+        rows = min(self.size.rows, screen.height) if screen else 0
+        self.paint_rows(frame, draw, (self.row(screen, y) for y in range(rows)), 0, 0, transform, background, palette)
+        self.paint_details(draw, details)
         return frame
+
+    def paint_native(self, target, app, pointer=None, palette=True):
+        screen, transform, background, details = self.prepare(app, pointer, palette)
+        rows = tuple(self.row(screen, y) for y in range(self.size.rows))
+        style = self.style_hash, background
+        previous_style, previous_rows, previous_details = target.snapshot
+        count = len(rows)
+        if style != previous_style or len(previous_rows) != count:
+            bands = [(-1, count + 1)]
+        else:
+            dirty = {y for y, (old, new) in enumerate(zip(previous_rows, rows)) if old != new}
+            for _, coordinates, _, _ in set(details) ^ set(previous_details):
+                ys = coordinates[1::2]
+                first = max(-1, (min(ys) - self.top) // self.cell_height)
+                last = min(count, (max(ys) - self.top) // self.cell_height)
+                dirty.update(range(first, last + 1))
+            bands = []
+            for y in sorted(dirty):
+                if bands and bands[-1][1] == y:
+                    bands[-1] = bands[-1][0], y + 1
+                else:
+                    bands.append((y, y + 1))
+
+        for first, end in bands:
+            top = 0 if first < 0 else self.top + first * self.cell_height
+            bottom = self.height if end > count else self.top + end * self.cell_height
+            if bottom <= top:
+                continue
+            frame = (self.backdrop.crop((0, top, self.width, bottom)) if palette
+                     else Image.new("RGB", (self.width, bottom - top), background))
+            draw = ImageDraw.Draw(frame)
+            first = max(0, first)
+            self.paint_rows(frame, draw, rows[first:end], first, top, transform, background, palette)
+            self.paint_details(draw, details, top)
+            target.write(frame, top)
+        target.snapshot = style, rows, details
+        return bool(bands)
