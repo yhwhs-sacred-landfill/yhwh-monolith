@@ -49,3 +49,15 @@ test('QDE reads its Plasma choice while using terminal entries from the user pro
   const command = await linuxTerminal('/usr/bin/env', [], { desktopConfig, env: { ...env, XDG_CURRENT_DESKTOP: 'KDE', QDE_TEST_CONFIG: desktopConfig } });
   assert.deepEqual(command, [path.join(bin, 'qde-choice'), '-e', '/usr/bin/env']);
 });
+
+test('an explicit Cinnamon terminal takes precedence over the general XDG preference', { skip: process.platform !== 'linux' }, async t => {
+  const { bin, config, executable, desktop, env } = await fixture(t);
+  await executable('dconf', 'if [ "$2" = /org/cinnamon/desktop/applications/terminal/exec ]; then printf "\'%s\'\\n" cinnamon-terminal; fi');
+  await executable('gsettings', 'if [ "$3" = exec-arg ]; then printf "\'%s\'\\n" --command; fi');
+  await executable('cinnamon-terminal');
+  await executable('xdg-choice');
+  await desktop('xdg.desktop', 'Exec=xdg-choice');
+  await fs.writeFile(path.join(config, 'xdg-terminals.list'), 'xdg.desktop\n');
+  const command = await linuxTerminal('/usr/bin/env', [], { env: { ...env, XDG_CURRENT_DESKTOP: 'X-Cinnamon' } });
+  assert.deepEqual(command, [path.join(bin, 'cinnamon-terminal'), '--command', '/usr/bin/env']);
+});

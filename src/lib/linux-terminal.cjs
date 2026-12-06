@@ -101,7 +101,7 @@ async function linuxTerminal(program, args, { title, env = process.env, desktopC
   async function gsettingsTerminal(desktop, explicit) {
     const schema = `org.${desktop}.desktop.default-applications.terminal`;
     const choice = words(await (explicit
-      ? query('dconf', ['read', `/org/${desktop}/desktop/default-applications/terminal/exec`])
+      ? query('dconf', ['read', `/org/${desktop}/desktop/applications/terminal/exec`])
       : query('gsettings', ['get', schema, 'exec'])))[0];
     if (!choice) return null;
     const flag = words(await query('gsettings', ['get', schema, 'exec-arg']))[0];
