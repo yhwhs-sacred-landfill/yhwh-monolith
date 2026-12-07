@@ -7,9 +7,33 @@ const { promisify } = require('node:util');
 const exec = promisify(require('node:child_process').execFile);
 const keys = require('../../lib/keys.cjs');
 const names = require('../../lib/key-names.cjs');
+const { parseBindings, updateBinding } = require('../../lib/bshrc-format.cjs');
 const { resolveConfig, saveSettings } = require('../app/config.cjs');
 async function fixture(t) { const base = await fs.mkdtemp(path.join(os.tmpdir(), 'yhwh-keys-')); t.after(() => fs.rm(base, { recursive: true, force: true })); return base; }
 async function write(filename, source, mode = 0o644) { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, source, { mode }); }
+test('Bash key arrays and legacy directives share chord resolution and editing', () => {
+  const source = [
+    'yhwh_keys=(',
+    "  'Alt+Control+k hotkeys'",
+    '  "alt/d location files" # Files only',
+    "  'ctrl/shift/b off'",
+    '  "$variable"',
+    ')',
+    '# yhwh-key ctrl/alt/k palette',
+    'export yhwh_theme=yhwh',
+    '',
+  ].join('\n');
+  const bindings = text => parseBindings(text, '/home/abe/.bshrc');
+  assert.deepEqual(bindings(source).map(({ combo, command, when, kind }) => [combo, command, when, kind]), [
+    ['ctrl/alt/k', 'palette', '', 'js'],
+    ['alt/d', 'location', 'files', 'js'],
+    ['ctrl/shift/b', '', '', 'disabled'],
+  ]);
+  const updated = updateBinding(source, 'alt/d', 'bind', 'focus-files');
+  assert.match(updated, /export yhwh_theme=yhwh/);
+  assert.equal(bindings(updated).find(item => item.combo === 'alt/d').command, 'focus-files');
+  assert.equal(bindings(updateBinding(updated, 'ctrl/alt/k', 'reset')).some(item => item.combo === 'ctrl/alt/k'), false);
+});
 test('prefix profiles, nested overrides, reordered modifiers, masks and external edits', async t => {
   const base = await fixture(t), user = path.join(base, 'user'), work = path.join(base, 'work'), nested = path.join(work, 'a/b');
   await fs.mkdir(nested, { recursive: true });

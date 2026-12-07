@@ -86,8 +86,9 @@ def process_confined():
         return False
     for flag in ("--container", "--chroot"):
         try:
+            # --quiet still reports permission errors, such as an unreadable /proc/1/root.
             result = subprocess.run([detector, flag, "--quiet"],
-                                    timeout=1, check=False)
+                                    stderr=subprocess.DEVNULL, timeout=1, check=False)
         except (OSError, subprocess.TimeoutExpired):
             return False
         if result.returncode == 0:

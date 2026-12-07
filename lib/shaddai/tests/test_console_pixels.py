@@ -16,6 +16,38 @@ from shaddai.console_paint import ConsolePaint
 from shaddai.console_pixels import ConsolePixels, pixel_writer
 
 
+class ConsolePointerTests(unittest.TestCase):
+    def test_pointer_sensitivity_scales_motion_without_losing_subpixels(self):
+        grid = Size(rows=20, columns=20)
+        sensitivity = Mock(return_value=100)
+        display = ConsoleDisplay("/dev/tty2", None, Mock(), Mock(), console_size=lambda: grid,
+                                 mouse_sensitivity=sensitivity)
+        display.mouse_grid = grid
+        display.paint = SimpleNamespace(left=7, top=9, right=107, bottom=169, cell_width=5, cell_height=8)
+        self.assertEqual(display.move_pointer(1, 1, 0, 0), Point(0, 0))
+        start = display.pointer
+
+        display.move_pointer(1, 1, 1, 1)
+        self.assertEqual(display.pointer, Point(start.x + 1, start.y + 2))
+        display.move_pointer(1, 1, -1, -1)
+        sensitivity.return_value = 200
+        display.move_pointer(1, 1, 1, 1)
+        self.assertEqual(display.pointer, Point(start.x + 2, start.y + 4))
+        display.move_pointer(1, 1, -1, -1)
+
+        sensitivity.return_value = 50
+        display.pointer_dirty = False
+        display.move_pointer(1, 1, 1, 0)
+        self.assertEqual(display.pointer, start)
+        self.assertFalse(display.pointer_dirty)
+        display.move_pointer(1, 1, 1, 0)
+        self.assertEqual(display.pointer, Point(start.x + 1, start.y))
+        display.move_pointer(1, 1, 1000, 0)
+        self.assertEqual(display.pointer.x, display.paint.right - 1)
+        display.move_pointer(1, 1, -2, 0)
+        self.assertEqual(display.pointer.x, display.paint.right - 2)
+
+
 class ConsoleDisplayTests(unittest.IsolatedAsyncioTestCase):
     async def test_pointer_updates_coalesce_without_repainting_the_workspace(self):
         grid = Size(rows=12, columns=21)

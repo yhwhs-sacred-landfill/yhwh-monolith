@@ -111,6 +111,19 @@ you can enter in a text editor.
 # yhwh-key ctrl/shift/b off
 ```
 
+Electron, Binnamon, and `shdi` also read a Bash array from the same
+`~/.bshrc` file. Put one quoted binding per line. Literal rows work when
+an interface reads the file directly, and the same array is available to
+shell functions after sourcing the file.
+
+```bash
+yhwh_keys=(
+  'ctrl/alt/k hotkeys'
+  'alt/d location files'
+  'ctrl/shift/b off'
+)
+```
+
 The optional last word limits a shortcut to `files`, `editor`, `terminal`, or
 `video` and keeps inherited shortcuts available in other panes.
 `off` removes the app binding for the chord in that scope. Delete the directive or choose

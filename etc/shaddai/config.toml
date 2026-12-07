@@ -8,6 +8,7 @@ terminal_visible = false
 tree_visible = true
 agent_visible = false
 mouse = true
+mouse_sensitivity = 200 # Graphical console pointer speed in percent.
 theme = "auto" # Use the graphical palette on a KMS display, with a 16-color Linux console fallback.
 
 [editor]

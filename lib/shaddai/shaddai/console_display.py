@@ -11,13 +11,15 @@ from prompt_toolkit.data_structures import Point
 
 
 class ConsoleDisplay:
-    def __init__(self, device, program, on_error, on_frame, *, console_size, capture=lambda: False):
+    def __init__(self, device, program, on_error, on_frame, *, console_size, capture=lambda: False,
+                 mouse_sensitivity=lambda: 100):
         self.device = device
         self.program = program
         self.on_error = on_error
         self.on_frame = on_frame
         self.capture = capture
         self.console_size = console_size
+        self.mouse_sensitivity = mouse_sensitivity
         self.mouse_grid = None
         self.paint = None
         self.player = None
@@ -33,6 +35,7 @@ class ConsoleDisplay:
         self.draw = None
         self.next_frame = 0
         self.pointer = None
+        self._pointer_position = (0, 0)
         self.paused = asyncio.Lock()
 
     @property
@@ -54,16 +57,21 @@ class ConsoleDisplay:
     def move_pointer(self, x, y, dx, dy):
         paint = self.paint
         width, height = paint.right - paint.left, paint.bottom - paint.top
+        # Keep the position in hundredths of a pixel so slow motion can accumulate.
         if self.pointer is None:
             # Start at the reported GPM cell center.
-            px = (2 * x - 1) * width // (2 * self.mouse_grid.columns)
-            py = (2 * y - 1) * height // (2 * self.mouse_grid.rows)
+            px = (2 * x - 1) * width // (2 * self.mouse_grid.columns) * 100
+            py = (2 * y - 1) * height // (2 * self.mouse_grid.rows) * 100
         else:
             # GPM still reports relative motion at the edges of its console grid.
-            px = self.pointer.x - paint.left + dx * max(1, paint.cell_width // 3)
-            py = self.pointer.y - paint.top + dy * max(1, paint.cell_height // 3)
-        px = max(0, min(px, width - 1))
-        py = max(0, min(py, height - 1))
+            px, py = self._pointer_position
+            sensitivity = self.mouse_sensitivity()
+            px += dx * max(1, paint.cell_width // 3) * sensitivity
+            py += dy * max(1, paint.cell_height // 3) * sensitivity
+        px = max(0, min(px, (width - 1) * 100))
+        py = max(0, min(py, (height - 1) * 100))
+        self._pointer_position = px, py
+        px, py = px // 100, py // 100
         pointer = Point(paint.left + px, paint.top + py)
         if pointer != self.pointer:
             self.pointer = pointer

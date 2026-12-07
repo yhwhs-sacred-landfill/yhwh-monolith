@@ -1,0 +1,31 @@
+#ifndef SHDI_DOCUMENT_H
+#define SHDI_DOCUMENT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <sys/stat.h>
+
+typedef enum { SOURCE, LIVE_PREVIEW, READING } DocumentView;
+
+typedef struct {
+    char *path, *text, *undo_text;
+    size_t length, capacity, cursor, top, left, undo_length, undo_cursor;
+    struct stat version;
+    bool exists, modified, undo_modified;
+    DocumentView view;
+} Document;
+
+bool document_open(Document *, const char *, bool create);
+void document_close(Document *);
+bool document_save(Document *, const char *, bool force);
+bool document_insert(Document *, const char *, size_t);
+bool document_delete(Document *, bool backward);
+bool document_undo(Document *);
+void document_move(Document *, const char *, int);
+size_t document_line(const Document *, size_t);
+size_t document_line_length(const Document *, size_t);
+size_t document_width(const char *, size_t);
+size_t document_offset(const char *, size_t, size_t);
+void document_position(const Document *, size_t *, size_t *);
+
+#endif

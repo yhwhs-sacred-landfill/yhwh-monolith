@@ -113,6 +113,12 @@ shortcuts work in this mode. The cursor moves in pixels and clicks use its
 visible position. `vision` from the embedded shell borrows the display and
 returns it on exit.
 
+**Settings → Appearance → Mouse sensitivity** sets the graphical console's
+pointer speed. Choose a preset or enter a whole percentage from 50% to 400%.
+The default is 200%, twice the previous speed. Changes apply immediately and
+are saved as `mouse_sensitivity` under `[ui]` in Shaddai's configuration.
+Terminal emulators control their own pointer speed.
+
 If direct graphics are unavailable, Shaddai tries mpv's DRM output and then
 the character-cell interface. Use `yhwh tty --text` to start in that interface.
 Shaddai also uses it when launched inside a terminal emulator.

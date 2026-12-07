@@ -644,6 +644,29 @@ player.symlink_to(Path(__file__).with_name("mpv-package"))
         self.assertIn('mode = "plain"', (root / "shaddai/etc/config.toml").read_text())
         tty.quit()
 
+    def test_mouse_sensitivity_settings_validate_and_save_the_percentage(self):
+        root, tty = self.start()
+        tty.shows(": Command line")
+
+        def open_sensitivity(current):
+            tty.send(b":settings\r")
+            tty.shows("Settings ›")
+            tty.send(b"Appearance\r")
+            tty.shows("Appearance ›")
+            tty.send(b"Mouse sensitivity\r")
+            tty.shows(f"Mouse sensitivity · {current}%")
+
+        open_sensitivity(200)
+        tty.shows("400%")
+        tty.send(b"401%\r")
+        tty.shows("Enter a whole percentage from 50% to 400%.")
+        open_sensitivity(200)
+        tty.send(b"175%\r")
+        tty.shows("Mouse sensitivity set to 175%")
+        self.assertIn("mouse_sensitivity = 175", (root / "shaddai/etc/config.toml").read_text())
+        open_sensitivity(175)
+        tty.quit()
+
     def test_nano_write_out_and_emacs_control_motion(self):
         root, tty = self.start(editor="nano")
         tty.shows("Shell 1")

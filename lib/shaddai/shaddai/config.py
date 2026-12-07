@@ -12,6 +12,7 @@ from .yhwh import Library, Prefixes
 from .common import DEFAULTS
 
 EDITOR_MODES = ("auto", "vim", "plain", "emacs", "nano")
+MOUSE_SENSITIVITY_LIMITS = (50, 400)
 LEGACY_CHAT_SETTINGS = {"backend", "sandbox", "timeout", "command", "include_document"}
 
 
@@ -100,7 +101,8 @@ class Config:
                 if isinstance(value, list) and not all(isinstance(item, str) for item in value):
                     raise ValueError(f"{section}.{key} must contain strings")
         limits = {("ui", "tree_width"): (12, 120), ("ui", "terminal_height"): (3, 100),
-                  ("ui", "agent_width"): (20, 120), ("terminal", "scrollback"): (100, 100000),
+                  ("ui", "agent_width"): (20, 120), ("ui", "mouse_sensitivity"): MOUSE_SENSITIVITY_LIMITS,
+                  ("terminal", "scrollback"): (100, 100000),
                   ("editor", "tab_size"): (1, 16), ("editor", "max_file_bytes"): (1, 100000000),
                   ("files", "search_limit"): (100, 1000000),
                   ("agent", "mail_interval"): (1, 86400)}

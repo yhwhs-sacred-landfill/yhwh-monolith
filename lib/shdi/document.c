@@ -1,0 +1,349 @@
+#define _XOPEN_SOURCE 700
+#include "document.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <wchar.h>
+
+#define DOCUMENT_LIMIT (8u * 1024 * 1024)
+
+void document_close(Document *document)
+{
+    free(document->path);
+    free(document->text);
+    free(document->undo_text);
+    *document = (Document){0};
+}
+
+bool document_open(Document *document, const char *path, bool create)
+{
+    Document next = { .path = strdup(path), .view = LIVE_PREVIEW };
+    if (!next.path)
+        return false;
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        if (create && errno == ENOENT && (next.text = calloc(1, 1))) {
+            next.capacity = 1;
+            document_close(document);
+            *document = next;
+            return true;
+        }
+        free(next.path);
+        return false;
+    }
+    if (fstat(fileno(file), &next.version) || !S_ISREG(next.version.st_mode)) {
+        errno = EINVAL;
+        goto fail;
+    }
+    if ((uintmax_t)next.version.st_size > DOCUMENT_LIMIT) {
+        errno = EFBIG;
+        goto fail;
+    }
+    next.capacity = (size_t)next.version.st_size + 1;
+    next.text = malloc(next.capacity);
+    if (!next.text)
+        goto fail;
+    next.length = fread(next.text, 1, next.capacity - 1, file);
+    if (ferror(file))
+        goto fail;
+    if (memchr(next.text, 0, next.length)) {
+        errno = EILSEQ;
+        goto fail;
+    }
+    next.text[next.length] = '\0';
+    next.exists = true;
+    fclose(file);
+    document_close(document);
+    *document = next;
+    return true;
+
+fail:
+    {
+        int error = errno;
+        fclose(file);
+        document_close(&next);
+        errno = error;
+        return false;
+    }
+}
+
+static bool unchanged(const struct stat *a, const struct stat *b)
+{
+    return a->st_dev == b->st_dev && a->st_ino == b->st_ino && a->st_size == b->st_size &&
+           a->st_mtim.tv_sec == b->st_mtim.tv_sec && a->st_mtim.tv_nsec == b->st_mtim.tv_nsec;
+}
+
+bool document_save(Document *document, const char *path, bool force)
+{
+    if (!document->text || !path) {
+        errno = EINVAL;
+        return false;
+    }
+    bool same = !strcmp(path, document->path);
+    struct stat current;
+    bool exists = stat(path, &current) == 0;
+    if ((!exists && errno != ENOENT) || (exists && !S_ISREG(current.st_mode))) {
+        if (exists) errno = EINVAL;
+        return false;
+    }
+    if (!force && ((same && document->exists && (!exists || !unchanged(&current, &document->version))) ||
+                   (exists && (!same || !document->exists)))) {
+        errno = EEXIST;
+        return false;
+    }
+    char *target = exists ? realpath(path, NULL) : strdup(path);
+    char *new_path = strdup(path);
+    if (!target || !new_path) {
+        free(target);
+        free(new_path);
+        return false;
+    }
+    size_t name_length = strlen(target) + sizeof ".shdi.XXXXXX";
+    char *temp = malloc(name_length);
+    if (!temp) {
+        free(target);
+        free(new_path);
+        return false;
+    }
+    snprintf(temp, name_length, "%s.shdi.XXXXXX", target);
+    int fd = mkstemp(temp);
+    bool okay = fd >= 0;
+    int error = errno;
+    if (okay) {
+        if (exists && fchmod(fd, current.st_mode & 0777) < 0)
+            okay = false;
+        for (size_t written = 0; okay && written < document->length;) {
+            ssize_t n = write(fd, document->text + written, document->length - written);
+            if (n < 0 && errno == EINTR)
+                continue;
+            if (n <= 0)
+                okay = false;
+            else
+                written += (size_t)n;
+        }
+        if (okay && (fsync(fd) || fstat(fd, &document->version)))
+            okay = false;
+        error = errno;
+        if (close(fd) && okay) {
+            error = errno;
+            okay = false;
+        }
+        if (okay && !force) {
+            struct stat latest;
+            bool present = stat(path, &latest) == 0;
+            if (present != exists || (present && !unchanged(&current, &latest))) {
+                error = EEXIST;
+                okay = false;
+            }
+        }
+        if (okay && (exists || force ? rename(temp, target) : link(temp, target))) {
+            error = errno;
+            okay = false;
+        }
+        unlink(temp);
+    }
+    if (okay) {
+        free(document->path);
+        document->path = new_path;
+        document->modified = false;
+        document->exists = true;
+    } else {
+        free(new_path);
+    }
+    free(temp);
+    free(target);
+    if (!okay) errno = error;
+    return okay;
+}
+
+static bool reserve(Document *document, size_t required)
+{
+    if (required <= document->capacity)
+        return true;
+    size_t capacity = document->capacity ? document->capacity * 2 : 64;
+    if (capacity < required)
+        capacity = required;
+    char *text = realloc(document->text, capacity);
+    if (!text)
+        return false;
+    document->text = text;
+    document->capacity = capacity;
+    return true;
+}
+
+static void snapshot(Document *document)
+{
+    /* Keep a single undo step, with no full-document copy on large edits. */
+    if (document->length > 65536)
+        return;
+    char *copy = strdup(document->text);
+    if (!copy)
+        return;
+    free(document->undo_text);
+    document->undo_text = copy;
+    document->undo_length = document->length;
+    document->undo_cursor = document->cursor;
+    document->undo_modified = document->modified;
+}
+
+bool document_insert(Document *document, const char *text, size_t n)
+{
+    if (!document->text || !n || n > DOCUMENT_LIMIT - document->length ||
+        !reserve(document, document->length + n + 1))
+        return false;
+    snapshot(document);
+    memmove(document->text + document->cursor + n, document->text + document->cursor,
+            document->length - document->cursor + 1);
+    memcpy(document->text + document->cursor, text, n);
+    document->length += n;
+    document->cursor += n;
+    document->modified = true;
+    return true;
+}
+
+static size_t next_character(const Document *document, size_t pos)
+{
+    if (pos < document->length)
+        do { pos++; } while (pos < document->length && ((unsigned char)document->text[pos] & 0xc0) == 0x80);
+    return pos;
+}
+
+static size_t previous_character(const Document *document, size_t pos)
+{
+    if (pos)
+        do { pos--; } while (pos && ((unsigned char)document->text[pos] & 0xc0) == 0x80);
+    return pos;
+}
+
+bool document_delete(Document *document, bool backward)
+{
+    if (!document->text)
+        return false;
+    size_t start = backward ? previous_character(document, document->cursor) : document->cursor;
+    size_t end = backward ? document->cursor : next_character(document, document->cursor);
+    if (start == end)
+        return false;
+    snapshot(document);
+    memmove(document->text + start, document->text + end, document->length - end + 1);
+    document->length -= end - start;
+    document->cursor = start;
+    document->modified = true;
+    return true;
+}
+
+bool document_undo(Document *document)
+{
+    if (!document->undo_text)
+        return false;
+    free(document->text);
+    document->text = document->undo_text;
+    document->undo_text = NULL;
+    document->length = document->undo_length;
+    document->capacity = document->length + 1;
+    document->cursor = document->undo_cursor;
+    document->modified = document->undo_modified;
+    return true;
+}
+
+size_t document_line(const Document *document, size_t line)
+{
+    size_t offset = 0;
+    while (line && offset < document->length)
+        if (document->text[offset++] == '\n') line--;
+    return offset;
+}
+
+size_t document_line_length(const Document *document, size_t offset)
+{
+    size_t n = 0;
+    while (offset + n < document->length && document->text[offset + n] != '\n') n++;
+    return n;
+}
+
+static size_t glyph(const char *text, size_t length, size_t col, size_t *width)
+{
+    if (*text == '\t') {
+        *width = 4 - col % 4;
+        return 1;
+    }
+    mbstate_t state = {0};
+    wchar_t code;
+    size_t n = mbrtowc(&code, text, length, &state);
+    if (n == (size_t)-1 || n == (size_t)-2 || !n) {
+        *width = 1;
+        return 1;
+    }
+    int cols = wcwidth(code);
+    *width = cols < 0 ? 1 : (size_t)cols;
+    return n;
+}
+
+size_t document_width(const char *text, size_t length)
+{
+    size_t offset = 0, col = 0;
+    while (offset < length) {
+        size_t width;
+        offset += glyph(text + offset, length - offset, col, &width);
+        col += width;
+    }
+    return col;
+}
+
+size_t document_offset(const char *text, size_t length, size_t col)
+{
+    size_t offset = 0, columns = 0;
+    while (offset < length) {
+        size_t width;
+        size_t n = glyph(text + offset, length - offset, columns, &width);
+        if (columns + width > col)
+            break;
+        columns += width;
+        offset += n;
+    }
+    return offset;
+}
+
+void document_position(const Document *document, size_t *line, size_t *col)
+{
+    size_t start = 0;
+    *line = 0;
+    for (size_t i = 0; i < document->cursor; i++) {
+        if (document->text[i] == '\n') {
+            (*line)++;
+            start = i + 1;
+        }
+    }
+    *col = document_width(document->text + start, document->cursor - start);
+}
+
+void document_move(Document *document, const char *direction, int lines)
+{
+    if (!document->text)
+        return;
+    size_t cursor = document->cursor;
+    if (!strcmp(direction, "left"))
+        document->cursor = previous_character(document, cursor);
+    else if (!strcmp(direction, "right"))
+        document->cursor = next_character(document, cursor);
+    else {
+        size_t line, col;
+        document_position(document, &line, &col);
+        if (!strcmp(direction, "up") || !strcmp(direction, "pageup"))
+            line = line >= (size_t)lines ? line - (size_t)lines : 0;
+        else if (!strcmp(direction, "down") || !strcmp(direction, "pagedown"))
+            line += (size_t)lines;
+        size_t offset = document_line(document, line);
+        size_t length = document_line_length(document, offset);
+        if (!strcmp(direction, "home"))
+            document->cursor = offset;
+        else if (!strcmp(direction, "end"))
+            document->cursor = offset + length;
+        else if (offset < document->length || (offset && document->text[offset - 1] == '\n'))
+            document->cursor = offset + document_offset(document->text + offset, length, col);
+    }
+}

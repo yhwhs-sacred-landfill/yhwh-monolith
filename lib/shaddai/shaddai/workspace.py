@@ -49,7 +49,7 @@ from pygments.util import ClassNotFound
 from .browser import Browser, clickable, label
 from .command_line import CommandCompleter, command_source
 from .common import PANELS, SETTINGS, UNIX_BASICS, VALUES, call, runtime_root
-from .config import Config, DEFAULTS, EDITOR_MODES, atomic_write
+from .config import Config, DEFAULTS, EDITOR_MODES, MOUSE_SENSITIVITY_LIMITS, atomic_write
 from .console import ConsoleMouse
 from .console_display import ConsoleDisplay
 from .demos import write_demos
@@ -521,7 +521,8 @@ class Workspace:
             program = find_player(self.config.yhwh.environment, self.config.prefix / "var/mpv-profile")
             text_size = app.output.get_size
             self.graphics = ConsoleDisplay(self.fonts.device, program, self.display_error, self.record_frame,
-                                           console_size=text_size, capture=lambda: self.recording is not None)
+                                           console_size=text_size, capture=lambda: self.recording is not None,
+                                           mouse_sensitivity=lambda: self.config["ui"]["mouse_sensitivity"])
             app.output.get_size = lambda: self.graphics.size or text_size()
         app.timeoutlen, app.ttimeoutlen = 0.25, 0.08
         if self.fonts.console and self.config["fonts"]["apply_on_start"]:
@@ -3014,6 +3015,7 @@ class Workspace:
                 "Console fonts": self.font_settings,
                 "TTY colors": lambda: self.pick("TTY colors", {theme: partial(set_theme, theme) for theme in ("auto", *THEMES)}),
                 "Toggle mouse": toggle_mouse,
+                "Mouse sensitivity": self.mouse_sensitivity,
             }),
             "YHWH-ness": self.levels,
             "Files and editor": lambda: self.pick("Files and editor", {
@@ -3035,6 +3037,23 @@ class Workspace:
             "Configuration paths": self.configuration_paths,
             "Edit YHWH rc": self.edit_rc,
         })
+
+    def mouse_sensitivity(self):
+        current = self.config["ui"]["mouse_sensitivity"]
+        low, high = MOUSE_SENSITIVITY_LIMITS
+
+        def save(value):
+            value = value.strip()
+            if not value:
+                return
+            percent = value.removesuffix("%").rstrip()
+            if not percent.isdecimal() or len(percent) > len(str(high)) or not low <= int(percent) <= high:
+                raise ValueError(f"Enter a whole percentage from {low}% to {high}%.")
+            self.config.save("ui", "mouse_sensitivity", int(percent))
+            self.message = f"Mouse sensitivity set to {self.config['ui']['mouse_sensitivity']}%"
+
+        self.ask(f"Mouse sensitivity · {current}%", save,
+                 choices=[f"{percent}%" for percent in range(low, high + 1, 50)])
 
     def editor_modes(self):
         def set_mode(mode):

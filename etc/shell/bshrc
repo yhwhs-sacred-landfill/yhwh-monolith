@@ -18,6 +18,13 @@
 # yhwh-key ctrl/alt/k hotkeys
 #
 # Use 'off' in place of the command to drop a binding.
+#
+# The same literal bindings can be grouped in a Bash array.
+#
+# yhwh_keys=(
+#   'ctrl/alt/k hotkeys'
+#   'alt/d location files'
+# )
 
 # IT'S YHWH. THE PATH IS NOT FUCKING UNSET, AND IF IT IS, I'LL SET IT.
 # Just do export x="blah:$x" for the relevant paths.

@@ -1,20 +1,41 @@
 const { canonical } = require('./key-names.cjs');
 
 const bindingScopes = ['files', 'editor', 'terminal', 'video'];
-const directive = new RegExp(String.raw`^\s*#\s*yhwh-key\s+(\S+)\s+([a-z0-9][a-z0-9-]*)(?:\s+(${bindingScopes.join('|')}))?\s*$`);
+const declaration = new RegExp(String.raw`^\s*(\S+)\s+([a-z0-9][a-z0-9-]*)(?:\s+(${bindingScopes.join('|')}))?\s*$`);
+const directive = /^\s*#\s*yhwh-key\s+(.+)$/;
+const arrayStart = /^\s*(?:export[ \t]+|declare[ \t]+-a[ \t]+)?yhwh_keys=\(\s*(?:#.*)?$/;
+const arrayRow = /^\s*(?:'([^']*)'|"([^"`$\\]*)")\s*(?:#.*)?$/;
 const commandSource = (command, when = '') => `// command: ${command}\n${when ? `// when: ${when}\n` : ''}export default api => api.run('${command}');\n`;
 
-function readDirective(line) {
-  const parts = directive.exec(line);
+function readDeclaration(text) {
+  const parts = declaration.exec(text);
   if (!parts) return null;
   try { return [canonical(parts[1].replaceAll('+', '/')), parts[2], parts[3] || '']; }
   catch { return null; }
 }
 
+function* bindingLines(text) {
+  let inArray = false;
+  for (const line of text.split(/(?<=\n)/)) {
+    const part = line.trim();
+    const comment = directive.exec(part);
+    let fields = comment ? readDeclaration(comment[1]) : null;
+    if (!comment) {
+      if (inArray) {
+        if (part.startsWith(')')) inArray = false;
+        else {
+          const row = arrayRow.exec(part);
+          if (row) fields = readDeclaration(row[1] ?? row[2]);
+        }
+      } else if (arrayStart.test(part)) inArray = true;
+    }
+    yield [line, fields];
+  }
+}
+
 function parseBindings(text, filename) {
   const bindings = new Map();
-  for (const line of text.split(/\r?\n/)) {
-    const fields = readDirective(line);
+  for (const [, fields] of bindingLines(text)) {
     if (!fields) continue;
     const [combo, command, when] = fields;
     const disabled = command === 'off';
@@ -31,7 +52,7 @@ function updateBinding(text, value, action, command, when = '') {
       (action === 'bind' && (!/^[a-z0-9][a-z0-9-]*$/.test(command) || command === 'off')) ||
       (when !== '' && !bindingScopes.includes(when))) throw new Error('Invalid binding action.');
   const newline = text.includes('\r\n') ? '\r\n' : '\n';
-  let output = text.split(/(?<=\n)/).filter(line => readDirective(line)?.[0] !== combo).join('');
+  let output = [...bindingLines(text)].filter(([, fields]) => fields?.[0] !== combo).map(([line]) => line).join('');
   if (action === 'reset') return output;
   if (output && !output.endsWith('\n')) output += newline;
   const binding = [action === 'disable' ? 'off' : command, when].filter(Boolean).join(' ');

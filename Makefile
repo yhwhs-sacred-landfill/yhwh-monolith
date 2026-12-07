@@ -76,6 +76,7 @@ test: verify-deps
 	npm --prefix src/yhwh-obsidian test
 	$(MAKE) company-check
 ifeq ($(shell uname -s),Linux)
+	$(MAKE) shdi-check
 	$(MAKE) tty-check
 endif
 test-ui: build
@@ -222,6 +223,16 @@ tty: tty-deps
 	    "$(ROOT)/bin/shaddai" $(if $(OPEN),-- "$(OPEN)")
 tty-check: tty-deps
 	$(MAKE) -C lib/shaddai check
+
+.PHONY: shdi shdi-build shdi-check shdi-nix-shell
+shdi:
+	cd "$(WORKSPACE)" && "$(ROOT)/bin/shdi" $(if $(OPEN),-- "$(OPEN)")
+shdi-build:
+	$(MAKE) -C lib/shdi all
+shdi-check:
+	$(MAKE) -C lib/shdi check
+shdi-nix-shell:
+	nix-shell lib/shdi/shell.nix
 
 world chroot:
 ifneq ($(strip $(IX_HOME)),)
