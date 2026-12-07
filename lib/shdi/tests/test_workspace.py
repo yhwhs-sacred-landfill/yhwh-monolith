@@ -5,6 +5,7 @@ import pty
 import re
 import select
 import signal
+import subprocess
 from tempfile import TemporaryDirectory
 import termios
 import time
@@ -30,7 +31,8 @@ def screen_from_output(output):
             if not instruction:
                 break
             if instruction[3] == "H":
-                row, column = instruction[1].split(";")
+                row, _, column = instruction[1].partition(";")
+                row, column = row or "1", column or "1"
                 x, y = int(column) - 1, int(row) - 1
             i = instruction.end()
             continue
@@ -55,6 +57,7 @@ class Terminal:
         workspace = root / "workspace"
         workspace.mkdir()
         (workspace / "alpha-note.md").write_text("# Alpha\n", encoding="utf-8")
+        self.workspace = workspace
         self.pid, self.fd = pty.fork()
         if not self.pid:
             termios.tcsetwinsize(0, (ROWS, COLUMNS))
@@ -108,7 +111,16 @@ class Terminal:
     def close(self):
         if self.pid:
             os.kill(self.pid, signal.SIGTERM)
-            os.waitpid(self.pid, 0)
+            end = time.monotonic() + 2
+            while time.monotonic() < end:
+                waited, _ = os.waitpid(self.pid, os.WNOHANG)
+                if waited:
+                    self.pid = None
+                    break
+                time.sleep(0.02)
+            if self.pid:
+                os.kill(self.pid, signal.SIGKILL)
+                os.waitpid(self.pid, 0)
         os.close(self.fd)
 
 
@@ -132,11 +144,13 @@ class WorkspaceKeys(unittest.TestCase):
     def test_resize_focus_and_cycle_terminal(self):
         terminal = self.launch("yhwh_shell=/bin/sh\n")
         rows = terminal.wait_for(lambda rows: "│" in rows[5])
-        divider = rows[5].index("│")
+        divider = rows[5].rfind("│")
         terminal.send(b"\x1b[108;4u")  # Alt+Shift+L
-        terminal.wait_for(lambda rows: rows[5].find("│") > divider)
+        terminal.wait_for(lambda rows: rows[5].rfind("│") > divider)
 
-        terminal.send(b"\x1b[17~")  # F6 from the document focuses the terminal.
+        terminal.send(b"\x1b[17~")  # F6 wraps from the document to Files.
+        terminal.wait_for(lambda rows: shows(rows[12:-1], "▏"))
+        terminal.send(b"\x1b[17~")  # The terminal follows Files in the GUI.
         split = terminal_row(terminal.wait_for(lambda rows: terminal_row(rows) > 0))
         terminal.send(b"\x02")  # Ctrl+B maximizes the split terminal.
         terminal.wait_for(lambda rows: 0 <= terminal_row(rows) < split)
@@ -153,5 +167,38 @@ class WorkspaceKeys(unittest.TestCase):
         terminal.send(b"\x1b1")
         terminal.wait_for(lambda rows: shows(rows, "alpha-note.md"))
         terminal.send(b"\x1b2")
-        terminal.wait_for(lambda rows: not shows(rows, "alpha-note.md"))
+        rows = terminal.wait_for(lambda rows: not shows(rows, "alpha-note.md"))
+        logos = rows[-1].index("logos") + 1
+        terminal.send(f"\x1b[<0;{logos};{ROWS}M\x1b[<0;{logos};{ROWS}m".encode())
+        terminal.wait_for(lambda rows: shows(rows, "Run a shell command"))
+        terminal.send(b"\x1b")
+        terminal.wait_for(lambda rows: not shows(rows, "Run a shell command"))
         terminal.finish()
+
+    def test_open_edit_and_save_an_existing_document(self):
+        terminal = self.launch()
+        terminal.send(b"\x0f")  # Ctrl+O
+        terminal.wait_for(lambda rows: shows(rows, "Open file"))
+        terminal.send(b"alpha-note.md\r")
+        terminal.wait_for(lambda rows: shows(rows, "# Alpha") and shows(rows, "Ln 1, Col 1"))
+        terminal.send(b"\x1b[F revised\x13")  # End, type, and Ctrl+S.
+        terminal.wait_for(lambda rows: shows(rows, "Saved alpha-note.md"))
+        self.assertEqual((terminal.workspace / "alpha-note.md").read_text(), "# Alpha revised\n")
+        terminal.finish()
+
+    @unittest.skipIf(os.environ.get("SHDI_CHECK_PRESENTATION", "text") == "text", "FreeType is optional")
+    def test_default_pixel_preview_has_the_workspace_palette(self):
+        with TemporaryDirectory(prefix="shdi-preview.") as directory:
+            home = Path(directory)
+            snapshot = home / "preview.ppm"
+            environment = {**os.environ, "HOME": directory, "XDG_STATE_HOME": str(home / "state"),
+                           "YHWH_CONFIG_HOME": str(home / "config"), "YHWH_SYSTEM_CONFIG": str(home / "system"),
+                           "YHWH_USER_PREFIX": str(home / ".yhwh")}
+            environment.pop("yhwh_theme", None)
+            subprocess.run([LAUNCHER, "--snapshot", "60x24", "--ppm", snapshot], cwd=home,
+                           env=environment, capture_output=True, check=True, timeout=20)
+            magic, dimensions, depth, pixels = snapshot.read_bytes().split(b"\n", 3)
+            width, height = map(int, dimensions.split())
+            self.assertEqual((magic, depth, len(pixels)), (b"P6", b"255", width * height * 3))
+            colors = {pixels[index:index + 3] for index in range(0, len(pixels), 3)}
+            self.assertGreater(len(colors), 100)

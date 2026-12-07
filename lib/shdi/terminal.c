@@ -527,8 +527,8 @@ static bool process_directory(const ShdiTerminal *terminal, char *out, size_t si
     if (terminal->child <= 0) return false;
     char name[48];
     snprintf(name, sizeof(name), "/proc/%ld/cwd", (long)terminal->child);
-    ssize_t length = readlink(name, out, size - 1);
-    if (length < 1 || (size_t)length >= size - 1) return false;
+    ssize_t length = readlink(name, out, size);
+    if (length < 1 || (size_t)length >= size) return false;
     out[length] = 0;
     return out[0] == '/';
 #else
@@ -586,7 +586,7 @@ static bool send_navigation(ShdiTerminal *terminal)
         terminal->pending_directory[0] = 0;
         return true;
     }
-    int fd = open(terminal->navigation, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    int fd = open(terminal->navigation, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd < 0) return false;
     size_t length = strlen(directory) + 1;
     size_t written = 0;

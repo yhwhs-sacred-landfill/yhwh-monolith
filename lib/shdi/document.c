@@ -25,8 +25,8 @@ bool document_open(Document *document, const char *path, bool create)
     Document next = { .path = strdup(path), .view = LIVE_PREVIEW };
     if (!next.path)
         return false;
-    FILE *file = fopen(path, "rb");
-    if (!file) {
+    int fd = open(path, O_RDONLY | O_NONBLOCK);
+    if (fd < 0) {
         if (create && errno == ENOENT && (next.text = calloc(1, 1))) {
             next.capacity = 1;
             document_close(document);
@@ -34,6 +34,14 @@ bool document_open(Document *document, const char *path, bool create)
             return true;
         }
         free(next.path);
+        return false;
+    }
+    FILE *file = fdopen(fd, "rb");
+    if (!file) {
+        int error = errno;
+        close(fd);
+        free(next.path);
+        errno = error;
         return false;
     }
     if (fstat(fileno(file), &next.version) || !S_ISREG(next.version.st_mode)) {
@@ -114,6 +122,7 @@ bool document_save(Document *document, const char *path, bool force)
     int fd = mkstemp(temp);
     bool okay = fd >= 0;
     int error = errno;
+    struct stat version;
     if (okay) {
         if (exists && fchmod(fd, current.st_mode & 0777) < 0)
             okay = false;
@@ -126,7 +135,7 @@ bool document_save(Document *document, const char *path, bool force)
             else
                 written += (size_t)n;
         }
-        if (okay && (fsync(fd) || fstat(fd, &document->version)))
+        if (okay && (fsync(fd) || fstat(fd, &version)))
             okay = false;
         error = errno;
         if (close(fd) && okay) {
@@ -150,6 +159,7 @@ bool document_save(Document *document, const char *path, bool force)
     if (okay) {
         free(document->path);
         document->path = new_path;
+        document->version = version;
         document->modified = false;
         document->exists = true;
     } else {

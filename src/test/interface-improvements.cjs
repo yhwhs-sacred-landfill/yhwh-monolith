@@ -105,7 +105,7 @@ module.exports = async function ({ app, page, run, open, directory, artifacts })
     await page.keyboard.press(chord);
     assert.equal(await video.evaluate(element => element.currentTime), expected, chord);
   }
-  await page.keyboard.press('Shift+Slash');
+  await page.keyboard.press('Control+Shift+Slash');
   await page.getByRole('button', { name: 'Help rebinding recently triggered key combos' }).click();
   await page.locator('[data-recent-list]').getByRole('button', { name: /Alt\+Right.*Seek forward 10 seconds/ }).click();
   assert.equal(await page.locator('[data-when]').inputValue(), 'video');

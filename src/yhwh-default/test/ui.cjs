@@ -961,7 +961,15 @@ process.stdin.on('data', chunk => {
     assert.equal(await page.locator('#eternal-agent').textContent(), 'Codex');
     assert.match(await page.locator('#eternal-mode').textContent(), /^(Genesis|Samuel)$/);
     const shellDialog = page.locator('#dialog');
-    await page.keyboard.press('?');
+    const codexAnswered = answer => page.waitForFunction(answer => {
+      const buffer = window.YHWH.active().eternalSession?.terminal.buffer.active;
+      return buffer && Array.from({ length: buffer.length }, (_, index) =>
+        buffer.getLine(index).translateToString(true)).includes(answer);
+    }, `CODEX FIXTURE ANSWER: ${answer}`);
+    await page.keyboard.press('Shift+Slash');
+    await page.keyboard.press('Enter');
+    await codexAnswered('?');
+    await page.keyboard.press('Control+Shift+Slash');
     await shellDialog.getByRole('heading', { name: 'Keyboard shortcuts' }).waitFor();
     await shellDialog.getByRole('button', { name: /Configure (hot)?keys/i }).click();
     await shellDialog.getByRole('heading', { name: 'Hotkeys', exact: true }).waitFor();
@@ -985,10 +993,7 @@ process.stdin.on('data', chunk => {
     await page.keyboard.press('/');
     await filter.pressSequentially('status');
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => {
-      const buffer = window.YHWH.active().eternalSession?.terminal.buffer.active;
-      return buffer && Array.from({ length: buffer.length }, (_, i) => buffer.getLine(i).translateToString(true)).join('\n').includes('CODEX FIXTURE ANSWER: /status');
-    });
+    await codexAnswered('/status');
     await page.keyboard.press('Control+l');
     await page.waitForFunction(() => {
       const buffer = window.YHWH.active().eternalSession?.terminal.buffer.active;
@@ -1010,11 +1015,17 @@ process.stdin.on('data', chunk => {
     assert.equal(await page.evaluate(() => window.YHWH.active().eternalSession.id), eternalId);
     await page.waitForFunction(() => document.activeElement.matches('#terminal-eternal .xterm-helper-textarea'));
     await page.keyboard.type('Hello Abe');
+    await page.keyboard.press('Shift+Slash');
+    await page.keyboard.press('Control+Slash');
+    await filter.waitFor();
+    await shellDialog.getByRole('button', { name: 'Close dialog' }).click();
+    await eternalInput.focus();
+    await page.keyboard.press('Control+Shift+Slash');
+    await shellDialog.getByRole('heading', { name: 'Keyboard shortcuts' }).waitFor();
+    await shellDialog.getByRole('button', { name: 'Close dialog' }).click();
+    await eternalInput.focus();
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => {
-      const buffer = window.YHWH.active().eternalSession?.terminal.buffer.active;
-      return buffer && Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index).translateToString(true)).join('\n').includes('CODEX FIXTURE ANSWER: Hello Abe');
-    });
+    await codexAnswered('Hello Abe?');
     await page.screenshot({ path: path.join(artifacts, '09-conversation.png') });
     await page.keyboard.type('exit');
     await page.keyboard.press('Enter');

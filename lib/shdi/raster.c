@@ -76,31 +76,59 @@ static bool add_font(ShdiRaster *raster, const char *font)
     return true;
 }
 
-static void host_fonts(ShdiRaster *raster, const char *preferred)
+static bool add_bundled_font(ShdiRaster *raster, const char *relative)
 {
-    /* The optional host utility supplies Unicode fallback fonts in preference order. */
-    FILE *matches = popen("fc-match -s -f '%{file}\\n' monospace 2>/dev/null", "r");
-    if (matches) {
-        char *filename = NULL;
-        size_t capacity = 0;
-        while (raster->face_count < FACE_LIMIT && getline(&filename, &capacity, matches) >= 0) {
-            filename[strcspn(filename, "\r\n")] = '\0';
-            if (!preferred || strcmp(filename, preferred))
-                add_font(raster, filename);
-        }
-        free(filename);
-        pclose(matches);
-    }
-    if (raster->face_count)
-        return;
+    const char *root = getenv("YHWH_RUNTIME_ROOT");
+    if (!root || !*root)
+        root = getenv("YHWH_HOME");
+    if (!root || !*root)
+        return false;
+    size_t n = strlen(root) + strlen(relative) + 1;
+    char *filename = malloc(n);
+    if (!filename)
+        return false;
+    snprintf(filename, n, "%s%s", root, relative);
+    bool okay = add_font(raster, filename);
+    free(filename);
+    return okay;
+}
+
+static void host_fonts(ShdiRaster *raster)
+{
     static const char *const fallbacks[] = {
+        "/run/current-system/sw/share/fonts/truetype/NotoSansMono[wdth,wght].ttf",
+        "/run/current-system/sw/share/fonts/truetype/DejaVuSansMono.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
         "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
         "/System/Library/Fonts/Menlo.ttc",
     };
-    for (size_t i = 0; i < sizeof fallbacks / sizeof fallbacks[0]; i++)
-        if (add_font(raster, fallbacks[i]))
-            break;
+    for (size_t i = 0; !raster->face_count && i < sizeof fallbacks / sizeof fallbacks[0]; i++)
+        add_font(raster, fallbacks[i]);
+    if (!raster->face_count)
+        add_bundled_font(raster, "/share/yhwh/fonts/mono-for-yhwh.woff2");
+    if (!raster->face_count) {
+        FILE *matches = popen("fc-match -f '%{file}\\n' monospace 2>/dev/null", "r");
+        if (matches) {
+            char *filename = NULL;
+            size_t capacity = 0;
+            if (getline(&filename, &capacity, matches) >= 0) {
+                filename[strcspn(filename, "\r\n")] = '\0';
+                add_font(raster, filename);
+            }
+            free(filename);
+            pclose(matches);
+        }
+    }
+    /* Prefer known local assets so a recording never has to rescan system fonts. */
+    add_bundled_font(raster, "/share/yhwh/assets/Phoenician.ttf");
+    add_bundled_font(raster, "/share/yhwh/fonts/yhwh-han.woff2");
+    add_bundled_font(raster, "/share/yhwh/fonts/hebrew-david.ttf");
+    add_bundled_font(raster, "/share/yhwh/fonts/noto-sans-cuneiform-regular.ttf");
+    add_bundled_font(raster, "/share/yhwh/fonts/arabic-amiri-regular.ttf");
+    add_font(raster, "/run/current-system/sw/share/fonts/truetype/NotoSansSymbols[wght].ttf");
+    add_font(raster, "/run/current-system/sw/share/fonts/truetype/NotoSansSymbols2-Regular.ttf");
+    add_font(raster, "/run/current-system/sw/share/fonts/truetype/DejaVuSans.ttf");
+    add_font(raster, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
 }
 
 static int ceil_px(FT_Pos value)
@@ -134,7 +162,7 @@ static ShdiRaster *raster_new(const char *font, int pixels)
         errno = ENOENT;
         return NULL;
     }
-    host_fonts(raster, font);
+    host_fonts(raster);
     if (!raster->face_count) {
         shdi_raster_close(raster);
         errno = ENOENT;
@@ -203,8 +231,10 @@ static void console_signal(int signal)
     int error = errno;
     const char event = signal == SIGUSR1 ? 'r' : 'a';
     int fd = console_signal_fd;
-    if (fd >= 0)
-        (void)write(fd, &event, 1);
+    if (fd >= 0) {
+        ssize_t queued = write(fd, &event, 1);
+        (void)queued;
+    }
     errno = error;
 }
 
@@ -446,6 +476,8 @@ static const Glyph *cached_glyph(ShdiRaster *raster, wchar_t code, unsigned styl
     free(glyph->alpha);
     *glyph = (Glyph){ .code = code, .style = style, .loaded = true };
     FT_GlyphSlot slot = load_glyph(raster, code, style);
+    if (!slot && code == 0xff0b)
+        slot = load_glyph(raster, L'+', style);
     if (!slot && code > 127 && wcwidth(code) != 0)
         slot = load_glyph(raster, '?', style);
     if (!slot)
@@ -524,6 +556,38 @@ static void paint_glyph(ShdiRaster *raster, const Glyph *glyph, Rect cell, uint3
     }
 }
 
+static void paint_braille(ShdiRaster *raster, Rect cell, unsigned dots, uint32_t ink)
+{
+    static const unsigned masks[4][2] = {{1, 8}, {2, 16}, {4, 32}, {64, 128}};
+    /* Draw the Wadi grid identically even when the font lacks Braille. */
+    int radius = cell.w * 3;
+    if (radius > cell.h * 3 / 2)
+        radius = cell.h * 3 / 2;
+    int inner = radius > 8 ? (radius - 8) * (radius - 8) : 0;
+    int outer = (radius + 8) * (radius + 8);
+    for (int row = 0; row < 4; row++) {
+        for (int col = 0; col < 2; col++) {
+            if (!(dots & masks[row][col]))
+                continue;
+            int cx = (col * 2 + 1) * cell.w * 4;
+            int cy = (row * 2 + 1) * cell.h * 2;
+            int left = (cx - radius - 8) / 16, top = (cy - radius - 8) / 16;
+            int right = (cx + radius + 8) / 16, bottom = (cy + radius + 8) / 16;
+            for (int y = top < 0 ? 0 : top; y <= bottom && y < cell.h; y++) {
+                int dy = y * 16 + 8 - cy;
+                for (int x = left < 0 ? 0 : left; x <= right && x < cell.w; x++) {
+                    int dx = x * 16 + 8 - cx, distance = dx * dx + dy * dy;
+                    if (distance < outer) {
+                        unsigned alpha = distance <= inner ? 255 : 255 * (outer - distance) / (outer - inner);
+                        uint32_t *pixel = raster->image + (size_t)(cell.y + y) * raster->width + cell.x + x;
+                        *pixel = blend(*pixel, ink, alpha);
+                    }
+                }
+            }
+        }
+    }
+}
+
 static void paint_cell(ShdiRaster *raster, const Cell *cell, int x, int y)
 {
     if (!cell->width)
@@ -536,9 +600,13 @@ static void paint_cell(ShdiRaster *raster, const Cell *cell, int x, int y)
         raster->cell_height,
     };
     uint32_t ink = cell->ink.attrs & INK_DIM ? blend(cell->ink.bg, cell->ink.fg, 145) : cell->ink.fg;
-    for (unsigned i = 0; i < 4 && cell->text[i]; i++)
-        if (cell->text[i] != L' ')
-            paint_glyph(raster, cached_glyph(raster, cell->text[i], cell->ink.attrs), area, ink, i > 0);
+    for (unsigned i = 0; i < 4 && cell->text[i]; i++) {
+        wchar_t code = cell->text[i];
+        if (code >= 0x2800 && code <= 0x28ff)
+            paint_braille(raster, area, (unsigned)code - 0x2800, ink);
+        else if (code != L' ')
+            paint_glyph(raster, cached_glyph(raster, code, cell->ink.attrs), area, ink, i > 0);
+    }
     if (cell->ink.attrs & INK_UNDERLINE)
         fill(raster, area.x, area.y + area.h - 2, area.w, 1, ink);
     if (cell->ink.attrs & INK_STRIKE)

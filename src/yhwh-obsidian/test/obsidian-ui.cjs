@@ -174,7 +174,7 @@ const { spawnSync } = require('node:child_process');
     await emailModal.getByRole('button', { name: 'Mail settings', exact: true }).waitFor();
     await page.keyboard.press('Alt+BracketLeft');
     await emailModal.getByRole('button', { name: 'Mail settings', exact: true }).waitFor({ state: 'hidden' });
-    await page.keyboard.press('Shift+Slash');
+    await page.keyboard.press('Control+Shift+Slash');
     await page.getByText('Help rebinding recently triggered key combos', { exact: true }).click();
     const inboxBinding = page.locator('details .setting-item').filter({ hasText: 'F8 · Inbox' });
     await inboxBinding.getByText('User binding', { exact: false }).waitFor();

@@ -23,7 +23,7 @@
 
 Open the directory where you want the agent to work and choose **Talk to YHWH** on Welcome or **Eternal** in the terminal menu or command palette. You can switch among Terminal, Initial, and Eternal while the shell and agent keep running.
 
-Press `?` at an empty prompt to see the YHWH bindings and open the key editor. Press `/` at an empty prompt, or use **Commands** in Eternal. `/name` builds a skill in the chosen agent's discovery directory and opens its `SKILL.md`. `/place` opens the ordinary directory and prefix creator. The agent supplies its own slash commands, sign-in, and history.
+Press `Ctrl+?` (`Ctrl+Shift+/`) to see the YHWH bindings and open the key editor. Open the slash menu with `Ctrl+/`, `/` at an empty prompt, or **Commands** in Eternal. `/name` builds a skill in the chosen agent's discovery directory and opens its `SKILL.md`. `/place` opens the ordinary directory and prefix creator. The agent supplies its own slash commands, sign-in, and history.
 
 **Settings → Eternal** and Unix prefix settings files control new sessions. The defaults are:
 

@@ -98,8 +98,8 @@ the editing route for those files.
 when the host delivers the combination. Search by command or shortcut. Use **+**
 to add a combination, select an existing key to edit it, or use **×** to
 disable it. **Capture key** looks up a combination directly. Escape exits
-capture. **Restore inherited** removes your override. Press `?` in Files,
-in the video player, or at an empty Eternal prompt for the shortcut guide.
+capture. **Restore inherited** removes your override. Press **Ctrl+?**
+(**Ctrl+Shift+/**) for the shortcut guide where the host delivers that chord.
 **Help rebinding recently triggered key combos** opens the latest chords
 and the full session history. Select an entry to edit that chord in Hotkeys.
 The history clears when the interface closes. Changes use the same directives

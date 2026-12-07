@@ -13,8 +13,13 @@ char *path_join(const char *dir, const char *name)
 {
     if (name[0] == '/')
         return strdup(name);
+    if (!strcmp(name, ".") || !*name)
+        return strdup(dir);
+    if (!strcmp(name, ".."))
+        return path_parent(dir);
     char *path = NULL;
-    return asprintf(&path, "%s%s%s", dir, dir[strlen(dir) - 1] == '/' ? "" : "/", name) < 0 ? NULL : path;
+    size_t length = strlen(dir);
+    return asprintf(&path, "%s%s%s", dir, !length || dir[length - 1] == '/' ? "" : "/", name) < 0 ? NULL : path;
 }
 
 const char *path_leaf(const char *path)
@@ -110,6 +115,11 @@ static int entry_order(const void *first, const void *second)
     return strverscmp(a->name, b->name);
 }
 
+static int path_order(const void *first, const void *second)
+{
+    return strcmp(*(const char *const *)first, *(const char *const *)second);
+}
+
 static bool scan(Browser *target, const char *dir, unsigned depth)
 {
     DIR *directory = opendir(dir);
@@ -158,7 +168,13 @@ bool browser_read(Browser *browser)
     Browser saved = { .entries = browser->entries, .capacity = browser->capacity, .count = browser->count };
     browser->entries = NULL;
     browser->count = browser->capacity = 0;
-    if (!scan(browser, browser->cwd, 0)) {
+    bool ready = true;
+    if (!browser->filter[0] && strcmp(browser->cwd, "/") && strcmp(browser->cwd, browser->root)) {
+        Entry parent = { .name = strdup(".."), .path = path_parent(browser->cwd), .directory = true };
+        ready = parent.name && parent.path && append(browser, parent);
+        if (!ready) { free(parent.name); free(parent.path); }
+    }
+    if (!ready || !scan(browser, browser->cwd, 0)) {
         free_entries(browser);
         browser->entries = saved.entries;
         browser->count = saved.count;
@@ -174,12 +190,16 @@ bool browser_read(Browser *browser)
             }
         }
     }
-    size_t previous = 0;
-    for (size_t i = 0; i < browser->count && previous < saved.count; i++) {
-        while (previous < saved.count && strcmp(saved.entries[previous].path, browser->entries[i].path))
-            previous++;
-        if (previous < saved.count)
-            browser->entries[i].selected = saved.entries[previous++].selected;
+    size_t selected_count = 0;
+    for (size_t i = 0; i < saved.count; i++) selected_count += saved.entries[i].selected;
+    const char **paths = selected_count ? malloc(selected_count * sizeof *paths) : NULL;
+    if (paths) {
+        size_t at = 0;
+        for (size_t i = 0; i < saved.count; i++) if (saved.entries[i].selected) paths[at++] = saved.entries[i].path;
+        qsort(paths, selected_count, sizeof *paths, path_order);
+        for (size_t i = 0; i < browser->count; i++)
+            browser->entries[i].selected = bsearch(&browser->entries[i].path, paths, selected_count, sizeof *paths, path_order) != NULL;
+        free(paths);
     }
     if (browser->selection >= browser->count)
         browser->selection = browser->count ? browser->count - 1 : 0;
@@ -258,7 +278,7 @@ bool browser_history(Browser *browser, int direction)
 bool browser_expand(Browser *browser, size_t index, bool expanded)
 {
     Entry *entry = browser_entry(browser, index);
-    if (!entry || !entry->directory)
+    if (!entry || !entry->directory || !strcmp(entry->name, ".."))
         return false;
     size_t i = strings_find(&browser->expanded, entry->path);
     if (expanded && i == browser->expanded.count) {

@@ -5,6 +5,7 @@
 #include "content.h"
 #include "document.h"
 #include "files.h"
+#include "record.h"
 #include "screen.h"
 #include "terminal.h"
 #include <sys/types.h>
@@ -28,7 +29,7 @@ typedef struct {
     Pane focus, expanded, recent[3];
     bool files, terminal, zoomed, restore_files, restore_terminal, songs;
     int files_width, terminal_height, last_click;
-    char *editor_path, *shell_sync;
+    char *shell_sync;
     int64_t sync_until;
     size_t selection_start;
     bool selection_active;
@@ -51,10 +52,12 @@ typedef struct {
     Tab *tabs[TAB_LIMIT], *recently_closed;
     size_t count, current;
     struct shdi_content *player;
+    ShdiRecorder *recorder;
+    const char *font;
     char *root;
     Strings clipboard;
     char *text_clipboard;
-    bool cut, light, developer, running, dirty, snapshot, pasting;
+    bool cut, light, developer, running, dirty, snapshot, pasting, recording;
     int edition, resize_cells_x, resize_cells_y;
     int drag, drag_tab, drag_target;
     Rect rail, files, main, term, file_rows, editor_rows, media_rows, shell_rows, song_seek;
@@ -68,6 +71,7 @@ typedef struct {
     size_t entry_at;
     int64_t notice_until;
     pid_t job;
+    Tab *initial_job;
     int job_fd;
     size_t job_length;
     char job_output[4096], job_title[96];

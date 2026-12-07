@@ -22,7 +22,7 @@ typedef struct {
 
 typedef struct {
     int cols, rows, cursor_x, cursor_y;
-    bool cursor, redraw, linux_colors;
+    bool cursor, redraw, linux_colors, raster;
     Cell *cells, *last;
 } Screen;
 

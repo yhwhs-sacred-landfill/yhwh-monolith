@@ -77,6 +77,8 @@ def install():
                 codes.append(ord(name.upper()))
             if name == "backtick" and flags & 1:
                 codes.append(ord("~"))
+            if name == "slash" and flags & 1:
+                codes.append(ord("?"))
             assign(name, [seq for code in codes for seq in (f"\x1b[{code};{number}u", f"\x1b[27;{number};{code}~")],
                    extended=name in {"enter", "tab", "backspace", "h", "i", "m", "bracketleft"} and "ctrl" in mods)
         for letter, name in CURSOR_KEYS.items():

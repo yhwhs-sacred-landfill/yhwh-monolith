@@ -2010,6 +2010,7 @@ class Workspace:
         shortcut("toggle-focus-area", "Expand or restore focus area")
         shortcut("shell_palette", "Search workspace commands from any pane")
         shortcut("slash-commands", "Show /name and /place")
+        shortcut("shortcut-guide", "Show keyboard shortcuts")
         shortcut("hotkeys", "Find and edit hotkeys")
         shortcut("run_program", "Run a program in the focused pane")
         shortcut("close_shell", "Close the program or shell tab")
@@ -4214,8 +4215,6 @@ class Workspace:
         ):
             if combination := stroke(combo):
                 default_key(combination, file_focus, lambda event, run=handler: run(), label, command)
-        default_key(("?",), (browsing | video | reading) & ~answering & ~helping,
-                    lambda event: self.keyboard_help(), "Keyboard help", "shortcut-guide")
         default_key(("escape", "home"), file_focus, lambda event: self.go_home(), "Home", "home")
         for key, action in (("c-c", partial(self.browser.copy, cut=False)), ("c-x", partial(self.browser.copy, cut=True)),
                             ("c-v", self.browser.paste)):

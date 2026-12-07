@@ -9,7 +9,6 @@ const defaults = path.join(root, 'etc/keys');
 // Upgrade only byte-for-byte copies of retired defaults.
 // Custom modules, masks, executable programs and symlinks remain user-owned.
 const retiredDefaults = Object.fromEntries([
-  ['shift/slash.js', 'hotkeys', "'hotkeys'"],
   ['ctrl/1.js', 'tab-1', "api.keyContext === 'files' ? 'files-view-icons' : 'tab-1'"],
   ['ctrl/2.js', 'tab-2', "api.keyContext === 'files' ? 'files-view-list' : 'tab-2'"],
   ['alt/1.js', 'focus-files', "'focus-files'"],
@@ -27,6 +26,7 @@ const retiredDefaults = Object.fromEntries([
 ].map(([name, command, action]) => [name, `// command: ${command}\nexport default api => api.run(${action});\n`]));
 
 const replacedDefaults = {
+  'shift/slash.js': [commandSource('hotkeys'), commandSource('shortcut-guide')],
   'ctrl/b.js': commandSource('toggle-terminal'),
   'ctrl/h.js': commandSource('toggle-hidden', 'files'),
   'ctrl/l.js': commandSource('location'),

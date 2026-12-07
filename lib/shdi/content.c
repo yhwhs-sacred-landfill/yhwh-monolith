@@ -4,6 +4,7 @@
 #include "content.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -12,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -60,6 +62,17 @@ struct playback {
     unsigned char frame[FRAME_BYTES], next_frame[FRAME_BYTES];
 };
 
+struct viewer {
+    char *path, *query, *search_text;
+    char search_notice[256];
+    int fd, search_fd, width, height, page, loading_page, zoom, rotation;
+    int pan_x, pan_y;
+    pid_t decoder, search_child;
+    unsigned char *image, *incoming;
+    size_t used, capacity, search_used, search_capacity;
+    bool search_ready;
+};
+
 struct shdi_content {
     char *root, *welcome_heading, *welcome_title, *welcome_body;
     char *footer, *dawkins_footer, *nietzsche_footer, *exodus_footer, *video_path;
@@ -70,11 +83,12 @@ struct shdi_content {
         char *id, *welcome, *lines;
     } *editions;
     size_t edition_count;
-    char state_dir[PATH_MAX], status[512], mode[24];
+    char state_dir[PATH_MAX], status[512], mode[24], catalog_mode[24];
+    off_t receipt_size;
     struct letter *letters;
     struct track *tracks;
     size_t letter_count, track_count, mode_track_count;
-    bool developer, catalog, dirty, pending, full_video, cuneiform, mail_settings;
+    bool developer, catalog, dirty, pending, full_video, cuneiform, mail_settings, music_only;
     time_t blocked_at;
     enum shdi_content_view view, previous;
     enum repeat_mode repeat;
@@ -88,6 +102,7 @@ struct shdi_content {
     } active_milestones, action_milestones, read_milestones;
     double last_input, last_tick;
     struct playback player;
+    struct viewer viewer;
 };
 
 static size_t min_size(size_t a, size_t b)
@@ -220,10 +235,9 @@ static bool json_file(struct json *json, const char *root, const char *relative)
         return false;
     }
     json->text = calloc((size_t)size + 1, 1);
-    if (json->text)
-        (void)fread(json->text, 1, (size_t)size, file);
+    bool copied = json->text && fread(json->text, 1, (size_t)size, file) == (size_t)size;
     fclose(file);
-    if (json->text && json_read(json, 0))
+    if (copied && json_read(json, 0))
         return true;
     json_free(json);
     return false;
@@ -433,7 +447,7 @@ static void add_track(struct shdi_content *content, const struct json *json, siz
         .path = json_string(json, i, "song")
     };
     char *asset = json_string(json, i, "asset");
-    if (asset && !strchr(asset, '/')) {
+    if (asset && *asset && !strchr(asset, '/') && strcmp(asset, ".") && strcmp(asset, "..")) {
         size_t size = strlen(content->root) + strlen(asset) + sizeof "/share/yhwh/assets/songs/";
         free(track.path);
         track.path = malloc(size);
@@ -442,6 +456,10 @@ static void add_track(struct shdi_content *content, const struct json *json, siz
         track.video = true;
     }
     free(asset);
+    if (track.path && !track.video && strncmp(track.path, "https://", 8) && strncmp(track.path, "http://", 7)) {
+        free(track.path);
+        track.path = NULL;
+    }
     if (track.path && !track.video) {
         const char *offset = strstr(track.path, "&t=");
         if (!offset)
@@ -607,10 +625,15 @@ static void record_mail(struct shdi_content *content, const char *event, long va
     if (len < 0 || len >= (int)sizeof line ||
         snprintf(path, sizeof path, "%s/inbox", content->state_dir) >= (int)sizeof path)
         return;
-    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0600);
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
     if (fd >= 0) {
-        ssize_t written = write(fd, line, (size_t)len);
-        (void)written;
+        struct stat info;
+        if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode)) {
+            ssize_t written;
+            do {
+                written = write(fd, line, (size_t)len);
+            } while (written < 0 && errno == EINTR);
+        }
         close(fd);
     }
 }
@@ -632,9 +655,29 @@ static void load_receipts(struct shdi_content *content)
     char path[PATH_MAX];
     if (snprintf(path, sizeof path, "%s/inbox", content->state_dir) >= (int)sizeof path)
         return;
-    FILE *file = fopen(path, "r");
-    if (!file)
+    struct stat state_info;
+    if (lstat(path, &state_info) != 0 || !S_ISREG(state_info.st_mode) ||
+        state_info.st_size == content->receipt_size)
         return;
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0)
+        return;
+    FILE *file = fstat(fd, &state_info) == 0 && S_ISREG(state_info.st_mode) ? fdopen(fd, "r") : NULL;
+    if (!file) {
+        close(fd);
+        return;
+    }
+    content->receipt_size = state_info.st_size;
+    content->last_delivery = 0;
+    content->blocked_at = 0;
+    content->used_features = content->actions = content->reads = 0;
+    content->active_seconds %= 30;
+    content->pending = false;
+    for (size_t i = 0; i < content->letter_count; ++i) {
+        content->letters[i].received = 0;
+        content->letters[i].read = false;
+        content->letters[i].received_to[0] = 0;
+    }
     char row[512], event[32], id[256], recipient[24];
     long value;
     while (fgets(row, sizeof row, file)) {
@@ -729,11 +772,14 @@ static void earn_mail(struct shdi_content *content)
 
 void shdi_content_activity(struct shdi_content *content, const char *feature)
 {
-    if (!content)
+    if (!content || content->music_only)
         return;
     content->last_input = clock_seconds();
     if (!feature)
         return;
+    if (!strcmp(feature, "files"))
+        feature = "open";
+    load_receipts(content);
     static const char *const features[] = {"open", "save", "terminal", "places", "tabs", "inbox", "songs"};
     static const char *const related[] = {"house", "bread", "inspect", "seed", "covenant", NULL, NULL};
     const char *preferred = NULL;
@@ -810,6 +856,9 @@ static void stop_decoder(struct playback *player)
     player->frame_used = 0;
 }
 
+static bool viewer_tick(struct shdi_content *content);
+static void viewer_reset(struct viewer *viewer);
+
 static void stop_player(struct playback *player)
 {
     stop_decoder(player);
@@ -853,6 +902,7 @@ static void start_decoder(struct playback *player, double at)
         close(pipefd[1]);
         quiet_stdio(STDOUT_FILENO);
         execlp("ffmpeg", "ffmpeg", "-nostdin", "-v", "error", "-filter_threads", "1",
+               "-protocol_whitelist", "file,pipe",
                "-readrate", speed, "-ss", seek, "-i", player->path, "-an", "-sn", "-dn",
                "-vf", "fps=8,scale=64:36:force_original_aspect_ratio=decrease,pad=64:36:(ow-iw)/2:(oh-ih)/2",
                "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1", (char *)NULL);
@@ -886,6 +936,7 @@ static bool start_player(struct shdi_content *content, const char *path, int tra
         return false;
     }
     char offset[64];
+    bool remote = !strncmp(copy, "https://", 8) || !strncmp(copy, "http://", 7);
     snprintf(offset, sizeof offset, "--start=%.0f", at);
     pid_t pid = fork();
     if (pid == 0) {
@@ -898,7 +949,8 @@ static bool start_player(struct shdi_content *content, const char *path, int tra
         quiet_stdio(-1);
         execlp("mpv", "mpv", "--no-config", "--no-load-scripts", "--no-autoload-files",
                "--no-terminal", video ? "--vo=null" : "--vid=no", "--audio-display=no", "--input-ipc-client=fd://3",
-               "--ytdl-format=bestaudio/best", offset, "--", copy, (char *)NULL);
+               remote ? "--ytdl=yes" : "--ytdl=no", remote ? "--access-references=yes" : "--access-references=no",
+               "--load-unsafe-playlists=no", "--ytdl-format=bestaudio/best", offset, "--", copy, (char *)NULL);
         _exit(127);
     }
     close(pair[1]);
@@ -1087,8 +1139,13 @@ bool shdi_content_tick(struct shdi_content *content)
     if (!content)
         return false;
     double now = clock_seconds();
-    if (now - content->last_tick >= 1.0) {
+    if (!content->music_only && now - content->last_tick >= 1.0) {
         content->last_tick = now;
+        if (content->view == SHDI_CONTENT_INBOX) {
+            off_t receipt_size = content->receipt_size;
+            load_receipts(content);
+            content->dirty |= receipt_size != content->receipt_size;
+        }
         if (now - content->last_input < 45.0 && !content->catalog) {
             ++content->active_seconds;
             if (content->active_seconds % 30 == 0)
@@ -1099,7 +1156,7 @@ bool shdi_content_tick(struct shdi_content *content)
         deliver_mail(content, NULL);
     }
     struct playback *player = &content->player;
-    bool changed = content->dirty;
+    bool changed = viewer_tick(content) || content->dirty;
     content->dirty = false;
     if (player->pid <= 0)
         return changed;
@@ -1142,8 +1199,18 @@ bool shdi_content_tick(struct shdi_content *content)
 
 static bool inbox_visible(const struct shdi_content *content, const struct letter *letter)
 {
-    return content->catalog ?
-        (!letter->level || !strcmp(content->mode, letter->level)) : letter->received != 0;
+    if (!content->catalog)
+        return letter->received != 0;
+    const char *mode = content->catalog_mode;
+    if (!strcmp(mode, "dawkins"))
+        return false;
+    if (!strcmp(mode, "nietzsche"))
+        return !strcmp(letter->id, "inspect");
+    if (letter->level)
+        return !strcmp(mode, letter->level);
+    if (!strcmp(mode, "samuel") || !strcmp(mode, "exodus"))
+        return letter->after_block > 0 || !strncmp(letter->id, "try-", 4);
+    return true;
 }
 
 static int inbox_count(const struct shdi_content *content)
@@ -1191,11 +1258,12 @@ static int song_index(const struct shdi_content *content, int index)
 
 static const char *mode_name(const struct shdi_content *content)
 {
-    if (!strcmp(content->mode, "exodus"))
+    const char *mode = content->catalog ? content->catalog_mode : content->mode;
+    if (!strcmp(mode, "exodus"))
         return "Mo";
-    if (!strcmp(content->mode, "samuel"))
+    if (!strcmp(mode, "samuel"))
         return "Dave";
-    if (!strcmp(content->mode, "yue"))
+    if (!strcmp(mode, "yue"))
         return "Josh";
     return "Abe";
 }
@@ -1255,6 +1323,15 @@ static int body_wrap(void *context, shdi_content_text draw, int y, int x, int wi
         ++number;
     }
     return number;
+}
+
+static bool viewer_action(struct shdi_content *content, const char *action);
+static void render_viewer(struct shdi_content *content, void *context, shdi_content_text draw);
+static bool viewer_open(struct shdi_content *content, enum shdi_content_view view, const char *path);
+
+static bool viewer_active(enum shdi_content_view view)
+{
+    return view == SHDI_CONTENT_IMAGE || view == SHDI_CONTENT_PDF;
 }
 
 static bool spawn_opener(const char *target)
@@ -1335,6 +1412,8 @@ static void restore_view(struct shdi_content *content)
 {
     if (content->view == SHDI_CONTENT_VIDEO)
         stop_player(&content->player);
+    if (viewer_active(content->view))
+        viewer_reset(&content->viewer);
     content->view = content->previous;
     content->previous = SHDI_CONTENT_WELCOME;
     content->full_video = false;
@@ -1344,7 +1423,9 @@ bool shdi_content_open(struct shdi_content *content, enum shdi_content_view view
 {
     if (!content)
         return false;
-    if (view == content->view && view != SHDI_CONTENT_VIDEO)
+    if (view == SHDI_CONTENT_INBOX)
+        load_receipts(content);
+    if (view == content->view && view != SHDI_CONTENT_VIDEO && !viewer_active(view))
         return true;
     if (view == SHDI_CONTENT_VIDEO) {
         if (!path || !play_video(content, path, -1, 0))
@@ -1352,7 +1433,14 @@ bool shdi_content_open(struct shdi_content *content, enum shdi_content_view view
     } else if (content->view == SHDI_CONTENT_VIDEO && content->player.video) {
         pause_player(&content->player, true);
     }
-    content->previous = content->view;
+    if (viewer_active(view)) {
+        if (!path || !viewer_open(content, view, path))
+            return false;
+    } else if (viewer_active(content->view)) {
+        viewer_reset(&content->viewer);
+    }
+    if (content->view != view)
+        content->previous = content->view;
     content->view = view;
     content->selected = content->top = content->scroll = 0;
     content->detail = -1;
@@ -1363,7 +1451,7 @@ bool shdi_content_open(struct shdi_content *content, enum shdi_content_view view
         shdi_content_activity(content, "inbox");
     if (view == SHDI_CONTENT_SONGS)
         shdi_content_activity(content, "songs");
-    if (view == SHDI_CONTENT_VIDEO)
+    if (view == SHDI_CONTENT_VIDEO || viewer_active(view))
         shdi_content_activity(content, "open");
     return true;
 }
@@ -1375,7 +1463,8 @@ enum shdi_content_view shdi_content_active_view(const struct shdi_content *conte
 
 bool shdi_content_fullscreen(const struct shdi_content *content)
 {
-    return content && content->view == SHDI_CONTENT_VIDEO && content->full_video;
+    return content && (content->view == SHDI_CONTENT_VIDEO || viewer_active(content->view)) &&
+        content->full_video;
 }
 
 static void update_footer(struct shdi_content *content)
@@ -1388,7 +1477,8 @@ static void update_footer(struct shdi_content *content)
         message = use(content->dawkins_footer, message);
     else if (!strcmp(content->mode, "nietzsche"))
         message = use(content->nietzsche_footer, message);
-    const char *recipient = mode_name(content);
+    const char *recipient = !strcmp(content->mode, "exodus") ? "Mo" :
+        !strcmp(content->mode, "samuel") ? "Dave" : !strcmp(content->mode, "yue") ? "Josh" : "Abe";
     const char *address = strcmp(recipient, "Abe") ? strstr(message, "Abe") : NULL;
     if (address)
         snprintf(content->footer_display, sizeof content->footer_display, "%.*s%s%s",
@@ -1524,9 +1614,9 @@ static bool video_action(struct shdi_content *content, const char *action)
         media_speed(player, 0);
     else {
         int seconds = 0;
-        if (!strcmp(action, "right"))
+        if (!strcmp(action, "right") || !strcmp(action, "video-forward"))
             seconds = 10;
-        else if (!strcmp(action, "left"))
+        else if (!strcmp(action, "left") || !strcmp(action, "video-back"))
             seconds = -10;
         else if (sscanf(action, "video-seek-forward-%d", &seconds) != 1 &&
                  sscanf(action, "video-seek-backward-%d", &seconds) == 1)
@@ -1554,6 +1644,11 @@ bool shdi_content_action(struct shdi_content *content, const char *action)
             return play_track(content, find_track(content, content->mode), false);
         return true;
     }
+    if (!strcmp(action, "pause-mode-song")) {
+        if (player->pid > 0 && !player->video)
+            pause_player(player, true);
+        return true;
+    }
     if (!strcmp(action, "stop-mode-song") || !strcmp(action, "stop-yhwh-songs")) {
         stop_player(player);
         content->status[0] = 0;
@@ -1569,6 +1664,8 @@ bool shdi_content_action(struct shdi_content *content, const char *action)
         return play_track(content, player->track, true);
     if (content->view == SHDI_CONTENT_VIDEO)
         return video_action(content, action);
+    if (viewer_active(content->view))
+        return viewer_action(content, action);
     if (content->view != SHDI_CONTENT_INBOX && content->view != SHDI_CONTENT_SONGS)
         return false;
     if (!strcmp(action, "mail-settings") && content->view == SHDI_CONTENT_INBOX) {
@@ -1590,8 +1687,22 @@ bool shdi_content_action(struct shdi_content *content, const char *action)
     }
     if (!strcmp(action, "mail-catalog") && content->view == SHDI_CONTENT_INBOX && content->developer) {
         content->catalog = !content->catalog;
+        snprintf(content->catalog_mode, sizeof content->catalog_mode, "%s", content->mode);
         content->selected = content->top = 0;
         content->detail = -1;
+        return true;
+    }
+    if (content->catalog && content->detail < 0 && content->edition_count &&
+        (!strcmp(action, "mail-previous-mode") || !strcmp(action, "left") ||
+         !strcmp(action, "mail-next-mode") || !strcmp(action, "right"))) {
+        int count = (int)content->edition_count;
+        int index = 0;
+        while (index < count - 1 && strcmp(content->editions[index].id, content->catalog_mode))
+            ++index;
+        int step = !strcmp(action, "mail-previous-mode") || !strcmp(action, "left") ? -1 : 1;
+        snprintf(content->catalog_mode, sizeof content->catalog_mode, "%s",
+                 content->editions[(index + step + count) % count].id);
+        content->selected = content->top = 0;
         return true;
     }
     if (!strcmp(action, "open-link") && content->view == SHDI_CONTENT_INBOX)
@@ -1615,6 +1726,17 @@ bool shdi_content_click(struct shdi_content *content, int row, int col)
 {
     if (!content || row < 0 || col < 0 || row >= content->height || col >= content->width)
         return false;
+    if (viewer_active(content->view)) {
+        if (row == 0 && col < 4)
+            return viewer_action(content, "viewer-close");
+        if (row == 0 && col >= content->width - 13)
+            return viewer_action(content, "viewer-system-open");
+        if (row == content->height - 1 && col < 18)
+            return viewer_action(content, col < 9 ? "viewer-prev" : "viewer-next");
+        if (row == content->height - 1 && col >= content->width - 5)
+            return viewer_action(content, "viewer-fullscreen");
+        return false;
+    }
     if (content->view == SHDI_CONTENT_VIDEO) {
         if (content->player.decoder_failed && row == content->height / 2 + 1)
             return video_action(content, "video-system-open");
@@ -1660,6 +1782,8 @@ bool shdi_content_click(struct shdi_content *content, int row, int col)
             return select_content(content);
         return false;
     }
+    if (row == 1 && content->catalog && col >= content->width - 28 && col >= 24)
+        return shdi_content_action(content, col < content->width - 13 ? "mail-previous-mode" : "mail-next-mode");
     if (row == 1 && col < 24 && content->developer && content->view == SHDI_CONTENT_INBOX)
         return shdi_content_action(content, "mail-catalog");
     int index = content->top + row - 2;
@@ -1718,9 +1842,14 @@ static void render_mail(struct shdi_content *content, void *context, shdi_conten
     }
     if (content->developer)
         draw(context, 1, 2, content->catalog ? "‹ Inbox · All emails" : "All emails ›", SHDI_CONTENT_ACCENT);
+    if (content->catalog && content->width >= 50) {
+        snprintf(line, sizeof line, "‹ Preview mode: %s ›", content->catalog_mode);
+        draw(context, 1, content->width - 28, line, SHDI_CONTENT_ACCENT);
+    }
     int count = inbox_count(content);
     if (!count)
-        draw(context, 3, 2, "No letters. A quiet miracle, Abe.", SHDI_CONTENT_DIM);
+        draw(context, 3, 2, content->catalog ? "No letters in this mode." :
+             "No letters. A quiet miracle, Abe.", SHDI_CONTENT_DIM);
     for (int row = 2; row < content->height && row - 2 + content->top < count; ++row) {
         int index = row - 2 + content->top;
         int id = inbox_index(content, index);
@@ -1951,6 +2080,10 @@ void shdi_content_render(struct shdi_content *content, int width, int height,
     case SHDI_CONTENT_VIDEO:
         render_media(content, context, draw);
         break;
+    case SHDI_CONTENT_IMAGE:
+    case SHDI_CONTENT_PDF:
+        render_viewer(content, context, draw);
+        break;
     case SHDI_CONTENT_WELCOME:
         render_welcome(content, context, draw);
         break;
@@ -1973,7 +2106,8 @@ struct shdi_content *shdi_content_new(const char *root)
     }
     content->player = (struct playback){.fd = -1, .video_fd = -1, .track = -1, .volume = 100, .speed = 100};
     content->detail = -1;
-    content->last_input = content->last_tick = clock_seconds();
+    content->viewer = (struct viewer){.fd = -1, .search_fd = -1, .zoom = 100};
+    content->last_tick = clock_seconds();
     shdi_content_mode(content, "genesis", false);
     struct json words = {0};
     if (json_file(&words, root, "etc/default/words.json")) {
@@ -1992,11 +2126,18 @@ struct shdi_content *shdi_content_new(const char *root)
     return content;
 }
 
+void shdi_content_music_only(struct shdi_content *content)
+{
+    if (content)
+        content->music_only = true;
+}
+
 void shdi_content_free(struct shdi_content *content)
 {
     if (!content)
         return;
     stop_player(&content->player);
+    viewer_reset(&content->viewer);
     for (size_t i = 0; i < content->letter_count; ++i)
         free_letter(content->letters + i);
     for (size_t i = 0; i < content->track_count; ++i) {
@@ -2235,4 +2376,505 @@ static void draw_sinai(int width, int height, void *context, shdi_content_text d
             }
             draw(context, row, col, " ", (enum shdi_content_style)(SHDI_CONTENT_PIXEL | rgb));
         }
+}
+
+static void viewer_stop(struct viewer *viewer)
+{
+    if (viewer->fd >= 0)
+        close(viewer->fd);
+    viewer->fd = -1;
+    if (viewer->decoder > 0) {
+        (void)kill(viewer->decoder, SIGKILL);
+        wait_child(viewer->decoder);
+    }
+    viewer->decoder = 0;
+    viewer->used = 0;
+}
+
+static void search_stop(struct viewer *viewer)
+{
+    if (viewer->search_fd >= 0)
+        close(viewer->search_fd);
+    viewer->search_fd = -1;
+    if (viewer->search_child > 0) {
+        (void)kill(viewer->search_child, SIGKILL);
+        wait_child(viewer->search_child);
+    }
+    viewer->search_child = 0;
+}
+
+static void viewer_reset(struct viewer *viewer)
+{
+    viewer_stop(viewer);
+    search_stop(viewer);
+    free(viewer->path);
+    free(viewer->image);
+    free(viewer->incoming);
+    free(viewer->query);
+    free(viewer->search_text);
+    *viewer = (struct viewer){.fd = -1, .search_fd = -1, .zoom = 100};
+}
+
+static bool viewer_decode(struct viewer *viewer, bool pdf, int page)
+{
+    viewer_stop(viewer);
+    int pipes[2];
+    if (pipe(pipes) < 0)
+        return false;
+    char number[20];
+    snprintf(number, sizeof number, "%d", page);
+    pid_t pid = fork();
+    if (!pid) {
+        close(pipes[0]);
+        if (dup2(pipes[1], STDOUT_FILENO) < 0)
+            _exit(126);
+        close(pipes[1]);
+        quiet_stdio(STDOUT_FILENO);
+        if (pdf)
+            execlp("pdftoppm", "pdftoppm", "-f", number, "-l", number, "-singlefile",
+                   "-scale-to", "768", viewer->path, (char *)NULL);
+        else
+            execlp("ffmpeg", "ffmpeg", "-nostdin", "-v", "error", "-filter_threads", "1",
+                   "-protocol_whitelist", "file,pipe", "-i", viewer->path, "-an", "-sn", "-dn",
+                   "-vf", "scale=768:768:force_original_aspect_ratio=decrease",
+                   "-frames:v", "1", "-threads", "1", "-c:v", "ppm",
+                   "-f", "image2pipe", "pipe:1", (char *)NULL);
+        _exit(127);
+    }
+    close(pipes[1]);
+    if (pid < 0) {
+        close(pipes[0]);
+        return false;
+    }
+    (void)fcntl(pipes[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(pipes[0], F_SETFL, O_NONBLOCK);
+    viewer->fd = pipes[0];
+    viewer->decoder = pid;
+    viewer->loading_page = page;
+    return true;
+}
+
+static bool viewer_open(struct shdi_content *content, enum shdi_content_view view, const char *path)
+{
+    char *absolute = realpath(path, NULL);
+    if (!absolute) {
+        snprintf(content->status, sizeof content->status, "Cannot open %s: %s", path, strerror(errno));
+        return false;
+    }
+    struct viewer next = {.path = absolute, .fd = -1, .search_fd = -1, .zoom = 100};
+    if (!viewer_decode(&next, view == SHDI_CONTENT_PDF, 1)) {
+        snprintf(content->status, sizeof content->status, "Cannot start preview: %s", strerror(errno));
+        free(absolute);
+        return false;
+    }
+    viewer_reset(&content->viewer);
+    content->viewer = next;
+    content->status[0] = 0;
+    return true;
+}
+
+static unsigned ppm_number(const unsigned char **position, const unsigned char *limit)
+{
+    const unsigned char *cursor = *position;
+    for (;;) {
+        while (cursor < limit && isspace(*cursor))
+            ++cursor;
+        if (cursor >= limit || *cursor != '#')
+            break;
+        while (cursor < limit && *cursor != '\n')
+            ++cursor;
+    }
+    unsigned value = 0;
+    while (cursor < limit && isdigit(*cursor) && value <= 768)
+        value = value * 10 + (unsigned)(*cursor++ - '0');
+    *position = cursor;
+    return value;
+}
+
+static bool viewer_ppm(struct viewer *viewer)
+{
+    if (viewer->used < 12 || memcmp(viewer->incoming, "P6", 2))
+        return false;
+    const unsigned char *start = viewer->incoming + 2, *end = viewer->incoming + viewer->used;
+    unsigned width = ppm_number(&start, end), height = ppm_number(&start, end);
+    unsigned maximum = ppm_number(&start, end);
+    if (!width || width > 768 || !height || height > 768 || maximum != 255 ||
+        start >= end || !isspace(*start++))
+        return false;
+    size_t length = (size_t)width * height * 3;
+    if ((size_t)(end - start) != length)
+        return false;
+    unsigned char *image = realloc(viewer->image, length);
+    if (!image)
+        return false;
+    memcpy(image, start, length);
+    viewer->image = image;
+    viewer->width = (int)width;
+    viewer->height = (int)height;
+    viewer->page = viewer->loading_page;
+    return true;
+}
+
+static bool viewer_search_tick(struct shdi_content *content);
+
+static bool viewer_tick(struct shdi_content *content)
+{
+    struct viewer *viewer = &content->viewer;
+    bool changed = viewer_search_tick(content);
+    if (viewer->fd < 0)
+        return changed;
+    for (int chunk = 0; chunk < 8; ++chunk) {
+        unsigned char bytes[32768];
+        ssize_t received = read(viewer->fd, bytes, sizeof bytes);
+        if (received < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            break;
+        if (received < 0 && errno == EINTR)
+            continue;
+        if (received > 0 && viewer->used + (size_t)received <= 768 * 768 * 3 + 8192) {
+            size_t need = viewer->used + (size_t)received;
+            if (need > viewer->capacity) {
+                unsigned char *in = realloc(viewer->incoming, need + 8192);
+                if (in) {
+                    viewer->incoming = in;
+                    viewer->capacity = need + 8192;
+                }
+            }
+            if (need <= viewer->capacity) {
+                memcpy(viewer->incoming + viewer->used, bytes, (size_t)received);
+                viewer->used = need;
+                continue;
+            }
+        }
+        bool success = received == 0 && viewer_ppm(viewer);
+        if (success)
+            content->status[0] = 0;
+        else if (content->view == SHDI_CONTENT_PDF)
+            snprintf(content->status, sizeof content->status, "Page %d unavailable. Open in System app.",
+                     viewer->loading_page);
+        else
+            snprintf(content->status, sizeof content->status, "Image preview unavailable. Open in System app.");
+        viewer_stop(viewer);
+        return true;
+    }
+    return changed;
+}
+
+static bool image_extension(const char *name)
+{
+    const char *suffix = strrchr(name, '.');
+    static const char *const image[] = {
+        ".avif", ".bmp", ".gif", ".heic", ".ico", ".jpeg", ".jpg", ".png",
+        ".ppm", ".svg", ".tif", ".tiff", ".webp"
+    };
+    if (!suffix)
+        return false;
+    for (size_t i = 0; i < sizeof image / sizeof image[0]; ++i)
+        if (!strcasecmp(suffix, image[i]))
+            return true;
+    return false;
+}
+
+static bool adjacent_image(struct shdi_content *content, int direction)
+{
+    const char *path = content->viewer.path;
+    const char *base = path ? strrchr(path, '/') : NULL;
+    if (!base)
+        return false;
+    char *directory = strndup(path, base == path ? 1 : (size_t)(base - path));
+    if (!directory)
+        return false;
+    ++base;
+    DIR *dir = opendir(directory);
+    if (!dir) {
+        free(directory);
+        return false;
+    }
+    char best[PATH_MAX] = "";
+    for (struct dirent *entry = readdir(dir); entry; entry = readdir(dir)) {
+        const char *name = entry->d_name;
+        if (!image_extension(name) || direction * strcasecmp(name, base) <= 0)
+            continue;
+        if (!*best || direction * strcasecmp(name, best) < 0)
+            snprintf(best, sizeof best, "%s", name);
+    }
+    closedir(dir);
+    char next[PATH_MAX];
+    bool found = *best && snprintf(next, sizeof next, "%s/%s", directory, best) < (int)sizeof next;
+    free(directory);
+    return found && viewer_open(content, SHDI_CONTENT_IMAGE, next);
+}
+
+static bool viewer_page(struct shdi_content *content, int direction)
+{
+    struct viewer *viewer = &content->viewer;
+    if (content->view == SHDI_CONTENT_IMAGE)
+        return adjacent_image(content, direction);
+    int page = viewer->fd >= 0 ? viewer->loading_page : viewer->page;
+    if (page < 1)
+        page = 1;
+    if (page + direction < 1 || page + direction > 99999)
+        return true;
+    return viewer_decode(viewer, true, page + direction);
+}
+
+static bool search_page(struct shdi_content *content, int direction);
+
+static bool viewer_action(struct shdi_content *content, const char *action)
+{
+    struct viewer *viewer = &content->viewer;
+    if (!strcmp(action, "viewer-close") || !strcmp(action, "q") || !strcmp(action, "escape")) {
+        if (content->full_video && !strcmp(action, "escape"))
+            content->full_video = false;
+        else
+            restore_view(content);
+        return true;
+    }
+    if (!strcmp(action, "viewer-system-open") || !strcmp(action, "o"))
+        return spawn_opener(viewer->path);
+    if (content->view == SHDI_CONTENT_PDF && viewer->query &&
+        (!strcmp(action, "pdf-next-match") || !strcmp(action, "n")))
+        return search_page(content, 1);
+    if (content->view == SHDI_CONTENT_PDF && viewer->query &&
+        (!strcmp(action, "pdf-previous-match") || !strcmp(action, "N")))
+        return search_page(content, -1);
+    if (!strcmp(action, "viewer-fullscreen") || !strcmp(action, "f"))
+        content->full_video = !content->full_video;
+    else if (!strcmp(action, "image-rotate") || !strcmp(action, "r"))
+        viewer->rotation = (viewer->rotation + 1) % 4;
+    else if (!strcmp(action, "viewer-zoom-in") || !strcmp(action, "image-zoom-in") ||
+             !strcmp(action, "pdf-zoom-in") || !strcmp(action, "plus") || !strcmp(action, "equal") ||
+             (!strcmp(action, "wheel-up") && content->view == SHDI_CONTENT_IMAGE))
+        viewer->zoom = limit(viewer->zoom + 25, 25, 400);
+    else if (!strcmp(action, "viewer-zoom-out") || !strcmp(action, "image-zoom-out") ||
+             !strcmp(action, "pdf-zoom-out") || !strcmp(action, "minus") ||
+             (!strcmp(action, "wheel-down") && content->view == SHDI_CONTENT_IMAGE))
+        viewer->zoom = limit(viewer->zoom - 25, 25, 400);
+    else if (!strcmp(action, "viewer-fit") || !strcmp(action, "0") || !strcmp(action, "home"))
+        viewer->zoom = 100, viewer->pan_x = viewer->pan_y = 0;
+    else if (!strcmp(action, "viewer-next") || !strcmp(action, "image-next") || !strcmp(action, "pdf-next") ||
+             !strcmp(action, "pagedown") || !strcmp(action, "bracketright") ||
+             (content->view == SHDI_CONTENT_PDF && !strcmp(action, "wheel-down")))
+        return viewer_page(content, 1);
+    else if (!strcmp(action, "viewer-prev") || !strcmp(action, "image-prev") || !strcmp(action, "pdf-previous") ||
+             !strcmp(action, "pageup") || !strcmp(action, "bracketleft") ||
+             (content->view == SHDI_CONTENT_PDF && !strcmp(action, "wheel-up")))
+        return viewer_page(content, -1);
+    else if (!strcmp(action, "left"))
+        viewer->pan_x -= 4;
+    else if (!strcmp(action, "right"))
+        viewer->pan_x += 4;
+    else if (!strcmp(action, "up"))
+        viewer->pan_y -= 2;
+    else if (!strcmp(action, "down"))
+        viewer->pan_y += 2;
+    else
+        return false;
+    return true;
+}
+
+static void render_viewer(struct shdi_content *content, void *context, shdi_content_text draw)
+{
+    int width = content->width, height = content->height;
+    struct viewer *viewer = &content->viewer;
+    if (height < 3)
+        return;
+    if (viewer->image) {
+        int source_w = viewer->rotation % 2 ? viewer->height : viewer->width;
+        int source_h = viewer->rotation % 2 ? viewer->width : viewer->height;
+        int area_w = width;
+        int area_h = width * source_h / (2 * source_w);
+        if (area_h > height - 2) {
+            area_h = height - 2;
+            area_w = area_h * 2 * source_w / source_h;
+        }
+        area_w = limit(area_w * viewer->zoom / 100, 1, width * 4);
+        area_h = limit(area_h * viewer->zoom / 100, 1, height * 4);
+        int max_x = area_w > width ? (area_w - width) / 2 : 0;
+        int max_y = area_h > height - 2 ? (area_h - height + 2) / 2 : 0;
+        viewer->pan_x = limit(viewer->pan_x, -max_x, max_x);
+        viewer->pan_y = limit(viewer->pan_y, -max_y, max_y);
+        int origin_x = (width - area_w) / 2 - viewer->pan_x;
+        int origin_y = (height - area_h) / 2 - viewer->pan_y;
+        for (int y = 1; y < height - 1; ++y)
+            for (int x = 0; x < width; ++x) {
+                if (x < origin_x || x >= origin_x + area_w || y < origin_y || y >= origin_y + area_h)
+                    continue;
+                int u = (x - origin_x) * source_w / area_w, v = (y - origin_y) * source_h / area_h;
+                int sx = u, sy = v;
+                switch (viewer->rotation) {
+                case 1: sx = v; sy = viewer->height - 1 - u; break;
+                case 2: sx = viewer->width - 1 - u; sy = viewer->height - 1 - v; break;
+                case 3: sx = viewer->width - 1 - v; sy = u; break;
+                }
+                const unsigned char *p = viewer->image + (sy * viewer->width + sx) * 3;
+                unsigned rgb = ((unsigned)p[0] << 16) | ((unsigned)p[1] << 8) | p[2];
+                draw(context, y, x, " ", (enum shdi_content_style)(SHDI_CONTENT_PIXEL | rgb));
+            }
+    } else {
+        draw(context, height / 2, width > 44 ? (width - 44) / 2 : 0,
+             viewer->fd >= 0 ? "Loading preview…" : content->status, SHDI_CONTENT_DIM);
+    }
+    draw(context, 0, 1, "‹", SHDI_CONTENT_ACCENT);
+    if (width > 30) {
+        const char *path = viewer->path ? strrchr(viewer->path, '/') : NULL;
+        char title[256];
+        if (path) {
+            int avail = width - 20;
+            snprintf(title, sizeof title, "%.*s", avail, path + 1);
+            draw(context, 0, 4, title, SHDI_CONTENT_TITLE);
+        }
+        draw(context, 0, width - 13, "System app ↗", SHDI_CONTENT_ACCENT);
+    }
+    if (viewer->image && *content->status)
+        draw(context, height - 2, 1, content->status, SHDI_CONTENT_DIM);
+    if (*viewer->search_notice && height > 4)
+        draw(context, height - 2, 1, viewer->search_notice, SHDI_CONTENT_ACCENT);
+    draw(context, height - 1, 1, "‹ Prev    Next ›", SHDI_CONTENT_ACCENT);
+    draw(context, height - 1, width > 22 ? width - 4 : width - 1, "⛶", SHDI_CONTENT_ACCENT);
+    if (width > 45) {
+        char buffer[64];
+        if (content->view == SHDI_CONTENT_PDF)
+            snprintf(buffer, sizeof buffer, "Page %d  ·  %d%%", viewer->page ? viewer->page : 1, viewer->zoom);
+        else
+            snprintf(buffer, sizeof buffer, "%d%%  ·  Rotate %d°", viewer->zoom, viewer->rotation * 90);
+        draw(context, height - 1, width / 2 - 7, buffer, SHDI_CONTENT_DIM);
+    }
+}
+
+static bool search_page(struct shdi_content *content, int direction)
+{
+    struct viewer *viewer = &content->viewer;
+    if (!viewer->search_ready || !viewer->query || !viewer->search_text)
+        return false;
+    size_t length = strlen(viewer->query);
+    int current = viewer->fd >= 0 ? viewer->loading_page : viewer->page;
+    int page = 1, first = 0, last = 0, found = 0, next = 0, previous = 0;
+    bool matching_here = false, hit = false;
+    const char *text = viewer->search_text, *end = text + viewer->search_used;
+    for (const char *cursor = text; cursor <= end; ++cursor) {
+        if (cursor == end || *cursor == '\f') {
+            if (hit) {
+                if (!first)
+                    first = page;
+                if (!next && page > current)
+                    next = page;
+                if (page < current)
+                    previous = page;
+                if (page == current)
+                    matching_here = true;
+                last = page;
+                ++found;
+            }
+            ++page;
+            hit = false;
+        } else if (!hit && (size_t)(end - cursor) >= length &&
+                   !strncasecmp(cursor, viewer->query, length)) {
+            hit = true;
+        }
+        if (cursor == end)
+            break;
+    }
+    if (!found) {
+        snprintf(viewer->search_notice, sizeof viewer->search_notice, "No matches for “%.150s”.", viewer->query);
+        return true;
+    }
+    int target = direction < 0 ? previous ? previous : last :
+        direction > 0 ? next ? next : first : matching_here ? current : next ? next : first;
+    if (target != current && !viewer_decode(viewer, true, target))
+        return false;
+    snprintf(viewer->search_notice, sizeof viewer->search_notice,
+             "“%.130s” · page %d · %d matching %s", viewer->query, target, found,
+             found == 1 ? "page" : "pages");
+    return true;
+}
+
+bool shdi_content_pdf_find(struct shdi_content *content, const char *query)
+{
+    if (!content || content->view != SHDI_CONTENT_PDF || !query || !*query || strlen(query) > 1024)
+        return false;
+    struct viewer *viewer = &content->viewer;
+    char *copy = strdup(query);
+    if (!copy)
+        return false;
+    free(viewer->query);
+    viewer->query = copy;
+    if (viewer->search_ready)
+        return search_page(content, 0);
+    if (viewer->search_fd >= 0)
+        return true;
+    int pipes[2];
+    if (pipe(pipes) < 0)
+        return false;
+    pid_t pid = fork();
+    if (!pid) {
+        close(pipes[0]);
+        if (dup2(pipes[1], STDOUT_FILENO) < 0)
+            _exit(126);
+        close(pipes[1]);
+        quiet_stdio(STDOUT_FILENO);
+        execlp("pdftotext", "pdftotext", "-layout", viewer->path, "-", (char *)NULL);
+        _exit(127);
+    }
+    close(pipes[1]);
+    if (pid < 0) {
+        close(pipes[0]);
+        return false;
+    }
+    (void)fcntl(pipes[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(pipes[0], F_SETFL, O_NONBLOCK);
+    viewer->search_fd = pipes[0];
+    viewer->search_child = pid;
+    viewer->search_used = 0;
+    snprintf(viewer->search_notice, sizeof viewer->search_notice, "Searching for “%.150s”…", copy);
+    return true;
+}
+
+static bool viewer_search_tick(struct shdi_content *content)
+{
+    struct viewer *viewer = &content->viewer;
+    if (viewer->search_fd < 0)
+        return false;
+    for (int block = 0; block < 8; ++block) {
+        char buffer[16384];
+        ssize_t count = read(viewer->search_fd, buffer, sizeof buffer);
+        if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            return false;
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count > 0 && viewer->search_used + (size_t)count <= 8 * 1024 * 1024) {
+            size_t needed = viewer->search_used + (size_t) count;
+            if (needed > viewer->search_capacity) {
+                char *larger = realloc(viewer->search_text, needed + 8192);
+                if (larger) {
+                    viewer->search_text = larger;
+                    viewer->search_capacity = needed + 8192;
+                }
+            }
+            if (needed <= viewer->search_capacity) {
+                memcpy(viewer->search_text + viewer->search_used, buffer, (size_t) count);
+                viewer->search_used = needed;
+                continue;
+            }
+        }
+        search_stop(viewer);
+        if (count == 0 && viewer->search_used) {
+            viewer->search_ready = true;
+            search_page(content, 0);
+        } else {
+            snprintf(viewer->search_notice, sizeof viewer->search_notice,
+                     "PDF text unavailable. Search in the system app.");
+        }
+        return true;
+    }
+    return false;
+}
+
+char *shdi_content_word(const struct shdi_content *content, const char *key)
+{
+    struct json words = {0};
+    if (!content || !key || !json_file(&words, content->root, "etc/default/words.json"))
+        return NULL;
+    char *word = json_string(&words, 0, key);
+    json_free(&words);
+    return word;
 }

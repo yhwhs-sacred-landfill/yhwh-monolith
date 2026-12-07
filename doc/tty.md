@@ -175,8 +175,9 @@ same level copy and Stripe guide as the desktop.
 
 Choose **Eternal** in the Terminal header or command palette, or type
 `:eternal` from Files. It opens the configured backend in the current folder.
-At an empty prompt, press `?` for shortcuts and key configuration, or
-`/` for `/name` and `/place`. A name opens a skill in the editor.
+Press `Ctrl+?` for shortcuts and key configuration when your terminal sends
+the chord, or use F1 for the key guide. Press `/` at an empty prompt or
+`Ctrl+/` for `/name` and `/place`. A name opens a skill in the editor.
 A place can be an ordinary directory or a Unix prefix.
 Choose **Terminal** to return to the shell while Eternal keeps running.
 Alt+Enter maximizes the pane and Alt+W closes the session.

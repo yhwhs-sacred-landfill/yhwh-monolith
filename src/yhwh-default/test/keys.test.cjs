@@ -177,6 +177,9 @@ test('numbered tabs, Vim directions and terminal input share one default keymap'
   assert.equal(bindingFor(config, 'alt/shift/h', 'document', { terminal: false }).command, 'files-shrink');
   assert.equal(bindingFor(config, 'f6', 'terminal').command, 'focus-next');
   assert.equal(bindingFor(config, 'shift/f6', 'terminal').command, 'focus-previous');
+  assert.equal(bindingFor(config, 'shift/slash', 'terminal'), undefined);
+  assert.equal(bindingFor(config, 'ctrl/slash', 'terminal').command, 'slash-commands');
+  assert.equal(bindingFor(config, 'ctrl/shift/slash', 'terminal').command, 'shortcut-guide');
 });
 
 test('a video-scoped override preserves the inherited workspace shortcut outside the player', () => {
@@ -218,6 +221,25 @@ test('retired defaults upgrade without changing customized, executable or symlin
   const loaded = await keys.load({ userDirectory: base, prefixes: [base], values: {} });
   assert.equal(loaded.bindings.find(binding => binding.combo === 'alt/1').command, 'tab-1');
   assert.equal(loaded.bindings.find(binding => binding.combo === 'alt/up'), undefined);
+});
+
+test('old copies of the bare question mark shortcut yield to the new default', async t => {
+  const base = await fixture(t);
+  t.mock.method(os, 'homedir', () => base);
+  const config = { userDirectory: base, prefixes: [base], values: {} };
+  const filename = path.join(base, 'etc/keys/shift/slash.js');
+  for (const action of ['hotkeys', 'shortcut-guide']) {
+    const source = keys.commandSource(action);
+    await write(filename, source);
+    await keys.seed(base);
+    const { bindings } = await keys.load(config);
+    assert.equal(names.match(bindings, 'shift/slash', 'terminal'), undefined);
+    assert.equal(names.match(bindings, 'ctrl/shift/slash', 'terminal').command, 'shortcut-guide');
+    assert.equal(await fs.readFile(filename, 'utf8'), source);
+  }
+  await write(filename, keys.commandSource('shortcut-guide', 'files'));
+  const { bindings } = await keys.load(config);
+  assert.equal(names.match(bindings, 'shift/slash', 'files').command, 'shortcut-guide');
 });
 
 test('Bash tabs read the host bashrc before bshrc and discover its live commands', async t => {

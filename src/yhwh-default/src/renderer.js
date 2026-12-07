@@ -2494,7 +2494,7 @@ const definitions = [
   ['move-tab-right', 'Move tab right', 'Ctrl+Shift+PageDown', () => moveTab(1)],
   ...Array.from({ length: 9 }, (_, index) => [`tab-${index + 1}`, `Switch to tab ${index + 1}`, '', () => $('.tab-strip').querySelectorAll('[role="tab"]')[index]?.click()]),
   ['hotkeys', 'Hotkeys', '', () => settings('hotkeys')],
-  ['shortcut-guide', 'Show shortcuts', '?', shortcutGuide],
+  ['shortcut-guide', 'Show shortcuts', 'Ctrl+Shift+/', shortcutGuide],
   ['recent-shortcuts', 'Help rebinding recently triggered key combos', '', recentShortcuts],
   ['slash-commands', 'Slash commands', 'Ctrl+/', () => slashCommands()],
   ['reload-keys', 'Reload configuration and keys', '', async () => { await call('config:reload'); await refreshKeySettings(); notice('Configuration and keys reloaded.'); }],
@@ -3499,7 +3499,6 @@ document.addEventListener('keydown', event => {
   if (!custom) {
     if (nativeEternal && !workspaceControl &&
         !['help', 'shortcut-guide', 'hotkeys', 'slash-commands', 'terminal-copy', 'terminal-paste'].includes(binding.command)) return;
-    if (combo === 'shift/slash' && native && !promptStart) return;
     if (field && ['location', 'back', 'forward'].includes(binding.command)) return;
     if (withinDirection(binding.command) && (field || event.target.closest('.initial-workbench'))) return;
     if (event.target.closest('.initial-workbench input') && !workspaceControl && !['help', 'hotkeys'].includes(binding.command)) return;

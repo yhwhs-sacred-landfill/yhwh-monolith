@@ -6,6 +6,7 @@ const shortcutActions = [
   ['back', 'Go back in Files'], ['forward', 'Go forward in Files'], ['parent', 'Go up in Files'],
   ['tabs', 'Switch to a numbered tab'], ['next-tab', 'Next tab'], ['previous-tab', 'Previous tab'],
   ['palette', 'Find a command'], ['slash-commands', 'Open slash commands'],
+  ['shortcut-guide', 'Show keyboard shortcuts'],
   ['cycle-terminal', 'Cycle terminal size'], ['toggle-files', 'Show or hide Files'],
   ['toggle-maximized-terminal', 'Show or hide the maximized terminal'], ['toggle-focus-area', 'Expand or restore focus area'],
   ['new-tab', 'New tab'], ['save', 'Save the file'],

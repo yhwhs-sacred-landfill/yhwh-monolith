@@ -20,7 +20,9 @@ enum shdi_content_view {
     SHDI_CONTENT_WELCOME,
     SHDI_CONTENT_INBOX,
     SHDI_CONTENT_SONGS,
-    SHDI_CONTENT_VIDEO
+    SHDI_CONTENT_VIDEO,
+    SHDI_CONTENT_IMAGE,
+    SHDI_CONTENT_PDF
 };
 
 typedef void (*shdi_content_text)(void *, int row, int col, const char *,
@@ -28,6 +30,7 @@ typedef void (*shdi_content_text)(void *, int row, int col, const char *,
 
 struct shdi_content *shdi_content_new(const char *root);
 void shdi_content_free(struct shdi_content *);
+void shdi_content_music_only(struct shdi_content *);
 bool shdi_content_open(struct shdi_content *, enum shdi_content_view, const char *path);
 enum shdi_content_view shdi_content_active_view(const struct shdi_content *);
 bool shdi_content_action(struct shdi_content *, const char *action);
@@ -46,7 +49,9 @@ bool shdi_content_paused(const struct shdi_content *);
 bool shdi_content_fullscreen(const struct shdi_content *);
 double shdi_content_progress(const struct shdi_content *);
 bool shdi_content_seek(struct shdi_content *, double fraction);
+bool shdi_content_pdf_find(struct shdi_content *, const char *query);
 const char *shdi_content_status(const struct shdi_content *);
+char *shdi_content_word(const struct shdi_content *, const char *key);
 const char *shdi_content_footer(const struct shdi_content *);
 
 #endif

@@ -45,8 +45,9 @@ those changes when the new build is installed.
 Desktop Eternal opens interactive Codex or Claude Code in a terminal pane.
 Android and iOS use the shared chat view for offline workspace help and keep
 local conversation history. Tap **Commands** for `/name` and `/place`, or
-**Shortcuts** to review and configure hardware keys. **Desktop Eternal guide**
-shows how to start an agent on your computer.
+**Shortcuts** to review and configure hardware keys. With a hardware keyboard,
+`Ctrl+/` opens Commands and `Ctrl+?` opens Shortcuts when the host delivers
+the chord. **Desktop Eternal guide** shows how to start an agent on your computer.
 
 ## Build and run
 

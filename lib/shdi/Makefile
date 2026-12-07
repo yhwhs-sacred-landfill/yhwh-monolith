@@ -6,7 +6,7 @@ CFLAGS ?= -O2 -Wall -Wextra
 SHDI_RASTER ?= auto
 SHDI_KMS ?= 1
 
-SOURCES := main.c layout.c input.c screen.c files.c document.c content.c terminal.c config.c raster.c
+SOURCES := main.c layout.c input.c screen.c files.c document.c content.c terminal.c config.c raster.c record.c
 HEADERS := $(wildcard *.h)
 SYSTEM := $(shell uname -s)
 PRESENTATION := text
@@ -52,4 +52,4 @@ $(PROGRAM): $(SOURCES) $(HEADERS) Makefile
 	    mv -f "$$temporary" "$@"
 
 check: all
-	$(PYTHON) -m unittest discover -s tests -v
+	SHDI_CHECK_PRESENTATION=$(PRESENTATION) $(PYTHON) -m unittest discover -s tests -v

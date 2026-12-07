@@ -12,6 +12,29 @@ static int bound(int value, int lower, int upper) { return min(max(value, lower)
 static int right(Rect rect) { return rect.x + rect.w; }
 static int bottom(Rect rect) { return rect.y + rect.h; }
 
+static Palette theme_palette(bool light)
+{
+    /* Workspace chrome from etc/default/style.css and the Files Everforest surface. */
+    static const Palette dark = {
+        .bg = 0x1b1b20, .panel = 0x202026, .rail = 0x131317, .line = 0x303037,
+        .text = 0xe2e1e8, .muted = 0x93919f, .faint = 0x64626e,
+        .accent = 0xb7a1ef, .selected = 0x332b45, .gold = 0xd1b884,
+        .file_bg = 0x272f34, .file_text = 0xd3c6aa, .file_muted = 0x9aa79d,
+        .file_accent = 0x79b78e, .file_selected = 0x404d44, .file_line = 0x4a555b,
+    };
+    static const Palette day = {
+        .bg = 0xf6f3f8, .panel = 0xf0ecf2, .rail = 0xeae5ee, .line = 0xd8d1dc,
+        .text = 0x302b38, .muted = 0x625b6c, .faint = 0x726b7d,
+        .accent = 0x634b9b, .selected = 0xe5dbee, .gold = 0x785720,
+        .file_bg = 0xf6f1dd, .file_text = 0x4c5a62, .file_muted = 0x616d62,
+        .file_accent = 0x356653, .file_selected = 0xece8bc, .file_line = 0xd7d4c0,
+    };
+    return light ? day : dark;
+}
+
+static uint32_t sidebar(const App *app) { return app->light ? 0xedebf0 : 0x17171c; }
+static uint32_t paper(const App *app) { return app->light ? 0xfdf6e3 : 0x2f383e; }
+
 static Ink ink(uint32_t fg, uint32_t bg, unsigned attributes)
 {
     return (Ink){ .fg = fg, .bg = bg, .attrs = attributes };
@@ -26,6 +49,24 @@ static void hit(App *app, Rect area, const char *action, int value)
 static int draw(App *app, int x, int y, int width, const char *label, Ink style)
 {
     return width > 0 ? screen_text(&app->view, x, y, width, label, style) : 0;
+}
+
+static int ellipsis(App *app, int x, int y, int width, const char *label, Ink style)
+{
+    if (width <= 0) return 0;
+    if (screen_width(label) <= width) return draw(app, x, y, width, label, style);
+    if (width == 1) return draw(app, x, y, 1, "…", style);
+
+    char text[PATH_MAX];
+    size_t span = document_offset(label, strlen(label), (size_t)width - 1);
+    if (span >= sizeof(text)) {
+        span = sizeof(text) - 1;
+        while (span && ((unsigned char)label[span] & 0xc0) == 0x80) --span;
+    }
+    memcpy(text, label, span);
+    text[span] = 0;
+    int painted = draw(app, x, y, width - 1, text, style);
+    return painted + draw(app, x + painted, y, 1, "…", style);
 }
 
 static void centered(App *app, Rect area, const char *label, Ink style)
@@ -71,10 +112,12 @@ static const char *display_path(const char *path, char buffer[PATH_MAX])
 static const char *compact_path(const char *path, int width, char buffer[PATH_MAX])
 {
     const char *label = display_path(path, buffer);
+    width = min(30, width);
     if (width > 1 && screen_width(label) > width) {
         const char *leaf = path_leaf(path);
         if (*leaf) {
-            snprintf(buffer, PATH_MAX, "…/%s", leaf);
+            const char *home = strncmp(label, "~/", 2) == 0 ? "~/" : "";
+            snprintf(buffer, PATH_MAX, "%s…/%s", home, leaf);
             label = buffer;
         }
     }
@@ -87,8 +130,13 @@ static int file_toolbar_height(Rect files)
     return 7;
 }
 
-static int title_height(const App *app) { return app->view.rows > 12 ? 3 : 1; }
+static int title_height(const App *app)
+{
+    if (app->view.rows <= 12) return 1;
+    return app->view.raster ? 2 : 3;
+}
 static int tabs_height(const App *app) { return app->view.rows > 12 ? 2 : 1; }
+static int footer_height(const App *app) { return app->view.raster && app->view.rows > 12 ? 2 : 1; }
 
 void app_layout(App *app)
 {
@@ -101,8 +149,8 @@ void app_layout(App *app)
         return;
     }
     const int top = title_height(app) + tabs_height(app);
-    const int height = max(0, rows - top - 1);
-    const int rail = min(5, max(0, cols / 4));
+    const int height = max(0, rows - top - footer_height(app));
+    const int rail = min(app->view.raster ? 4 : 5, max(0, cols / 4));
     app->rail = (Rect){0, top, rail, height};
     int left = rail, width = cols - rail;
 
@@ -142,6 +190,13 @@ void app_layout(App *app)
     };
 
     app->media_rows = app->main;
+    enum shdi_content_view view = shdi_content_active_view(active_content(app));
+    if (!tab->document.path && (view == SHDI_CONTENT_WELCOME || view == SHDI_CONTENT_NONE)
+            && app->media_rows.h >= 5) {
+        int toolbar = app->view.raster ? 2 : 1;
+        app->media_rows.y += toolbar;
+        app->media_rows.h -= toolbar;
+    }
 
     const int shell_header = app->term.h < 5 ? 2 : tab->mode == SHELL_MODE ? 3 : 2;
     const int shell_footer = tab->mode == ETERNAL_MODE && app->term.h > 4;
@@ -160,7 +215,8 @@ static void title(App *app)
     if (height > 1)
         rule(app, (Rect){0, height - 1, columns, 1}, L'─', ink(p->line, p->rail, 0));
 
-    int left = 1 + button(app, 1, y, min(12, columns / 3), "▰ YHWH", ink(p->text, p->rail, INK_BOLD),
+    const char *brand = app->view.raster && columns >= 65 ? "⟦ 山三 YHWH" : "▰ YHWH";
+    int left = 1 + button(app, 1, y, min(14, columns / 3), brand, ink(p->text, p->rail, INK_BOLD),
                           "about", 0);
     const char *developer = app->developer ? "☑ ιχ" : "☐ χρ";
     int end = columns - 1;
@@ -207,7 +263,8 @@ static void title(App *app)
         hit(app, app->song_seek, "@seek", 0);
         end = from_right(app, end, left, y, "⟳", base, "repeat-mode-song");
     }
-    draw(app, left + 1, y, end - left - 2, "Toward a pro-human AI apocalypse.", ink(p->faint, p->rail, 0));
+    if (app->edition != 0)
+        ellipsis(app, left + 1, y, end - left - 2, "Toward a pro-human AI apocalypse.", ink(p->faint, p->rail, 0));
 }
 
 static const char *tab_caption(const Tab *tab)
@@ -215,7 +272,6 @@ static const char *tab_caption(const Tab *tab)
     if (tab->songs) return "YHWH songs";
     if (shdi_content_active_view(tab->content) == SHDI_CONTENT_INBOX) return "Inbox";
     if (tab->document.path) return path_leaf(tab->document.path);
-    if (tab->editor_path) return path_leaf(tab->editor_path);
     if (tab->browser.cwd && strcmp(tab->browser.cwd, "/") == 0) return "/";
     return tab->browser.cwd ? path_leaf(tab->browser.cwd) : "Welcome";
 }
@@ -224,11 +280,13 @@ static void tabs(App *app)
 {
     Palette *p = &app->colors;
     int y = title_height(app), height = tabs_height(app), columns = app->view.cols;
-    int left = app->rail.w, remaining = columns - left;
-    Ink shell = ink(p->muted, p->panel, 0);
+    int left = app->view.raster ? max(5, app->rail.w) : app->rail.w;
+    int remaining = columns - left;
+    uint32_t surface = sidebar(app);
+    Ink shell = ink(p->muted, surface, 0);
     screen_fill(&app->view, (Rect){0, y, columns, height}, shell);
     if (height > 1)
-        rule(app, (Rect){0, y + 1, columns, 1}, L'─', ink(p->line, p->panel, 0));
+        rule(app, (Rect){0, y + 1, columns, 1}, L'─', ink(p->line, surface, 0));
     if (remaining < 7) return;
     const int width = bound((remaining - 8) / (int)max(1, (int)app->count), 13, 24);
     const size_t displayed = (size_t)max(1, (remaining - 8) / width);
@@ -244,14 +302,14 @@ static void tabs(App *app)
         int prefix = 1;
         if (app->tabs[index]->document.modified)
             prefix += draw(app, left + prefix, y, span - prefix - 3, "• ", ink(p->gold, tab_style.bg, 0));
-        draw(app, left + prefix, y, span - prefix - 3, tab_caption(app->tabs[index]), tab_style);
+        ellipsis(app, left + prefix, y, span - prefix - 3, tab_caption(app->tabs[index]), tab_style);
         button(app, left + span - 3, y, 3, "×", ink(p->faint, tab_style.bg, 0), "@close-tab", (int)index);
         if (app->drag_tab >= 0 && app->drag_target == (int)index)
-            rule(app, (Rect){left, y, 1, height}, L'▏', ink(p->accent, p->panel, 0));
+            rule(app, (Rect){left, y, 1, height}, L'▏', ink(p->accent, surface, 0));
         left += width;
     }
     if (app->drag_tab >= 0 && app->drag_target == (int)app->count)
-        rule(app, (Rect){left - 1, y, 1, height}, L'▏', ink(p->accent, p->panel, 0));
+        rule(app, (Rect){left - 1, y, 1, height}, L'▏', ink(p->accent, surface, 0));
     button(app, left, y, min(4, columns - left - 2), "＋", shell, "new-tab", 0);
     button(app, columns - 3, y, 3, ":", shell, "palette", 0);
 }
@@ -316,10 +374,10 @@ static void files_view_toolbar(App *app)
     nav_left += button(app, nav_left, y, min(2, nav_right - nav_left), "↑", dim, "parent", 0);
     if (nav_left < nav_right) {
         char path[PATH_MAX];
-        Ink field = ink(p->file_text, p->file_line, 0);
+        Ink field = ink(p->file_text, paper(app), 0);
         screen_fill(&app->view, (Rect){nav_left, y, nav_right - nav_left, 1}, field);
         draw(app, nav_left, y, 1, "·", ink(p->file_accent, field.bg, 0));
-        draw(app, nav_left + 2, y, nav_right - nav_left - 2,
+        ellipsis(app, nav_left + 2, y, nav_right - nav_left - 2,
             compact_path(browser->cwd, nav_right - nav_left - 2, path), field);
         hit(app, (Rect){nav_left, y, nav_right - nav_left, 1}, "location", 0);
     }
@@ -340,7 +398,7 @@ static void files_view_toolbar(App *app)
 
     y += 3;
     int filter_right = end - 7;
-    Ink filter = ink(browser->filter[0] ? p->file_text : p->file_muted, p->file_line, 0);
+    Ink filter = ink(browser->filter[0] ? p->file_text : p->file_muted, paper(app), 0);
     if (filter_right > start) {
         screen_fill(&app->view, (Rect){start, y, filter_right - start, 1}, filter);
         draw(app, start + 1, y, filter_right - start - 1,
@@ -382,7 +440,7 @@ static void file_entry(App *app, Rect area, const Entry *entry, size_t index)
         } else {
             draw(app, area.x + offset + 1, area.y, 2, parent ? "↑" : "▫", symbol);
         }
-        draw(app, area.x + offset + 4, area.y, area.w - offset - 4, entry->name, label);
+        ellipsis(app, area.x + offset + 4, area.y, area.w - offset - 4, entry->name, label);
     }
 }
 
@@ -473,8 +531,13 @@ static void document_line_draw(App *app, Rect area, int row, size_t start, size_
     bool heading = markdown && hashes && hashes < length && line[hashes] == ' ';
     bool quote = markdown && length >= 2 && line[0] == '>' && line[1] == ' ';
     int col = 0;
-    uint32_t background = cursor_line && tab->focus == DOCUMENT ? p->panel : p->bg;
-    uint32_t foreground = heading ? p->accent : quote ? p->muted : p->text;
+    static const uint32_t dark_headers[] = {0xe06666, 0x6d9eeb, 0xffe599, 0x93c47d, 0xeeeeee, 0xadadad};
+    static const uint32_t light_headers[] = {0xa6313c, 0x305f9d, 0x785518, 0x4b682d, 0x414d55, 0x606b69};
+    uint32_t background = cursor_line && tab->focus == DOCUMENT && document->view != READING
+        ? (app->light ? 0xf0efe0 : 0x354247) : paper(app);
+    uint32_t foreground = heading ? (app->light ? light_headers : dark_headers)[hashes - 1]
+        : quote ? p->file_muted : p->file_text;
+    uint32_t selection = app->light ? 0xdcdcb8 : 0x4c3e48;
     Ink style = ink(foreground, background, 0);
     screen_fill(&app->view, (Rect){area.x, row, area.w, 1}, style);
     if (!cursor_line && (heading || quote)) line += heading ? hashes + 1 : 2;
@@ -493,7 +556,7 @@ static void document_line_draw(App *app, Rect area, int row, size_t start, size_
         }
         int visible = col - (int)document->left;
         if (visible >= 0 && visible + columns <= area.w) {
-            Ink format = document_glyph(tab, style, p->selected, (size_t)(line - document->text), heading, quote);
+            Ink format = document_glyph(tab, style, selection, (size_t)(line - document->text), heading, quote);
             if (character == L'\t') {
                 screen_fill(&app->view, (Rect){area.x + visible, row, columns, 1}, format);
             } else if (columns) {
@@ -518,12 +581,15 @@ static void document_view(App *app)
     Palette *p = &app->colors;
     Rect area = app->main, editor = app->editor_rows;
     if (area.w < 1 || area.h < 1 || !document->text) return;
-    Ink base = ink(p->muted, p->bg, 0);
+    uint32_t surface = paper(app);
+    screen_fill(&app->view, area, ink(p->file_text, surface, 0));
+    Ink base = ink(p->file_muted, p->file_bg, 0);
+    screen_fill(&app->view, (Rect){area.x, area.y, area.w, 1}, base);
     int end = from_right(app, right(area) - 1, area.x + 2, area.y, "…", base, "file-menu");
     end = from_right(app, end, area.x + 2, area.y, document_mode(document), base, "choose-view-mode");
     end = from_right(app, end, area.x + 2, area.y, "↻", base, "reload-file");
     char label[PATH_MAX];
-    draw(app, area.x + 2, area.y, end - area.x - 3,
+    ellipsis(app, area.x + 2, area.y, end - area.x - 3,
          compact_path(document->path, end - area.x - 3, label), base);
     if (area.h >= 6) {
         const char *name = path_leaf(document->path);
@@ -531,14 +597,14 @@ static void document_view(App *app)
         int right_edge = right(editor);
         if (document->modified)
             right_edge = from_right(app, right_edge, left + 6, area.y + 2, "Save",
-                                    ink(p->gold, p->bg, 0), "save");
-        draw(app, left, area.y + 2, right_edge - left - 1, name, ink(p->text, p->bg, INK_BOLD));
+                                    ink(p->gold, surface, 0), "save");
+        ellipsis(app, left, area.y + 2, right_edge - left - 1, name, ink(p->file_text, surface, INK_BOLD));
     }
     if (editor.w < 1 || editor.h < 1) return;
     hit(app, editor, "@document", 0);
     size_t current_line, current_col;
     document_position(document, &current_line, &current_col);
-    if (tab->focus == DOCUMENT && document->view != READING) {
+    if (tab->focus == DOCUMENT) {
         if (current_line < document->top) document->top = current_line;
         if (current_line >= document->top + (size_t)editor.h) document->top = current_line - (size_t)editor.h + 1;
         if (current_col < document->left) document->left = current_col;
@@ -553,7 +619,8 @@ static void document_view(App *app)
             char number[32];
             snprintf(number, sizeof(number), "%5zu ", logical + 1);
             int width = min(6, area.w / 4);
-            draw(app, editor.x - width, row, width, number, ink(cursor_line ? p->muted : p->faint, p->bg, 0));
+            draw(app, editor.x - width, row, width, number,
+                 ink(cursor_line ? p->file_text : p->file_muted, p->file_bg, 0));
         }
         document_line_draw(app, editor, row, line, document_line_length(document, line), cursor_line);
         if (line == document->length) break;
@@ -592,7 +659,9 @@ static void content_line(void *context, int row, int col, const char *text,
     case SHDI_CONTENT_ACCENT: color.fg = p->accent; break;
     case SHDI_CONTENT_SELECTED: color = ink(p->accent, p->selected, INK_BOLD); break;
     case SHDI_CONTENT_TITLE: color.attrs = INK_BOLD; break;
-    case SHDI_CONTENT_ART: color = ink(p->gold, p->bg, 0); break;
+    case SHDI_CONTENT_ART:
+        color = ink(app->view.raster ? (app->light ? 0x8b7656 : 0x786746) : p->gold, p->bg, 0);
+        break;
     default: break;
     }
     draw(app, area.x + col, area.y + row, area.w - col, text, color);
@@ -611,6 +680,19 @@ static void main_view(App *app)
     }
 
     Rect area = app->media_rows;
+    if (area.y > body.y) {
+        Palette *p = &app->colors;
+        Ink toolbar = ink(p->faint, p->bg, 0);
+        int left = body.x + 2;
+        int end = from_right(app, right(body) - 1, left + 6, body.y, "…", toolbar, NULL);
+        end = from_right(app, end, left + 6, body.y, "Source", toolbar, NULL);
+        end = from_right(app, end, left + 6, body.y, "↻", toolbar, NULL);
+        char directory[PATH_MAX];
+        ellipsis(app, left, body.y, end - left - 1,
+                 compact_path(tab->browser.cwd, end - left - 1, directory), toolbar);
+        if (area.y - body.y > 1)
+            rule(app, (Rect){body.x, area.y - 1, body.w, 1}, L'─', ink(p->line, p->bg, 0));
+    }
     if (area.w < 1 || area.h < 1) return;
     ContentDraw data = {app, area};
     shdi_content_render(content, area.w, area.h, &data, content_line);
@@ -754,7 +836,7 @@ static void terminal_view(App *app)
     ShdiTerminal *shell = tab_terminal(tab);
     const char *directory = shell && shdi_terminal_cwd(shell)[0] ? shdi_terminal_cwd(shell) : tab->browser.cwd;
     char path[PATH_MAX];
-    draw(app, left, y, end - left, compact_path(directory, end - left, path), plain);
+    ellipsis(app, left, y, end - left, compact_path(directory, end - left, path), plain);
 
     if (tab->mode == INITIAL_MODE) {
         initial_body(app);
@@ -765,7 +847,7 @@ static void terminal_view(App *app)
     }
     if (tab->mode == ETERNAL_MODE && area.h > 4) {
         int status_row = bottom(area) - 1;
-        int limit = from_right(app, right(area) - 1, area.x + 12, status_row, "? Shortcuts", plain, "shortcut-guide");
+        int limit = from_right(app, right(area) - 1, area.x + 12, status_row, "Ctrl+? Shortcuts", plain, "shortcut-guide");
         limit = from_right(app, limit, area.x + 7, status_row, "/ Commands", plain, "slash-commands");
         draw(app, area.x + 1, status_row, limit - area.x - 1,
              edition_names[app->edition], ink(p->accent, p->rail, INK_BOLD));
@@ -778,10 +860,12 @@ static void footer(App *app)
     if (y < 0) return;
     Palette *p = &app->colors;
     Tab *tab = active(app);
-    Ink dim = ink(p->muted, p->panel, 0);
-    screen_fill(&app->view, (Rect){0, y, app->view.cols, 1}, dim);
+    uint32_t surface = sidebar(app);
+    Ink dim = ink(p->muted, surface, 0);
+    int height = footer_height(app);
+    screen_fill(&app->view, (Rect){0, y + 1 - height, app->view.cols, height}, dim);
     int end = app->view.cols - 1;
-    end = from_right(app, end, 1, y, "logos", ink(p->accent, p->panel, INK_BOLD), "logos");
+    end = from_right(app, end, 1, y, "logos", ink(p->accent, surface, INK_BOLD), "logos");
     if (tab->document.path) {
         end = from_right(app, end, 1, y, "Auto", dim, "language");
         end = from_right(app, end, 1, y, "UTF-8", dim, NULL);
@@ -794,13 +878,20 @@ static void footer(App *app)
         end = from_right(app, end, 1, y, "Ready", dim, "focus-editor");
     }
     end = from_right(app, end, 1, y, "Need Some Help?", dim, "higher-help");
-    end = from_right(app, end, 1, y, "Seed funding", ink(p->faint, p->panel, 0), "seed-funding");
+    end = from_right(app, end, 1, y, "Seed funding", ink(p->faint, surface, 0), "seed-funding");
+    if (end > 14) {
+        end -= 13;
+        draw(app, end + 1, y, 11, "YHWH merch!", dim);
+        hit(app, (Rect){end + 1, y, 4, 1}, "merch-fourthwall", 0);
+        hit(app, (Rect){end + 6, y, 6, 1}, "merch-shopify", 0);
+    }
+    int start = app->recording ? 4 : 1;
     const char *label = shdi_content_footer(tab->content);
     if (app->notice[0] && (app->snapshot || app->notice_until > milliseconds()))
-        draw(app, 1, y, end - 2, app->notice, ink(p->gold, p->panel, 0));
+        draw(app, start, y, end - start - 1, app->notice, ink(p->gold, surface, 0));
     else {
-        int width = draw(app, 1, y, end - 2, label, dim);
-        hit(app, (Rect){1, y, width, 1}, "edit-footer", 0);
+        int width = draw(app, start, y, end - start - 1, label, dim);
+        hit(app, (Rect){start, y, width, 1}, "edit-footer", 0);
     }
 }
 
@@ -851,35 +942,45 @@ static void dialog_entry(App *app, Rect area, bool search)
     app->view.cursor_y = area.y;
 }
 
+static size_t message_span(const char *message, int width)
+{
+    const char *next = strchr(message, '\n');
+    size_t length = next ? (size_t)(next - message) : strlen(message);
+    if (document_width(message, length) <= (size_t)width) return length;
+    size_t fit = document_offset(message, length, (size_t)width);
+    for (size_t split = fit; split > fit / 2; --split)
+        if (message[split] == ' ') return split;
+    return fit ? fit : 1;
+}
+
+static const char *next_message(const char *message, size_t span)
+{
+    message += span;
+    return *message == ' ' || *message == '\n' ? message + 1 : message;
+}
+
 static void message_lines(App *app, Rect area, const char *message)
 {
     Palette *p = &app->colors;
     Ink style = ink(p->text, p->panel, 0);
-    if (area.w <= 0) return;
+    if (area.w <= 0 || area.h <= 0) return;
+    if (app->overlay == MESSAGE && app->dialog_scroll) {
+        size_t count = 0;
+        for (const char *line = message; *line; line = next_message(line, message_span(line, area.w)))
+            ++count;
+        size_t last_page = count > (size_t)area.h ? count - (size_t)area.h : 0;
+        if (app->dialog_scroll > last_page) app->dialog_scroll = last_page;
+        for (size_t line = 0; line < app->dialog_scroll; ++line)
+            message = next_message(message, message_span(message, area.w));
+    }
     for (int y = area.y; y < bottom(area) && *message; ++y) {
         char line[2048];
-        const char *next = strchr(message, '\n');
-        size_t length = next ? (size_t)(next - message) : strlen(message);
-        size_t take = length < sizeof(line) - 1 ? length : sizeof(line) - 1;
-
-        /* Wrap far enough left to leave whole Unicode glyphs on each line. */
-        char exact[2048];
-        memcpy(exact, message, take);
-        exact[take] = 0;
-        if (screen_width(exact) > area.w) {
-            take = document_offset(exact, take, (size_t)area.w);
-            for (size_t split = take; split > take / 2; --split)
-                if (message[split] == ' ') {
-                    take = split;
-                    break;
-                }
-        }
-        if (!take && length) take = 1;
+        size_t span = message_span(message, area.w);
+        size_t take = span < sizeof(line) - 1 ? span : sizeof(line) - 1;
         memcpy(line, message, take);
         line[take] = 0;
         draw(app, area.x, y, area.w, line, style);
-        message += take;
-        if (*message == ' ' || *message == '\n') ++message;
+        message = next_message(message, span);
     }
 }
 
@@ -971,6 +1072,7 @@ static void overlay(App *app)
 void app_draw(App *app)
 {
     app_layout(app);
+    app->colors = theme_palette(app->light);
     app->view.cursor = false;
     app->hit_count = 0;
     Palette *p = &app->colors;
@@ -985,4 +1087,9 @@ void app_draw(App *app)
     main_view(app);
     terminal_view(app);
     overlay(app);
+    if (app->recording && app->view.cols > 2 && app->view.rows > 0) {
+        int row = app->view.rows - 1;
+        uint32_t background = app->view.cells[row * app->view.cols + 2].ink.bg;
+        draw(app, 2, row, 1, "●", ink(0xf32c3e, background, INK_BOLD));
+    }
 }

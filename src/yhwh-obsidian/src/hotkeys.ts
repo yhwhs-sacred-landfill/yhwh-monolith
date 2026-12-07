@@ -21,7 +21,7 @@ const inherited = new Map<string, [string, Pane]>([
   ['f12', ['hotkeys', '']],
   ['alt/shift/slash', ['hotkeys', '']],
   ['ctrl/alt/shift/k', ['hotkeys', '']],
-  ['shift/slash', ['shortcut-guide', '']],
+  ['ctrl/shift/slash', ['shortcut-guide', '']],
   ['ctrl/slash', ['slash-commands', 'files']],
   ['f6', ['focus-next', '']],
   ['shift/f6', ['focus-previous', '']],

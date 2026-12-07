@@ -48,6 +48,7 @@
     "lucide": "^0.468.0",
     "marked": "^17.0.1",
     "node-pty": "^1.1.0",
+    "pcre2-wasm": "10.49.3",
     "pdfjs-dist": "^6.5.438",
     "prettier": "^3.6.2",
     "three": "^0.185.0",
