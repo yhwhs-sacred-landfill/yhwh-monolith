@@ -30,9 +30,6 @@ yhwh: deps
 	cd "$(WORKSPACE)" && "$(ROOT)/bin/yhwh" open default $(if $(THEME),--theme "$(THEME)",)
 run:
 	cd "$(WORKSPACE)" && "$(ROOT)/bin/yhwh" open default
-ifeq ($(shell uname -s),Linux)
-develop install: tty-build
-endif
 develop install: build
 develop:
 	$(NODE) src/tools/prefix.cjs develop '' shared
@@ -66,7 +63,7 @@ check: verify-deps
 	$(NODE) src/tools/build.cjs
 	$(MAKE) test
 	$(NODE) src/yhwh-mobile/test/ui.cjs
-	$(NODE) src/tools/default/headless.cjs src/yhwh-default/test/ui.cjs src/yhwh-default/test/keys-ui.cjs src/yhwh-default/test/desktop-tabs-ui.cjs src/yhwh-three/test/ui.cjs src/yhwh-default/test/initial-ui.cjs
+	$(NODE) src/tools/default/headless.cjs src/yhwh-default/test/ui.cjs src/yhwh-default/test/window-close-ui.cjs src/yhwh-default/test/keys-ui.cjs src/yhwh-default/test/desktop-tabs-ui.cjs src/yhwh-three/test/ui.cjs src/yhwh-default/test/initial-ui.cjs
 test: verify-deps
 	$(NODE) --test src/test/*.test.cjs
 	$(NODE) --test src/yhwh-default/test/*.test.cjs
@@ -77,10 +74,10 @@ test: verify-deps
 	$(MAKE) company-check
 ifeq ($(shell uname -s),Linux)
 	$(MAKE) shdi-check
-	$(MAKE) tty-check
 endif
 test-ui: build
 	$(NODE) src/yhwh-default/test/ui.cjs
+	$(NODE) src/yhwh-default/test/window-close-ui.cjs
 	$(NODE) src/yhwh-default/test/keys-ui.cjs
 	$(NODE) src/yhwh-default/test/desktop-tabs-ui.cjs
 	$(NODE) src/yhwh-three/test/ui.cjs
@@ -213,24 +210,20 @@ ten-is-time-apk ten-is-time-check:
 ten-is-time-install: ten-is-time-apk
 	"$(ADB)" install -r var/tmp/yhwh/ten-is-time/ten-is-time-debug.apk
 
-.PHONY: tty tty-deps tty-build tty-check world chroot
-tty-deps:
-	$(MAKE) -C lib/shaddai deps
+.PHONY: tty tty-build tty-check world chroot
 tty-build:
-	$(MAKE) -C lib/shaddai build
-tty: tty-deps
+	+@MAKE="$(MAKE)" "$(ROOT)/lib/shdi/launch" shaddai --build-native
+tty:
 	cd "$(WORKSPACE)" && YHWH_HOME="$${YHWH_HOME:-$(ROOT)}" \
 	    "$(ROOT)/bin/shaddai" $(if $(OPEN),-- "$(OPEN)")
-tty-check: tty-deps
-	$(MAKE) -C lib/shaddai check
+tty-check: shdi-check
 
 .PHONY: shdi shdi-build shdi-check shdi-nix-shell
 shdi:
 	cd "$(WORKSPACE)" && "$(ROOT)/bin/shdi" $(if $(OPEN),-- "$(OPEN)")
-shdi-build:
-	$(MAKE) -C lib/shdi all
+shdi-build: tty-build
 shdi-check:
-	$(MAKE) -C lib/shdi check
+	+@MAKE="$(MAKE)" "$(ROOT)/lib/shdi/launch" shdi --check-native
 shdi-nix-shell:
 	nix-shell lib/shdi/shell.nix
 

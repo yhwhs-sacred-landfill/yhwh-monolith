@@ -4,6 +4,54 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+
+#ifdef __linux__
+#include <linux/kd.h>
+#include <linux/major.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#endif
+
+int shdi_console_number(int fd)
+{
+#ifdef __linux__
+    struct stat device;
+    int mode;
+    if (fstat(fd, &device) == 0 && S_ISCHR(device.st_mode) && ioctl(fd, KDGETMODE, &mode) == 0) {
+        dev_t number = device.st_rdev;
+        unsigned primary;
+        /* Resolve /dev/tty when a command reopens its controlling terminal. */
+        if (ioctl(fd, TIOCGDEV, &primary) == 0)
+            number = primary;
+        if (major(number) == TTY_MAJOR && minor(number) > 0 && minor(number) < 64)
+            return (int)minor(number);
+    }
+#else
+    (void)fd;
+#endif
+    return 0;
+}
+
+static const uint32_t default_console_palette[16] = {
+    0x000000, 0xaa0000, 0x00aa00, 0xaa5500, 0x0000aa, 0xaa00aa, 0x00aaaa, 0xaaaaaa,
+    0x555555, 0xff5555, 0x55ff55, 0xffff55, 0x5555ff, 0xff55ff, 0x55ffff, 0xffffff,
+};
+
+void screen_console_palette(Screen *screen, int fd)
+{
+    memcpy(screen->console_palette, default_console_palette, sizeof screen->console_palette);
+#ifdef __linux__
+    unsigned char colors[16 * 3];
+    if (ioctl(fd, GIO_CMAP, colors) == 0)
+        for (unsigned i = 0; i < 16; i++)
+            screen->console_palette[i] = (uint32_t)colors[3 * i] << 16 |
+                (uint32_t)colors[3 * i + 1] << 8 | colors[3 * i + 2];
+#else
+    (void)fd;
+#endif
+}
 
 bool inside(Rect area, int x, int y)
 {
@@ -118,15 +166,12 @@ int screen_width(const char *text)
     return width;
 }
 
-static unsigned basic_color(uint32_t rgb, unsigned count)
+static unsigned basic_color(const uint32_t *palette, uint32_t rgb, unsigned start, unsigned count, int skip)
 {
-    static const uint32_t palette[] = {
-        0x000000, 0xaa0000, 0x00aa00, 0xaa5500, 0x0000aa, 0xaa00aa, 0x00aaaa, 0xaaaaaa,
-        0x555555, 0xff5555, 0x55ff55, 0xffff55, 0x5555ff, 0xff55ff, 0x55ffff, 0xffffff,
-    };
     int best = 3 * 255 * 255 + 1;
-    unsigned nearest = 0;
-    for (unsigned i = 0; i < count; i++) {
+    unsigned nearest = start;
+    for (unsigned i = start; i < count; i++) {
+        if ((int)i == skip) continue;
         int red = (int)(rgb >> 16 & 255) - (int)(palette[i] >> 16 & 255);
         int green = (int)(rgb >> 8 & 255) - (int)(palette[i] >> 8 & 255);
         int blue = (int)(rgb & 255) - (int)(palette[i] & 255);
@@ -150,7 +195,10 @@ static void emit_ink(const Screen *screen, Ink ink)
            ink.attrs & INK_ITALIC ? ";3" : "", ink.attrs & INK_UNDERLINE ? ";4" : "",
            ink.attrs & INK_STRIKE ? ";9" : "");
     if (screen->linux_colors) {
-        unsigned fg = basic_color(ink.fg, 16), bg = basic_color(ink.bg, 8);
+        unsigned bg = basic_color(screen->console_palette, ink.bg, 0, 8, -1);
+        unsigned start = ink.attrs & INK_BOLD ? 8 : 0;
+        unsigned fg = basic_color(screen->console_palette, ink.fg, start, 16,
+                                  ink.fg == ink.bg ? -1 : (int)bg);
         printf(";%u;%um", fg < 8 ? 30 + fg : 90 + fg - 8, 40 + bg);
     } else {
         printf(";38;2;%u;%u;%u;48;2;%u;%u;%um", ink.fg >> 16 & 255, ink.fg >> 8 & 255, ink.fg & 255,

@@ -5,6 +5,7 @@
 #include "content.h"
 #include "document.h"
 #include "files.h"
+#include "navigation.h"
 #include "record.h"
 #include "screen.h"
 #include "terminal.h"
@@ -17,6 +18,8 @@
 typedef enum { FILES, DOCUMENT, TERMINAL, NO_PANE } Pane;
 typedef enum { SHELL_MODE, INITIAL_MODE, ETERNAL_MODE } TerminalMode;
 typedef enum { CLOSED, PALETTE, HOTKEYS, SETTINGS, CHOICE, PROMPT, CONFIRM, MESSAGE } Overlay;
+typedef enum { EDIT_PLAIN, EDIT_VIM, EDIT_EMACS, EDIT_NANO } EditorKeys;
+typedef enum { VIM_NORMAL, VIM_INSERT, VIM_VISUAL } VimMode;
 
 typedef struct {
     Browser browser;
@@ -24,13 +27,25 @@ typedef struct {
     struct ShdiConfig config;
     struct shdi_content *content;
     ShdiTerminal *shells[SHELL_LIMIT], *eternal;
+    ShdiTerminal *programs[3];
+    char *program_names[3], *search;
+    Strings playlist;
+    size_t playlist_at;
+    unsigned long navigation_id;
     size_t shell_count, shell;
     TerminalMode mode;
+    EditorKeys editor_keys;
+    VimMode vim;
+    DocumentView editable_view;
     Pane focus, expanded, recent[3];
     bool files, terminal, zoomed, restore_files, restore_terminal, songs;
     int files_width, terminal_height, last_click;
+    char *preview_path, *preview_text;
     char *shell_sync;
     int64_t sync_until;
+    int64_t autosave_at;
+    uint64_t autosave_revision;
+    bool autosave_conflict;
     size_t selection_start;
     bool selection_active;
     char initial[512];
@@ -49,18 +64,22 @@ typedef struct {
 typedef struct {
     Screen view;
     Palette colors;
+    Navigation navigation;
+    unsigned long next_tab_id;
     Tab *tabs[TAB_LIMIT], *recently_closed;
     size_t count, current;
     struct shdi_content *player;
     ShdiRecorder *recorder;
-    const char *font;
+    char *font;
     char *root;
     Strings clipboard;
     char *text_clipboard;
-    bool cut, light, developer, running, dirty, snapshot, pasting, recording;
+    bool cut, light, developer, running, dirty, snapshot, pasting, recording, shaddai;
     int edition, resize_cells_x, resize_cells_y;
     int drag, drag_tab, drag_target;
     Rect rail, files, main, term, file_rows, editor_rows, media_rows, shell_rows, song_seek;
+    Rect file_places, file_preview;
+    Rect program_rows[3];
     Hit hits[HIT_LIMIT];
     size_t hit_count;
     Overlay overlay;
@@ -69,6 +88,8 @@ typedef struct {
     size_t choice_count, dialog_at, dialog_scroll;
     char entry[4096], payload[4096], notice[256];
     size_t entry_at;
+    Strings completions;
+    size_t completion_at, completion_start;
     int64_t notice_until;
     pid_t job;
     Tab *initial_job;

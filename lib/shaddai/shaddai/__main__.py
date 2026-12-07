@@ -30,7 +30,7 @@ def rebuild_native():
     # Each launch gets a fresh build. Replace complete binaries atomically,
     # since another console can still have the previous library mapped.
     try:
-        subprocess.run(["make", "-sB", "-C", source, "build"], check=True)
+        subprocess.run(["make", "-sB", "-C", source, "legacy-build"], check=True)
     except subprocess.CalledProcessError as error:
         raise RuntimeError(f"native build exited with status {error.returncode}") from error
     artifacts = ["shaddai-console"]

@@ -144,6 +144,18 @@ class WorkspaceTests(unittest.TestCase):
         self.addCleanup(tty.close)
         return root, tty
 
+    def test_quit_confirms_a_background_terminal_task(self):
+        _, tty = self.start(launch=sys.executable, args=["-m", "shaddai"],
+                            env={"PYTHONPATH": str(REPO / "lib/shaddai"), "YHWH_RUNTIME_ROOT": str(REPO)})
+        tty.shows("Shell 1")
+        tty.send(FOCUS_TERMINAL + b'sleep 30 & task=$!; printf "<quit-%s>\\n" ready\r')
+        tty.exact_line("<quit-ready>")
+        tty.send(F10)
+        tty.shows("Quit and stop running terminal tasks? [y/N]")
+        tty.send(b'\rkill -0 "$task" && printf "<quit-%s>\\n" cancelled; kill "$task"; wait "$task" 2>/dev/null\r')
+        tty.exact_line("<quit-cancelled>")
+        tty.quit()
+
     def test_help_and_commands_are_discoverable_on_a_linux_console(self):
         _, tty = self.start("linux", size=(24, 80))
         tty.shows("F1 Help")

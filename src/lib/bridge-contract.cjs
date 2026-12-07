@@ -3,6 +3,7 @@
 const callChannels = [
   'bootstrap', 'directory:list', 'chat', 'world:enter', 'world:leave', 'world:books', 'world:quotes',
   'focus:new', 'focus:close', 'focus:order', 'navigate', 'list', 'path:stat', 'file:read', 'file:save', 'file:create',
+  'grep:search', 'grep:cancel',
   '@-get', '@-set', 'folder-menu:list', 'folder-menu:run',
   'file:move', 'file:copy', 'file:trash', 'file:external', 'file:reveal', 'clipboard:path', 'clipboard:text', 'choose',
   'editor:language-rule', 'editor:language-feedback',

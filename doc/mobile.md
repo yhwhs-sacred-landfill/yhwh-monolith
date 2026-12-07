@@ -45,7 +45,7 @@ On a signature mismatch, the target builds and opens YHWH Dev alongside the
 original installation. The two package IDs have separate workspaces. Set
 `YHWH_ANDROID_SIDE_BY_SIDE=1` to deploy directly to YHWH Dev.
 
-Open the Initial from logos, or use **Add name** and **Places** from Files.
+Open the Initial from logos, or use **Add name** and **Places** from the mobile menu.
 The same place and thing types are available on desktop. Enabled places are
 saved in app storage for Initial discovery. Files remain available through
 their normal folders. The Initial supports aliases, a typed prompt, and

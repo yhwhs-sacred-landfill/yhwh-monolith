@@ -161,6 +161,8 @@ bool document_save(Document *document, const char *path, bool force)
         document->path = new_path;
         document->version = version;
         document->modified = false;
+        if (document->undo_text)
+            document->undo_modified = strcmp(document->undo_text, document->text) != 0;
         document->exists = true;
     } else {
         free(new_path);
@@ -188,13 +190,15 @@ static bool reserve(Document *document, size_t required)
 
 static void snapshot(Document *document)
 {
+    free(document->undo_text);
+    document->undo_text = NULL;
+    document->redo_available = false;
     /* Keep a single undo step, with no full-document copy on large edits. */
     if (document->length > 65536)
         return;
     char *copy = strdup(document->text);
     if (!copy)
         return;
-    free(document->undo_text);
     document->undo_text = copy;
     document->undo_length = document->length;
     document->undo_cursor = document->cursor;
@@ -213,6 +217,7 @@ bool document_insert(Document *document, const char *text, size_t n)
     document->length += n;
     document->cursor += n;
     document->modified = true;
+    ++document->revision;
     return true;
 }
 
@@ -230,35 +235,50 @@ static size_t previous_character(const Document *document, size_t pos)
     return pos;
 }
 
-bool document_delete(Document *document, bool backward)
+bool document_erase(Document *document, size_t start, size_t end)
 {
-    if (!document->text)
-        return false;
-    size_t start = backward ? previous_character(document, document->cursor) : document->cursor;
-    size_t end = backward ? document->cursor : next_character(document, document->cursor);
-    if (start == end)
+    if (!document->text || start >= end || end > document->length)
         return false;
     snapshot(document);
     memmove(document->text + start, document->text + end, document->length - end + 1);
     document->length -= end - start;
     document->cursor = start;
     document->modified = true;
+    ++document->revision;
     return true;
 }
 
-bool document_undo(Document *document)
+bool document_delete(Document *document, bool backward)
 {
-    if (!document->undo_text)
+    if (!document->text) return false;
+    size_t start = backward ? previous_character(document, document->cursor) : document->cursor;
+    size_t end = backward ? document->cursor : next_character(document, document->cursor);
+    return document_erase(document, start, end);
+}
+
+static bool swap_edit(Document *document, bool redo)
+{
+    if (!document->undo_text || document->redo_available != redo)
         return false;
-    free(document->text);
+    char *text = document->text;
+    size_t length = document->length, cursor = document->cursor;
+    bool modified = document->modified;
     document->text = document->undo_text;
-    document->undo_text = NULL;
     document->length = document->undo_length;
     document->capacity = document->length + 1;
     document->cursor = document->undo_cursor;
     document->modified = document->undo_modified;
+    document->undo_text = text;
+    document->undo_length = length;
+    document->undo_cursor = cursor;
+    document->undo_modified = modified;
+    document->redo_available = !redo;
+    ++document->revision;
     return true;
 }
+
+bool document_undo(Document *document) { return swap_edit(document, false); }
+bool document_redo(Document *document) { return swap_edit(document, true); }
 
 size_t document_line(const Document *document, size_t line)
 {

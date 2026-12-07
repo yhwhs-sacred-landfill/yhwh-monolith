@@ -1,0 +1,91 @@
+.sed-form {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sed-form .file-tool-options { margin-block: 0; }
+.sed-form input:not([type="checkbox"]) { font-family: ui-monospace, monospace; }
+
+.sed-form .file-tool-footer {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sed-form .file-tool-footer p {
+  color: var(--muted);
+  flex: 1 1 12em;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sed-form .file-tool-footer button[type="submit"] { margin-inline-start: auto; }
+
+.sed-options {
+  color: var(--muted);
+  font-size: .85em;
+}
+
+.sed-options summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.sed-options p {
+  margin: .4em 0 0;
+}
+
+.sed-preview {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  max-height: min(21rem, 45dvh);
+  overflow: auto;
+}
+
+.sed-preview table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+}
+
+.sed-preview th,
+.sed-preview td {
+  border-bottom: 1px solid var(--line);
+  padding: .5em .7em;
+  text-align: left;
+  vertical-align: top;
+}
+
+.sed-preview th {
+  background: var(--panel);
+  color: var(--muted);
+  position: sticky;
+  top: 0;
+}
+
+.sed-preview tr:last-child td {
+  border-bottom: 0;
+}
+
+.sed-preview td + td {
+  border-left: 1px solid var(--line);
+}
+
+.sed-preview code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sed-preview small {
+  color: var(--muted);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sed-unchanged td {
+  color: var(--muted);
+}

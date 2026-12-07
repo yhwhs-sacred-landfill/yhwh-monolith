@@ -1,10 +1,14 @@
 #define _XOPEN_SOURCE 700
 #include "shdi.h"
+#include "backdrop.h"
 
+#include <dirent.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int min(int a, int b) { return a < b ? a : b; }
 static int max(int a, int b) { return a > b ? a : b; }
@@ -12,7 +16,7 @@ static int bound(int value, int lower, int upper) { return min(max(value, lower)
 static int right(Rect rect) { return rect.x + rect.w; }
 static int bottom(Rect rect) { return rect.y + rect.h; }
 
-static Palette theme_palette(bool light)
+static Palette theme_palette(const App *app)
 {
     /* Workspace chrome from etc/default/style.css and the Files Everforest surface. */
     static const Palette dark = {
@@ -29,11 +33,33 @@ static Palette theme_palette(bool light)
         .file_bg = 0xf6f1dd, .file_text = 0x4c5a62, .file_muted = 0x616d62,
         .file_accent = 0x356653, .file_selected = 0xece8bc, .file_line = 0xd7d4c0,
     };
-    return light ? day : dark;
+    static const Palette console = {
+        .bg = 0x0b1726, .panel = 0x142d3d, .rail = 0x081320, .line = 0x315061,
+        .text = 0xd8e8f2, .muted = 0x9bb6c9, .faint = 0x84a3b9,
+        .accent = 0x7ce8e0, .selected = 0x205a65, .gold = 0xffb49a,
+        .file_bg = 0x102432, .file_text = 0xd8e8f2, .file_muted = 0x9bb6c9,
+        .file_accent = 0x9ad9ed, .file_selected = 0x613b48, .file_line = 0x315061,
+    };
+    static const Palette console_light = {
+        .bg = 0xfcf9ff, .panel = 0xe6def0, .rail = 0xf6f2fa, .line = 0xa398b0,
+        .text = 0x262133, .muted = 0x675b74, .faint = 0x796d86,
+        .accent = 0x5b3882, .selected = 0xdaceed, .gold = 0x663624,
+        .file_bg = 0xf0ebf7, .file_text = 0x262133, .file_muted = 0x675b74,
+        .file_accent = 0x23548a, .file_selected = 0xd1bde9, .file_line = 0xa398b0,
+    };
+    if (app->shaddai) return app->light ? console_light : console;
+    return app->light ? day : dark;
 }
 
-static uint32_t sidebar(const App *app) { return app->light ? 0xedebf0 : 0x17171c; }
-static uint32_t paper(const App *app) { return app->light ? 0xfdf6e3 : 0x2f383e; }
+static uint32_t sidebar(const App *app)
+{
+    return app->shaddai ? app->colors.file_bg : app->light ? 0xedebf0 : 0x17171c;
+}
+
+static uint32_t paper(const App *app)
+{
+    return app->shaddai ? app->colors.bg : app->light ? 0xfdf6e3 : 0x2f383e;
+}
 
 static Ink ink(uint32_t fg, uint32_t bg, unsigned attributes)
 {
@@ -95,6 +121,14 @@ static int from_right(App *app, int right_edge, int left_edge, int y, const char
     return right_edge - width;
 }
 
+static int from_left(App *app, int left_edge, int right_edge, int y, const char *label,
+                     Ink style, const char *action)
+{
+    int width = screen_width(label) + 2;
+    if (left_edge + width > right_edge) return left_edge;
+    return left_edge + button(app, left_edge, y, width, label, style, action, 0);
+}
+
 static void rule(App *app, Rect rect, wchar_t glyph, Ink style)
 {
     wchar_t text[] = {glyph, 0};
@@ -124,24 +158,40 @@ static const char *compact_path(const char *path, int width, char buffer[PATH_MA
     return label;
 }
 
-static int file_toolbar_height(Rect files)
+static int file_toolbar_height(const App *app)
 {
+    Rect files = app->files;
+    if (app->shaddai) return min(1, files.h);
     if (files.h < 8) return min(3, files.h);
     return 7;
 }
 
 static int title_height(const App *app)
 {
-    if (app->view.rows <= 12) return 1;
+    if (app->shaddai || app->view.rows <= 12) return 1;
     return app->view.raster ? 2 : 3;
 }
-static int tabs_height(const App *app) { return app->view.rows > 12 ? 2 : 1; }
-static int footer_height(const App *app) { return app->view.raster && app->view.rows > 12 ? 2 : 1; }
+static int tabs_height(const App *app) { return !app->shaddai && app->view.rows > 12 ? 2 : 1; }
+static int footer_height(const App *app) { return !app->shaddai && app->view.raster && app->view.rows > 12 ? 2 : 1; }
+
+static Rect program_area(Rect pane, int header)
+{
+    return (Rect){pane.x + 1, pane.y + header, max(0, pane.w - 2), max(0, pane.h - header)};
+}
+
+static Pane upper_pane(const Tab *tab)
+{
+    for (size_t i = 0; i < sizeof tab->recent / sizeof *tab->recent; ++i)
+        if (tab->recent[i] == FILES || tab->recent[i] == DOCUMENT) return tab->recent[i];
+    return DOCUMENT;
+}
 
 void app_layout(App *app)
 {
     Tab *tab = active(app);
     int cols = app->view.cols, rows = app->view.rows;
+    memset(app->program_rows, 0, sizeof app->program_rows);
+    app->file_places = app->file_preview = (Rect){0};
     if (shdi_content_fullscreen(active_content(app))) {
         app->main = app->media_rows = (Rect){0, 0, cols, rows};
         app->rail = app->files = app->term = app->file_rows = app->editor_rows = app->shell_rows = (Rect){0};
@@ -150,40 +200,71 @@ void app_layout(App *app)
     }
     const int top = title_height(app) + tabs_height(app);
     const int height = max(0, rows - top - footer_height(app));
-    const int rail = min(app->view.raster ? 4 : 5, max(0, cols / 4));
+    const int rail = app->shaddai ? 0 : min(app->view.raster ? 4 : 5, max(0, cols / 4));
     app->rail = (Rect){0, top, rail, height};
     int left = rail, width = cols - rail;
 
-    const bool files_full = tab->expanded == FILES;
-    const bool terminal_full = tab->expanded == TERMINAL;
-    const bool show_files = (tab->files || files_full) && tab->expanded != DOCUMENT;
-    const bool show_terminal = (tab->terminal || terminal_full) && tab->expanded != DOCUMENT && !files_full;
+    bool files_full = tab->expanded == FILES;
+    bool terminal_full = tab->expanded == TERMINAL;
+    bool show_files = (tab->files || files_full) && tab->expanded != DOCUMENT;
+    bool show_terminal = (tab->terminal || terminal_full) && tab->expanded != DOCUMENT && !files_full;
+    if (app->shaddai) {
+        if (tab->expanded == NO_PANE) {
+            if (rows < 15 && show_terminal) {
+                show_terminal = tab->focus == TERMINAL;
+                terminal_full = show_terminal;
+                if (terminal_full) show_files = false;
+            }
+            if (cols < 56 && show_files) {
+                Pane upper = tab->focus == TERMINAL ? upper_pane(tab) : tab->focus;
+                files_full = upper == FILES && tab->focus != TERMINAL;
+                terminal_full = upper == FILES && show_terminal && tab->focus == TERMINAL;
+                show_files = files_full;
+                if (files_full) show_terminal = false;
+            }
+        }
+        if (cols < 56 && terminal_full) show_files = false;
+    }
 
     app->files = (Rect){0};
     if (show_files && width > 0) {
         int preferred = tab->files_width > 0 ? tab->files_width : 30;
         int minimum = min(width, min(20, max(6, width / 3)));
-        int left_width = files_full ? width : bound(preferred, minimum, max(minimum, width - 14));
+        int room_for_main = app->shaddai ? 30 : 14;
+        int left_width = files_full ? width : bound(preferred, minimum, max(minimum, width - room_for_main));
         app->files = (Rect){left, top, left_width, height};
         left += left_width;
         width -= left_width;
     }
 
     int terminal_height = 0;
-    if (show_terminal && width > 0 && height >= 3) {
+    if (show_terminal && width > 0 && (height >= 3 || (app->shaddai && terminal_full))) {
         int preferred = tab->terminal_height > 0 ? tab->terminal_height : 13;
         terminal_height = terminal_full ? height : bound(preferred, 3, max(3, height - 3));
     }
     app->term = (Rect){left, top + height - terminal_height, width, terminal_height};
     app->main = (Rect){left, top, width, height - terminal_height};
+    const int file_header = file_toolbar_height(app);
+    const int file_footer = app->shaddai && app->files.h >= 5 ? 2 : 1;
     app->file_rows = (Rect){
-        app->files.x + 1, app->files.y + file_toolbar_height(app->files), max(0, app->files.w - 2),
-        max(0, app->files.h - file_toolbar_height(app->files) - 1),
+        app->files.x + 1, app->files.y + file_header, max(0, app->files.w - 2),
+        max(0, app->files.h - file_header - file_footer),
     };
+    if (app->shaddai && files_full && app->file_rows.w >= 64) {
+        Rect *list = &app->file_rows;
+        if (app->file_rows.w >= 94) {
+            app->file_places = (Rect){list->x, list->y, 18, list->h};
+            list->x += app->file_places.w + 1;
+            list->w -= app->file_places.w + 1;
+        }
+        int list_width = min(list->w - 24, max(28, cols * 2 / 5));
+        app->file_preview = (Rect){list->x + list_width + 1, list->y, list->w - list_width - 1, list->h};
+        list->w = list_width;
+    }
 
-    const int document_pad = max(1, (app->main.w - 88) / 2);
-    const int document_header = app->main.h < 6 ? 1 : 3;
-    const int number_width = tab->document.view == READING ? 0 : min(6, app->main.w / 4);
+    const int document_pad = app->shaddai ? 1 : max(1, (app->main.w - 88) / 2);
+    const int document_header = app->shaddai || app->main.h < 6 ? 1 : 3;
+    const int number_width = tab->document.view == READING ? 0 : min(app->shaddai ? 4 : 6, app->main.w / 4);
     app->editor_rows = (Rect){
         app->main.x + document_pad + number_width, app->main.y + document_header,
         max(0, app->main.w - document_pad * 2 - number_width), max(0, app->main.h - document_header),
@@ -191,19 +272,23 @@ void app_layout(App *app)
 
     app->media_rows = app->main;
     enum shdi_content_view view = shdi_content_active_view(active_content(app));
-    if (!tab->document.path && (view == SHDI_CONTENT_WELCOME || view == SHDI_CONTENT_NONE)
+    if (!app->shaddai && !tab->document.path && (view == SHDI_CONTENT_WELCOME || view == SHDI_CONTENT_NONE)
             && app->media_rows.h >= 5) {
         int toolbar = app->view.raster ? 2 : 1;
         app->media_rows.y += toolbar;
         app->media_rows.h -= toolbar;
     }
 
-    const int shell_header = app->term.h < 5 ? 2 : tab->mode == SHELL_MODE ? 3 : 2;
+    const int shell_header = app->shaddai ? (tab->mode == SHELL_MODE && app->term.h >= 3 ? 2 : 1)
+        : app->term.h < 5 ? 2 : tab->mode == SHELL_MODE ? 3 : 2;
     const int shell_footer = tab->mode == ETERNAL_MODE && app->term.h > 4;
     app->shell_rows = (Rect){
         app->term.x + 1, app->term.y + shell_header, max(0, app->term.w - 2),
         max(0, app->term.h - shell_header - shell_footer),
     };
+    if (tab->programs[FILES]) app->program_rows[FILES] = program_area(app->files, 1);
+    if (tab->programs[DOCUMENT]) app->program_rows[DOCUMENT] = program_area(app->main, 2);
+    if (tab->programs[TERMINAL]) app->program_rows[TERMINAL] = program_area(app->term, app->shaddai ? 2 : 3);
 }
 
 static void title(App *app)
@@ -267,11 +352,61 @@ static void title(App *app)
         ellipsis(app, left + 1, y, end - left - 2, "Toward a pro-human AI apocalypse.", ink(p->faint, p->rail, 0));
 }
 
-static const char *tab_caption(const Tab *tab)
+static void shaddai_title(App *app)
+{
+    static const struct {
+        const char *name, *short_name, *action;
+        Pane pane;
+    } panes[] = {
+        {"Files", "1", "focus-files", FILES}, {"Terminal", "2", "focus-terminal", TERMINAL},
+        {"Main", "3", "focus-editor", DOCUMENT},
+    };
+    const Tab *tab = active(app);
+    const Palette *p = &app->colors;
+    const int cols = app->view.cols;
+    Ink plain = ink(p->muted, p->panel, 0), dim = ink(p->faint, p->panel, 0);
+    Ink heading = ink(p->accent, p->panel, INK_BOLD), selected = ink(p->text, p->selected, INK_BOLD);
+    screen_fill(&app->view, (Rect){0, 0, cols, 1}, plain);
+    int x = from_left(app, 0, cols, 0, "Shaddai", heading, "about");
+    int edge = cols;
+    if (cols >= 56)
+        edge = from_right(app, cols, 40, 0, app->developer ? "[x] ιχ" : "[ ] χρ", plain, "developer-mode");
+    x = from_left(app, x, edge, 0, cols >= 56 ? "F1 Help" : "Help", plain, "help");
+    x = from_left(app, x, edge, 0, cols >= 70 ? "Alt+P Commands" : cols >= 56 ? "Commands" : "Cmd",
+                  plain, "palette");
+    const size_t focused = tab->focus == FILES ? 0 : tab->focus == TERMINAL ? 1 : 2;
+    const char *compact_focus = focused == 1 && cols < 44 ? "Term" : panes[focused].name;
+    /* Keep Quit and all three pane controls in the compact header before adding Video. */
+    const int video_space = cols >= 56 ? 13 : 21 + screen_width(compact_focus);
+    if (edge - x >= video_space) x = from_left(app, x, edge, 0, "Video", plain, "video-help");
+    x = from_left(app, x, edge, 0, "Quit", plain, "quit");
+    for (size_t i = 0; i < sizeof panes / sizeof *panes; ++i) {
+        const size_t index = cols >= 56 ? i : i == 0 ? focused : i <= focused ? i - 1 : i;
+        bool active_pane = index == focused;
+        bool visible_pane = panes[index].pane == FILES ? app->files.w > 0 :
+            panes[index].pane == TERMINAL ? app->term.h > 0 : app->main.h > 0;
+        const char *label = cols >= 56 ? panes[index].name : active_pane ? compact_focus : panes[index].short_name;
+        x = from_left(app, x, edge, 0, label, active_pane ? selected : visible_pane ? plain : dim, panes[index].action);
+    }
+    bool playing = shdi_content_playing(app->player) && !shdi_content_paused(app->player);
+    x = from_left(app, x, edge, 0, playing ? "Ⅱ" : "▶", heading, "play-mode-song");
+    x = from_left(app, x, edge, 0, "▾", dim, "yhwh-songs");
+    app->song_seek = (Rect){0};
+    x = from_left(app, x, edge, 0, "Run", plain, "run-command");
+    x = from_left(app, x, edge, 0, "Settings", plain, "settings");
+    unsigned unread = shdi_content_unread(active(app)->content);
+    char inbox[32] = "Inbox";
+    if (unread) snprintf(inbox, sizeof inbox, "Inbox %u", unread);
+    x = from_left(app, x, edge, 0, inbox, plain, "inbox");
+    from_left(app, x, edge, 0, "Need Some Help?", dim, "higher-help");
+}
+
+static const char *tab_caption(const App *app, const Tab *tab)
 {
     if (tab->songs) return "YHWH songs";
     if (shdi_content_active_view(tab->content) == SHDI_CONTENT_INBOX) return "Inbox";
     if (tab->document.path) return path_leaf(tab->document.path);
+    if (app->shaddai) return "Untitled";
     if (tab->browser.cwd && strcmp(tab->browser.cwd, "/") == 0) return "/";
     return tab->browser.cwd ? path_leaf(tab->browser.cwd) : "Welcome";
 }
@@ -280,7 +415,7 @@ static void tabs(App *app)
 {
     Palette *p = &app->colors;
     int y = title_height(app), height = tabs_height(app), columns = app->view.cols;
-    int left = app->view.raster ? max(5, app->rail.w) : app->rail.w;
+    int left = !app->shaddai && app->view.raster ? max(5, app->rail.w) : app->rail.w;
     int remaining = columns - left;
     uint32_t surface = sidebar(app);
     Ink shell = ink(p->muted, surface, 0);
@@ -288,30 +423,34 @@ static void tabs(App *app)
     if (height > 1)
         rule(app, (Rect){0, y + 1, columns, 1}, L'─', ink(p->line, surface, 0));
     if (remaining < 7) return;
-    const int width = bound((remaining - 8) / (int)max(1, (int)app->count), 13, 24);
+    const int width = bound((remaining - 8) / (int)max(1, (int)app->count), 13, app->shaddai ? 32 : 24);
     const size_t displayed = (size_t)max(1, (remaining - 8) / width);
     size_t first = app->current < displayed ? 0 : app->current + 1 - displayed;
     for (size_t index = first; index < app->count && index - first < displayed; ++index) {
+        const char *caption = tab_caption(app, app->tabs[index]);
         int span = min(width - 1, columns - left - 6);
+        if (app->shaddai) span = min(span, screen_width(caption) + (app->tabs[index]->document.modified ? 6 : 4));
         if (span < 4) break;
         bool selected = app->current == index;
-        Ink tab_style = selected ? ink(p->text, p->bg, INK_BOLD) : shell;
+        Ink tab_style = selected ? ink(p->text, app->shaddai ? p->selected : p->bg, INK_BOLD) : shell;
         Rect tab = {left, y, span, height};
         screen_fill(&app->view, tab, tab_style);
         hit(app, tab, "@tab", (int)index);
         int prefix = 1;
         if (app->tabs[index]->document.modified)
             prefix += draw(app, left + prefix, y, span - prefix - 3, "• ", ink(p->gold, tab_style.bg, 0));
-        ellipsis(app, left + prefix, y, span - prefix - 3, tab_caption(app->tabs[index]), tab_style);
-        button(app, left + span - 3, y, 3, "×", ink(p->faint, tab_style.bg, 0), "@close-tab", (int)index);
+        ellipsis(app, left + prefix, y, span - prefix - 3, caption, tab_style);
+        button(app, left + span - 3, y, 3, "×", ink(selected && app->shaddai ? p->accent : p->faint,
+                                                  tab_style.bg, 0), "@close-tab", (int)index);
         if (app->drag_tab >= 0 && app->drag_target == (int)index)
             rule(app, (Rect){left, y, 1, height}, L'▏', ink(p->accent, surface, 0));
-        left += width;
+        left += app->shaddai ? span : width;
     }
     if (app->drag_tab >= 0 && app->drag_target == (int)app->count)
         rule(app, (Rect){left - 1, y, 1, height}, L'▏', ink(p->accent, surface, 0));
-    button(app, left, y, min(4, columns - left - 2), "＋", shell, "new-tab", 0);
-    button(app, columns - 3, y, 3, ":", shell, "palette", 0);
+    button(app, left, y, min(4, columns - left - 2), app->shaddai ? "+" : "＋",
+           app->shaddai ? ink(p->accent, surface, INK_BOLD) : shell, "new-tab", 0);
+    if (!app->shaddai) button(app, columns - 3, y, 3, ":", shell, "palette", 0);
 }
 
 static void ribbon(App *app)
@@ -410,6 +549,131 @@ static void files_view_toolbar(App *app)
     button(app, end - 3, y, 3, "◉", browser->hidden ? pressed : dim, "toggle-hidden", 0);
 }
 
+static void shaddai_file_toolbar(App *app)
+{
+    Tab *tab = active(app);
+    const Palette *p = &app->colors;
+    Rect area = app->files;
+    int y = area.y, edge = right(area) - 1;
+    Ink plain = ink(p->muted, p->panel, 0), accent = ink(p->accent, p->panel, INK_BOLD);
+    Ink current = tab->focus == FILES ? ink(p->text, p->selected, INK_BOLD) : plain;
+    screen_fill(&app->view, (Rect){area.x, y, area.w, 1}, plain);
+    int x = from_left(app, area.x, edge, y, "Files", current, "focus-files");
+    x = from_left(app, x, edge, y, "‹", plain, "files-back");
+    x = from_left(app, x, edge, y, "›", plain, "forward");
+    x = from_left(app, x, edge, y, tab->expanded == FILES ? "↙" : "↗", accent, "expand-files");
+    const char *name = path_leaf(tab->browser.cwd);
+    char path[PATH_MAX];
+    if (tab->expanded == FILES) name = compact_path(tab->browser.cwd, edge - x, path);
+    if (!*name) name = "/";
+    int painted = ellipsis(app, x + 1, y, edge - x - 1, name, plain);
+    hit(app, (Rect){x, y, painted + 1, 1}, "location", 0);
+}
+
+static void shaddai_file_footer(App *app)
+{
+    const Browser *browser = &active(app)->browser;
+    const Palette *p = &app->colors;
+    Rect area = app->files;
+    int y = bottom(area) - 2;
+    if (area.h < 5 || area.w < 10) return;
+    Ink base = ink(p->muted, p->panel, 0), heading = ink(p->accent, p->panel, INK_BOLD);
+    screen_fill(&app->view, (Rect){area.x, y, area.w, 2}, base);
+    int end = from_right(app, right(area) - 1, area.x + 11, y, "Add name", heading, "add-name");
+    end = from_right(app, end, area.x + 7, y, "…", base, "directory-actions");
+    const char *home = getenv("HOME");
+    const char *paths[] = {home, browser->anchor, browser->root};
+    static const Action links[] = {{"home", "~"}, {"anchor-directory", "@"}, {"root-directory", "/"}};
+    int span = (end - area.x) / 3;
+    for (size_t i = 0; i < sizeof links / sizeof *links; ++i) {
+        int x = area.x + (int)i * span;
+        button(app, x, y, span, links[i].label, heading, links[i].id, 0);
+        const char *name = paths[i] ? path_leaf(paths[i]) : "";
+        if (paths[i] && !*name) name = "/";
+        if (screen_width(name) > span) ellipsis(app, x, y + 1, span, name, base);
+        else centered(app, (Rect){x, y + 1, span, 1}, name, base);
+        hit(app, (Rect){x, y + 1, span, 1}, links[i].id, 0);
+    }
+}
+
+static void cache_file_preview(Tab *tab, const Entry *entry)
+{
+    if (!entry || (tab->preview_path && strcmp(tab->preview_path, entry->path) == 0)) return;
+    free(tab->preview_path);
+    free(tab->preview_text);
+    tab->preview_path = strdup(entry->path);
+    char preview[8193] = "";
+    size_t used = 0;
+    if (entry->directory) {
+        DIR *directory = opendir(entry->path);
+        if (directory) {
+            for (struct dirent *item = readdir(directory); item; item = readdir(directory)) {
+                const char *name = item->d_name;
+                if (name[0] == '.' && (!tab->browser.hidden || !strcmp(name, ".") || !strcmp(name, ".."))) continue;
+                size_t length = strlen(name);
+                if (length + 1 >= sizeof preview - used) break;
+                memcpy(preview + used, name, length);
+                used += length;
+                preview[used++] = '\n';
+            }
+            closedir(directory);
+            if (used) preview[used] = '\0';
+            else strcpy(preview, "Empty folder");
+        } else strcpy(preview, "Could not read folder");
+    } else {
+        int fd = open(entry->path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        struct stat status;
+        ssize_t length = fd >= 0 && fstat(fd, &status) == 0 && S_ISREG(status.st_mode) ?
+            read(fd, preview, sizeof preview - 1) : -1;
+        if (fd >= 0) close(fd);
+        if (length < 0) strcpy(preview, "Preview unavailable");
+        else if (memchr(preview, '\0', (size_t)length))
+            snprintf(preview, sizeof preview, "%jd bytes   Enter to open", (intmax_t)status.st_size);
+        else preview[length] = '\0';
+    }
+    tab->preview_text = strdup(preview);
+}
+
+static void shaddai_file_panels(App *app)
+{
+    Tab *tab = active(app);
+    const Palette *p = &app->colors;
+    Rect places = app->file_places, preview = app->file_preview;
+    Ink heading = ink(p->accent, p->file_bg, INK_BOLD), plain = ink(p->file_text, p->file_bg, 0);
+    if (places.w > 0 && places.h > 2) {
+        button(app, places.x, places.y, places.w, "Places", heading, "places", 0);
+        draw(app, places.x + 1, places.y + 2, places.w - 1, "Workspace", plain);
+        hit(app, (Rect){places.x, places.y + 2, places.w, 1}, "root-directory", 0);
+        if (places.h > 3) {
+            draw(app, places.x + 1, places.y + 3, places.w - 1, "Home", plain);
+            hit(app, (Rect){places.x, places.y + 3, places.w, 1}, "home", 0);
+        }
+        rule(app, (Rect){right(places), places.y, 1, places.h}, L'│', ink(p->line, p->file_bg, 0));
+    }
+    if (preview.w < 4 || preview.h < 1) return;
+    screen_fill(&app->view, preview, ink(p->text, p->bg, 0));
+    rule(app, (Rect){preview.x - 1, preview.y, 1, preview.h}, L'│', ink(p->line, p->file_bg, 0));
+    const Entry *entry = browser_entry(&tab->browser, tab->browser.selection);
+    if (!entry) return;
+    ellipsis(app, preview.x + 1, preview.y, preview.w - 2, entry->name, ink(p->accent, p->bg, INK_BOLD));
+    cache_file_preview(tab, entry);
+    if (!tab->preview_text) return;
+    const char *line = tab->preview_text;
+    for (int row = preview.y + 2; row < bottom(preview) && *line; ++row) {
+        const char *next = strchr(line, '\n');
+        char text[1024];
+        size_t bytes = next ? (size_t)(next - line) : strlen(line);
+        if (bytes >= sizeof text) bytes = sizeof text - 1;
+        memcpy(text, line, bytes);
+        text[bytes] = '\0';
+        ellipsis(app, preview.x + 1, row, preview.w - 2, text, ink(p->text, p->bg, 0));
+        if (!next) break;
+        line = next + 1;
+    }
+}
+
+static void program_view(App *, Pane);
+
 static bool parent_entry(const Entry *entry) { return strcmp(entry->name, "..") == 0; }
 
 static void file_entry(App *app, Rect area, const Entry *entry, size_t index)
@@ -451,8 +715,18 @@ static void files_view(App *app)
     Tab *tab = active(app);
     Browser *browser = &tab->browser;
     if (area.w < 1 || area.h < 1) return;
+    if (tab->programs[FILES]) {
+        program_view(app, FILES);
+        if (right(area) < app->view.cols) {
+            Rect divider = {right(area) - 1, area.y, 1, area.h};
+            rule(app, divider, L'│', ink(p->file_line, p->file_bg, 0));
+            hit(app, divider, "@left-divider", 0);
+        }
+        return;
+    }
     screen_fill(&app->view, area, ink(p->file_text, p->file_bg, 0));
-    files_view_toolbar(app);
+    if (app->shaddai) shaddai_file_toolbar(app);
+    else files_view_toolbar(app);
     if (rows.w > 0 && rows.h > 0) {
         int per_row = browser->icons ? max(1, rows.w / 13) : 1;
         int row_height = browser->icons && rows.h > 1 ? 2 : 1;
@@ -472,7 +746,11 @@ static void files_view(App *app)
             file_entry(app, item, &browser->entries[index], index);
         }
     }
-    if (area.h > 2) {
+    if (app->shaddai) {
+        shaddai_file_panels(app);
+        shaddai_file_footer(app);
+    }
+    else if (area.h > 2) {
         char count[40];
         size_t items = browser->count && parent_entry(&browser->entries[0]) ? browser->count - 1 : browser->count;
         snprintf(count, sizeof(count), "%zu %s", items, items == 1 ? "item" : "items");
@@ -533,11 +811,13 @@ static void document_line_draw(App *app, Rect area, int row, size_t start, size_
     int col = 0;
     static const uint32_t dark_headers[] = {0xe06666, 0x6d9eeb, 0xffe599, 0x93c47d, 0xeeeeee, 0xadadad};
     static const uint32_t light_headers[] = {0xa6313c, 0x305f9d, 0x785518, 0x4b682d, 0x414d55, 0x606b69};
-    uint32_t background = cursor_line && tab->focus == DOCUMENT && document->view != READING
+    static const uint32_t console_headers[] = {0xffb49a, 0xa5daff, 0xe7cb9b, 0xa8ddb0, 0xd3cae9, 0xa7bbcf};
+    const uint32_t *headers = app->light ? light_headers : app->shaddai ? console_headers : dark_headers;
+    uint32_t background = !app->shaddai && cursor_line && tab->focus == DOCUMENT && document->view != READING
         ? (app->light ? 0xf0efe0 : 0x354247) : paper(app);
-    uint32_t foreground = heading ? (app->light ? light_headers : dark_headers)[hashes - 1]
+    uint32_t foreground = heading ? headers[hashes - 1]
         : quote ? p->file_muted : p->file_text;
-    uint32_t selection = app->light ? 0xdcdcb8 : 0x4c3e48;
+    uint32_t selection = app->shaddai ? p->file_selected : app->light ? 0xdcdcb8 : 0x4c3e48;
     Ink style = ink(foreground, background, 0);
     screen_fill(&app->view, (Rect){area.x, row, area.w, 1}, style);
     if (!cursor_line && (heading || quote)) line += heading ? hashes + 1 : 2;
@@ -574,34 +854,56 @@ static void document_line_draw(App *app, Rect area, int row, size_t start, size_
     }
 }
 
+static void shaddai_editor_toolbar(App *app)
+{
+    const Tab *tab = active(app);
+    const Palette *p = &app->colors;
+    Rect area = app->main;
+    Ink body = ink(p->muted, p->panel, 0), accent = ink(p->accent, p->panel, INK_BOLD);
+    screen_fill(&app->view, (Rect){area.x, area.y, area.w, 1}, body);
+    int x = from_left(app, area.x, right(area), area.y, tab->expanded == DOCUMENT ? "↙" : "↗",
+                      accent, "expand-editor");
+    if (!tab->document.path) return;
+    int edge = from_right(app, right(area), x + 3, area.y, "…", body, "file-menu");
+    if (tab->document.view == READING)
+        edge = from_right(app, edge, x + 3, area.y, "Back", body, "leave-reading");
+    char label[PATH_MAX];
+    ellipsis(app, x + 1, area.y, edge - x - 2,
+             compact_path(tab->document.path, edge - x - 2, label), body);
+}
+
 static void document_view(App *app)
 {
     Tab *tab = active(app);
     Document *document = &tab->document;
     Palette *p = &app->colors;
     Rect area = app->main, editor = app->editor_rows;
-    if (area.w < 1 || area.h < 1 || !document->text) return;
+    if (area.w < 1 || area.h < 1) return;
     uint32_t surface = paper(app);
     screen_fill(&app->view, area, ink(p->file_text, surface, 0));
-    Ink base = ink(p->file_muted, p->file_bg, 0);
-    screen_fill(&app->view, (Rect){area.x, area.y, area.w, 1}, base);
-    int end = from_right(app, right(area) - 1, area.x + 2, area.y, "…", base, "file-menu");
-    end = from_right(app, end, area.x + 2, area.y, document_mode(document), base, "choose-view-mode");
-    end = from_right(app, end, area.x + 2, area.y, "↻", base, "reload-file");
-    char label[PATH_MAX];
-    ellipsis(app, area.x + 2, area.y, end - area.x - 3,
-         compact_path(document->path, end - area.x - 3, label), base);
-    if (area.h >= 6) {
-        const char *name = path_leaf(document->path);
-        int left = editor.x;
-        int right_edge = right(editor);
-        if (document->modified)
-            right_edge = from_right(app, right_edge, left + 6, area.y + 2, "Save",
-                                    ink(p->gold, surface, 0), "save");
-        ellipsis(app, left, area.y + 2, right_edge - left - 1, name, ink(p->file_text, surface, INK_BOLD));
+    if (app->shaddai) shaddai_editor_toolbar(app);
+    else if (document->text) {
+        Ink base = ink(p->file_muted, p->file_bg, 0);
+        screen_fill(&app->view, (Rect){area.x, area.y, area.w, 1}, base);
+        int end = from_right(app, right(area) - 1, area.x + 2, area.y, "…", base, "file-menu");
+        end = from_right(app, end, area.x + 2, area.y, document_mode(document), base, "choose-view-mode");
+        end = from_right(app, end, area.x + 2, area.y, "↻", base, "reload-file");
+        char label[PATH_MAX];
+        ellipsis(app, area.x + 2, area.y, end - area.x - 3,
+                 compact_path(document->path, end - area.x - 3, label), base);
+        if (area.h >= 6) {
+            const char *name = path_leaf(document->path);
+            int left = editor.x;
+            int right_edge = right(editor);
+            if (document->modified)
+                right_edge = from_right(app, right_edge, left + 6, area.y + 2, "Save",
+                                        ink(p->gold, surface, 0), "save");
+            ellipsis(app, left, area.y + 2, right_edge - left - 1, name, ink(p->file_text, surface, INK_BOLD));
+        }
     }
     if (editor.w < 1 || editor.h < 1) return;
     hit(app, editor, "@document", 0);
+    if (!document->text) return;
     size_t current_line, current_col;
     document_position(document, &current_line, &current_col);
     if (tab->focus == DOCUMENT) {
@@ -617,10 +919,10 @@ static void document_view(App *app)
         bool cursor_line = current_line == logical;
         if (document->view != READING) {
             char number[32];
-            snprintf(number, sizeof(number), "%5zu ", logical + 1);
-            int width = min(6, area.w / 4);
+            int width = min(app->shaddai ? 4 : 6, area.w / 4);
+            snprintf(number, sizeof(number), "%*zu ", app->shaddai ? max(0, width - 1) : 5, logical + 1);
             draw(app, editor.x - width, row, width, number,
-                 ink(cursor_line ? p->file_text : p->file_muted, p->file_bg, 0));
+                 ink(cursor_line ? p->file_text : p->file_muted, app->shaddai ? p->bg : p->file_bg, 0));
         }
         document_line_draw(app, editor, row, line, document_line_length(document, line), cursor_line);
         if (line == document->length) break;
@@ -674,7 +976,12 @@ static void main_view(App *app)
     struct shdi_content *content = active_content(app);
     enum shdi_content_view view = shdi_content_active_view(content);
     if (body.w <= 0 || body.h <= 0) return;
-    if (tab->document.path && (view == SHDI_CONTENT_WELCOME || view == SHDI_CONTENT_NONE)) {
+    if (tab->programs[DOCUMENT] && !shdi_content_fullscreen(content)) {
+        if (app->shaddai) shaddai_editor_toolbar(app);
+        program_view(app, DOCUMENT);
+        return;
+    }
+    if ((app->shaddai || tab->document.path) && (view == SHDI_CONTENT_WELCOME || view == SHDI_CONTENT_NONE)) {
         document_view(app);
         return;
     }
@@ -713,7 +1020,8 @@ static void shell_tabs(App *app, Rect area)
 {
     Palette *p = &app->colors;
     Tab *tab = active(app);
-    Ink plain = ink(p->muted, p->rail, 0);
+    Ink plain = ink(p->muted, app->shaddai ? p->file_bg : p->rail, 0);
+    if (app->shaddai) screen_fill(&app->view, area, plain);
     int x = area.x + 1;
     int end = right(area) - 2;
     int width = bound((end - x - 4) / max(1, (int)tab->shell_count), 9, 16);
@@ -723,28 +1031,19 @@ static void shell_tabs(App *app, Rect area)
         int span = min(width, end - x - 3);
         if (span < 4) break;
         char name[32];
-        snprintf(name, sizeof(name), "Terminal %zu", index + 1);
+        snprintf(name, sizeof(name), app->shaddai ? "Shell %zu" : "Terminal %zu", index + 1);
         Ink style = tab->shell == index ? ink(p->accent, p->selected, 0) : plain;
         button(app, x, area.y, span, name, style, "@shell", (int)index);
         button(app, x + span - 1, area.y, 1, "×", style, "@close-shell", (int)index);
         x += span + 1;
     }
-    button(app, x, area.y, min(4, end - x), "＋", plain, "new-shell", 0);
+    button(app, x, area.y, min(4, end - x), app->shaddai ? "+" : "＋", plain, "new-shell", 0);
 }
 
-static void shell_body(App *app, ShdiTerminal *shell)
+static void terminal_grid(App *app, ShdiTerminal *shell, Rect rect, bool focused)
 {
-    Tab *tab = active(app);
     Palette *p = &app->colors;
-    Rect rect = app->shell_rows;
     if (rect.w <= 0 || rect.h <= 0) return;
-    if (!shell) {
-        const char *text = tab->mode == ETERNAL_MODE ? "Start a new session" : "Open a terminal";
-        button(app, rect.x, rect.y, min(rect.w, screen_width(text) + 2), text,
-               ink(p->accent, p->selected, 0), tab->mode == ETERNAL_MODE ? "eternal-start" : "new-shell", 0);
-        return;
-    }
-
     shdi_terminal_resize(shell, rect.h, rect.w);
     for (int row = 0; row < rect.h; ++row) {
         for (int column = 0; column < rect.w; ++column) {
@@ -763,11 +1062,43 @@ static void shell_body(App *app, ShdiTerminal *shell)
         }
     }
     int row, col;
-    if (tab->focus == TERMINAL && app->overlay == CLOSED && shdi_terminal_cursor(shell, &row, &col)
+    if (focused && app->overlay == CLOSED && shdi_terminal_cursor(shell, &row, &col)
             && row >= 0 && row < rect.h && col >= 0 && col < rect.w) {
         app->view.cursor = true;
         app->view.cursor_x = rect.x + col;
         app->view.cursor_y = rect.y + row;
+    }
+}
+
+static void program_view(App *app, Pane pane)
+{
+    Tab *tab = active(app);
+    Palette *p = &app->colors;
+    Rect area = app->program_rows[pane];
+    if (area.w <= 0 || area.h <= 0) return;
+    Ink text = ink(p->text, p->rail, 0), bar = ink(p->muted, p->panel, 0);
+    const int y = area.y - 1;
+    screen_fill(&app->view, (Rect){area.x - 1, area.y, area.w + 2, area.h}, text);
+    screen_fill(&app->view, (Rect){area.x - 1, y, area.w + 2, 1}, bar);
+    int x = area.x - 1 + button(app, area.x - 1, y, min(3, area.w), "×", ink(p->accent, p->panel, 0),
+                                "@close-program", pane);
+    const char *name = tab->program_names[pane] ? tab->program_names[pane] : "Program";
+    ellipsis(app, x, y, right(area) - x, name, tab->focus == pane ? ink(p->text, p->selected, INK_BOLD) : bar);
+    terminal_grid(app, tab->programs[pane], area, tab->focus == pane);
+}
+
+static void shell_body(App *app, ShdiTerminal *shell)
+{
+    Tab *tab = active(app);
+    Palette *p = &app->colors;
+    Rect rect = app->shell_rows;
+    if (rect.w <= 0 || rect.h <= 0) return;
+    if (shell) {
+        terminal_grid(app, shell, rect, tab->focus == TERMINAL);
+    } else {
+        const char *text = tab->mode == ETERNAL_MODE ? "Start a new session" : "Open a terminal";
+        button(app, rect.x, rect.y, min(rect.w, screen_width(text) + 2), text,
+               ink(p->accent, p->selected, 0), tab->mode == ETERNAL_MODE ? "eternal-start" : "new-shell", 0);
     }
 }
 
@@ -812,6 +1143,33 @@ static void terminal_view(App *app)
     Palette *p = &app->colors;
     Ink plain = ink(p->muted, p->rail, 0);
     screen_fill(&app->view, area, plain);
+    if (app->shaddai) {
+        Ink heading = ink(p->accent, p->panel, INK_BOLD), bar = ink(p->muted, p->panel, 0);
+        int y = area.y;
+        Rect handle = {area.x, y, area.w, 1};
+        screen_fill(&app->view, handle, bar);
+        int end = from_right(app, right(area), area.x + 4, y, "×", bar, "toggle-terminal");
+        end = from_right(app, end, area.x + 4, y, tab->expanded == TERMINAL ? "↙" : "↗", bar, "expand-terminal");
+        int x = area.x;
+        if (end - area.x >= 28) {
+            x = from_left(app, x, end, y, "Terminal", tab->mode == SHELL_MODE ? heading : bar, "terminal");
+            x = from_left(app, x, end, y, "Initial", tab->mode == INITIAL_MODE ? heading : bar, "initial");
+            x = from_left(app, x, end, y, "Eternal", tab->mode == ETERNAL_MODE ? heading : bar, "eternal");
+        } else {
+            char label[32];
+            snprintf(label, sizeof label, "%s ▾", terminal_mode_title(tab->mode));
+            x += button(app, x, y, min(end - x, screen_width(label) + 2), label, heading, "terminal-interface", 0);
+        }
+        if (app->main.h > 0) hit(app, (Rect){x, y, end - x, 1}, "@term-divider", 0);
+        if (tab->programs[TERMINAL]) program_view(app, TERMINAL);
+        else if (tab->mode == INITIAL_MODE) initial_body(app);
+        else {
+            if (tab->mode == SHELL_MODE && area.h >= 3)
+                shell_tabs(app, (Rect){area.x, y + 1, area.w, 1});
+            shell_body(app, tab_terminal(tab));
+        }
+        return;
+    }
     if (app->main.h > 0) {
         Rect divider = {area.x, area.y, area.w, 1};
         rule(app, divider, L'─', ink(app->drag == 2 ? p->accent : p->line, p->rail, 0));
@@ -838,6 +1196,10 @@ static void terminal_view(App *app)
     char path[PATH_MAX];
     ellipsis(app, left, y, end - left, compact_path(directory, end - left, path), plain);
 
+    if (tab->programs[TERMINAL]) {
+        program_view(app, TERMINAL);
+        return;
+    }
     if (tab->mode == INITIAL_MODE) {
         initial_body(app);
     } else {
@@ -892,6 +1254,106 @@ static void footer(App *app)
     else {
         int width = draw(app, start, y, end - start - 1, label, dim);
         hit(app, (Rect){start, y, width, 1}, "edit-footer", 0);
+    }
+}
+
+static const char *editor_keys(const Tab *tab)
+{
+    switch (tab->editor_keys) {
+    case EDIT_VIM:
+        switch (tab->vim) {
+        case VIM_NORMAL: return "Vim normal";
+        case VIM_INSERT: return "Vim insert";
+        case VIM_VISUAL: return "Vim visual";
+        }
+        return "Vim";
+    case EDIT_EMACS: return "Emacs";
+    case EDIT_NANO: return "Nano";
+    case EDIT_PLAIN: return "Plain";
+    }
+    return "Plain";
+}
+
+static void shaddai_footer(App *app)
+{
+    const Palette *p = &app->colors;
+    const Tab *tab = active(app);
+    int y = app->view.rows - 1;
+    int start = app->recording ? 4 : 1;
+    int end = app->view.cols;
+    char status[PATH_MAX + 64];
+    Ink bar = ink(p->muted, p->panel, 0);
+    if (app->notice[0] && (app->snapshot || app->notice_until > milliseconds())) {
+        Ink attention = app->light ? ink(0x663624, 0xf3dcd6, INK_BOLD) : ink(0xffe4cd, 0x632f40, INK_BOLD);
+        screen_fill(&app->view, (Rect){0, y, end, 1}, attention);
+        ellipsis(app, start, y, end - start, app->notice, attention);
+        return;
+    }
+    screen_fill(&app->view, (Rect){0, y, end, 1}, bar);
+    if (tab->focus != NO_PANE && tab->programs[tab->focus]) {
+        snprintf(status, sizeof status, "Alt+W Close program   │   Alt+Enter Maximize");
+    } else if (tab->focus == FILES) {
+        snprintf(status, sizeof status, "%s",
+                 end < 56 ? "j/k Move  Enter Open  / Filter  : Cmd  q Quit"
+                          : "j/k Move  Enter Open  / Filter  : Command line  q Quit");
+    } else if (tab->focus == TERMINAL) {
+        char path[PATH_MAX];
+        snprintf(status, sizeof status, "%s   │   . %s  @  /", tab->mode == ETERNAL_MODE ? "Eternal   F1 Help"
+                 : "Alt+Shift+T New shell", compact_path(tab->browser.cwd, end - 25, path));
+    } else if (tab->document.view == READING) {
+        snprintf(status, sizeof status, "Reading   Esc Back");
+    } else {
+        size_t row = 0, col = 0;
+        if (tab->document.text) document_position(&tab->document, &row, &col);
+        const char *save = tab->editor_keys == EDIT_VIM ? ":w" : tab->editor_keys == EDIT_NANO ? "Ctrl+O" : "Ctrl+S";
+        snprintf(status, sizeof status, "Ln %zu, Col %zu   %s   │   %s Save", row + 1, col + 1, editor_keys(tab), save);
+    }
+    if (end - start > screen_width(status) + 9)
+        end = from_right(app, end, start, y, "logos", ink(p->accent, p->panel, INK_BOLD), "logos");
+    ellipsis(app, start, y, end - start, status, bar);
+}
+
+static void shaddai_focus_frame(App *app)
+{
+    const Tab *tab = active(app);
+    Rect area = tab->focus == FILES ? app->files : tab->focus == TERMINAL ? app->term : app->main;
+    if (area.w < 4 || area.h < 3) return;
+    const int x[] = {area.x, right(area) - 1};
+    const int y[] = {area.y, bottom(area) - 1};
+    const wchar_t corners[] = {L'┌', L'┘'};
+    for (size_t i = 0; i < sizeof corners / sizeof *corners; ++i) {
+        Cell *cell = &app->view.cells[y[i] * app->view.cols + x[i]];
+        if (cell->width != 1 || (cell->text[0] != L' ' && cell->text[0] != L'│')) continue;
+        cell->text[0] = corners[i];
+        cell->ink.fg = app->colors.accent;
+    }
+}
+
+static void shaddai_grid(App *app, Rect area)
+{
+    Screen *screen = &app->view;
+    for (int y = area.y; y < bottom(area); ++y) {
+        Cell *line = screen->cells + y * screen->cols;
+        int first_text = right(area), last_text = area.x - 1;
+        if (!screen->raster) {
+            for (int x = area.x; x < right(area); ++x) {
+                if (!line[x].width || line[x].text[0] == L' ') continue;
+                if (first_text == right(area)) first_text = x;
+                last_text = x;
+            }
+        }
+        for (int x = area.x; x < right(area); ++x) {
+            Cell *cell = &line[x];
+            if (cell->ink.bg != app->colors.bg) continue;
+            cell->ink.attrs |= INK_BACKDROP;
+            if (screen->raster) continue;
+            uint32_t fg;
+            wchar_t mark = shaddai_backdrop_cell(x, y, screen->cols, screen->rows, &cell->ink.bg, &fg);
+            if ((x < first_text || x > last_text) && cell->width == 1 && cell->text[0] == L' ' && !cell->text[1]) {
+                cell->text[0] = mark;
+                cell->ink.fg = fg;
+            }
+        }
     }
 }
 
@@ -1072,20 +1534,31 @@ static void overlay(App *app)
 void app_draw(App *app)
 {
     app_layout(app);
-    app->colors = theme_palette(app->light);
+    app->colors = theme_palette(app);
     app->view.cursor = false;
     app->hit_count = 0;
     Palette *p = &app->colors;
+    const struct shdi_content *content = active_content(app);
+    const bool fullscreen = shdi_content_fullscreen(content);
+    app->view.navigation_grid = app->shaddai && !app->light && !fullscreen;
     screen_fill(&app->view, (Rect){0, 0, app->view.cols, app->view.rows}, ink(p->text, p->bg, 0));
-    if (!shdi_content_fullscreen(active_content(app))) {
-        title(app);
-        tabs(app);
+    if (!fullscreen) {
+        if (app->shaddai) shaddai_title(app); else title(app);
+        if (!app->shaddai || app->view.rows > 2) tabs(app);
         ribbon(app);
         files_view(app);
-        footer(app);
+        if (!app->shaddai) footer(app);
+        else if (app->view.rows > 1) shaddai_footer(app);
     }
     main_view(app);
     terminal_view(app);
+    if (app->shaddai && !fullscreen) {
+        if (app->view.navigation_grid) {
+            shaddai_grid(app, app->main);
+            shaddai_grid(app, app->file_preview);
+        }
+        shaddai_focus_frame(app);
+    }
     overlay(app);
     if (app->recording && app->view.cols > 2 && app->view.rows > 0) {
         int row = app->view.rows - 1;

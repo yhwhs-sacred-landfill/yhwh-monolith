@@ -1,6 +1,8 @@
 import { parseBindings, updateBinding } from '../../lib/bshrc-format.cjs';
 import { canonical, inheritScoped } from '../../lib/key-names.cjs';
 import { fileType } from '../../lib/file-type.cjs';
+import { createGrepJobs } from '../../lib/grep-search.mjs';
+import { searchDevice } from './grep.mjs';
 import { ruleFile, feedbackFile, languageRuleLine, languageFeedbackLine } from '../../lib/editor-language.mjs';
 import { addressCopy, levelAt, songs } from '../../lib/levels.cjs';
 import { randomUUID } from '../../lib/random-uuid.mjs';
@@ -60,6 +62,7 @@ export function createMobileBridge({
   const home = () => storage.home || HOME;
   const samuel = () => storage.samuel ?? platform === 'android';
   const focuses = new Map(), events = new Map();
+  const grepJobs = createGrepJobs();
   let settings = {}, customWords = {}, writing = Promise.resolve();
   const emit = (name, value) => { for (const fn of events.get(name) || []) fn(value); };
   const modeSongs = createLocalModeSongs(storage, songMediaURL, state => emit('song:state', state));
@@ -99,12 +102,12 @@ export function createMobileBridge({
     } catch (error) { result.warnings.push(error.message); }
     return result;
   }
-  async function list(id, directory) {
+  async function list(id, directory, { hidden } = {}) {
     const current = focus(id);
     let cwd = normalize(directory || current.cwd, current.cwd);
     if (current.worldRoot && !inside(cwd, current.worldRoot)) cwd = current.worldRoot;
     const resolved = await config(cwd);
-    const entries = (await storage.list(cwd)).filter(item => resolved.values.show_hidden === 'true' || !item.name.startsWith('.'));
+    const entries = (await storage.list(cwd)).filter(item => hidden === true || resolved.values.show_hidden === 'true' || !item.name.startsWith('.'));
     entries.sort((a,b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name, undefined, { numeric: true }));
     return { cwd, entries, config: resolved, systemRoot: HOME, worldRoot: current.worldRoot || null, worldName: current.worldName || null };
   }
@@ -202,7 +205,7 @@ export function createMobileBridge({
       return storage.saveState(`avatar-${avatarRole(role)}`, null);
     },
     'focus:new': (id, directory) => newFocus(id, directory),
-    'focus:close': id => focuses.delete(id), 'focus:order': () => {}, navigate,
+    'focus:close': id => { grepJobs.cancelTab(id); return focuses.delete(id); }, 'focus:order': () => {}, navigate,
     '@-get': id => focus(id).anchor,
     async '@-set'(id, directory) {
       const current = focus(id), anchor = normalize(directory ?? current.cwd, current.cwd);
@@ -268,7 +271,7 @@ export function createMobileBridge({
       return navigate(id, previous && (await storage.stat(previous).catch(() => null))?.directory ? previous : home());
     },
     list: id => list(id),
-    'directory:list': async (id, directory) => (await list(id, directory)).entries,
+    'directory:list': async (id, directory, options) => (await list(id, directory, options)).entries,
     async 'keys:save'(id, value, action, command, expected, when) {
       focus(id);
       const combo = canonical(value), source = await readHomeRc();
@@ -279,6 +282,16 @@ export function createMobileBridge({
       await storage.write(homeRc, new TextEncoder().encode(updated));
       changed();
     },
+    'grep:search'(request) {
+      const { cwd, worldRoot } = focus(request?.tabId);
+      const resolve = (filename, base) => {
+        const value = normalize(filename === '~' ? home() : filename.startsWith('~/') ? `${home()}/${filename.slice(2)}` : filename, base);
+        if (worldRoot && !inside(value, worldRoot)) throw new Error('Choose a path inside the current folder view.');
+        return value;
+      };
+      return grepJobs.start(request.id, request.tabId, signal => searchDevice(storage, request, cwd, resolve, signal));
+    },
+    'grep:cancel': grepJobs.cancel,
     'path:stat': async filename => { const path = normalize(filename), stat = await storage.stat(path); if (!stat) throw new Error('ENOENT: path not found.'); return { ...stat, path }; },
     'file:read': read,
     'editor:language-rule': (filename, language, scope) => storage.appendText(ruleFile, languageRuleLine(normalize(filename), language, scope)),

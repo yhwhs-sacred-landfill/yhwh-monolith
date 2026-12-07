@@ -27,6 +27,8 @@ Opening a tab's Unix shell in a separate system terminal requires Linux or macOS
 Android and iOS provide the Initial and local Eternal conversations in the app.
 The Initial offers `getat` and `setat` for the current tab across accessible folders.
 The host session registry used by `yhwh ps` is outside the mobile sandbox.
+Shdi and Shaddai use the Unix host’s PTY and Linux virtual console backends.
+Mobile continues to provide the Initial inside its app workspace.
 
 ## Feature inheritance is required
 
@@ -212,6 +214,7 @@ for opening or sharing.
 | Chapter/verse navigation and commentary | Shared UI and model, bundled offline library, persistent private edits |
 | Files, folders, move, rename, copy, autosave, explicit save, conflicts | Tap a file to open it. Tap a folder once to unfold it and again to enter. Use the Files toolbar to switch views. Hold a file or folder for 450 ms to drag it onto a destination, or use the Move to folder picker. The native Filesystem adapter retains UTF-8 and newlines and detects same-timestamp content changes. |
 | Trash | Moves into the hidden `.Trash` at the root of the file's storage location. Enable hidden files to recover. |
+| `grep` and `sed` | From the menu, search accessible paths or file contents with bundled PCRE2 and `find` filters. The device scanner skips individual files above 4 MiB, and timestamp filters depend on metadata the storage provider supplies. To bulk rename, use **Select in Files**, mark items, and review the before and after names in **sed** before tapping **Rename**. |
 | Import / export / share | System file picker imports copies; native share sheet exports saved files; browser preview downloads |
 | Focus area and fullscreen | Ctrl+Shift+F hides or restores Files on a hardware keyboard. Ctrl+Shift+B opens the Initial. Native app content fills the window and respects safe areas. The OS manages the status and navigation controls. |
 | Screen recording | Android and iOS provide their own system screen recorders. YHWH’s recording command and hardware shortcut show that desktop capture requires a desktop session. |
@@ -228,7 +231,7 @@ for opening or sharing.
 | Shared folders | Android uses the system grant for primary shared storage. iOS uses the Files picker for locally available folders from storage providers. Synchronization follows the chosen provider. |
 | Initial · in-app shell | Tap **logos**, then **Open Initial** to use the shared Atomics, Builtins, Letters and Logos. Drag tiles into the 5×5 script grid and use Run for file writes or app actions. **Open folder as /** opens a folder view. The Initial’s `chroot` sets the current tab’s folder root. |
 | Shell directories and prefix | Shared `~`, `@`, and `/` shortcuts. `@` is the tab’s working bookmark. `~` opens shared storage on Android when granted, or local documents on iOS and in the Android fallback. The Initial supports `cwat`, `cd @`, and editing files under `--prefix`, including `/.yhwh/etc/profile`. The Initial’s config, Words, and folder-menu actions stay in app files. Host startup files, hooks, and native PATH require a Unix host. |
-| Places and names | **Add name** creates a place or opens a thing in the editor. A civilized place has `bin`, `lib`, and `etc`. **Places** enables its `bin` for Initial script lookup on the device. The registry is `/.yhwh/etc/prefixes`. Bash imports and executable permissions require a Unix host. |
+| Places and names | **New file** creates and opens `Nameless` in the working directory and numbers subsequent copies. **Add name** and **Places** are in the menu. A civilized place has `bin`, `lib`, and `etc`. **Places** enables its `bin` for Initial script lookup on the device. The registry is `/.yhwh/etc/prefixes`. Bash imports and executable permissions require a Unix host. |
 | Unix processes / PTYs | Mobile shell shortcuts open the Initial. Native PATH discovery, Bash startup, and interactive Codex require a Unix host process. |
 | cvnt · Covenant | The command palette explains that the system root shell requires a Unix terminal with sudo. Android and iOS use the Initial interpreter. |
 | Panel keys | On hardware keyboards, Alt+H focuses Files. Alt+Shift+H/L narrows or widens the drawer. Ctrl+B opens the Initial as a sheet. Ctrl+1–9 and Alt+1–9 select workspace tabs. Settings → Hotkeys edits bindings, and Pane sizing sets the step. |
@@ -239,6 +242,10 @@ for opening or sharing.
 | Nietzsche Family Circus | The shared panel sits beside the top-right document controls. Native builds fetch and decode the next pairing over HTTPS in the background. The browser preview links to the original site. |
 | Desktop source-copy editing and process quit/reveal | Require desktop services/files, with explicit unavailable results or mobile equivalents |
 | Three / Shaddai / company rehearsal | Three uses the shared graphical renderer. Shaddai presents the shared Unix settings, bindings, and editing commands through the host terminal. Company rehearsal has its own interface. |
+
+Android and iOS manage app minimization and termination through the system app
+switcher. The desktop Quit confirmation covers local terminal jobs. Mobile Quit
+directs users to the app switcher.
 
 **Android.** On Android 11 and later, tap **Grant shared storage access…** in
 Files to open the system's All files access screen. Android 7–10 uses the

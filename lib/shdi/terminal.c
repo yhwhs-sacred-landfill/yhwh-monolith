@@ -28,7 +28,7 @@
 #include <pty.h>
 #endif
 
-enum { HISTORY_LINES = 1024, INPUT_LIMIT = 1024 * 1024, CSI_PARAMS = 32 };
+enum { DEFAULT_HISTORY_LINES = 1024, MAX_HISTORY_LINES = 100000, INPUT_LIMIT = 1024 * 1024, CSI_PARAMS = 32 };
 
 typedef struct {
     int32_t fg, bg;
@@ -61,15 +61,16 @@ struct ShdiTerminal {
     bool cursor_visible, wrap, origin, insert, application_cursor, bracketed_paste;
     bool mouse_tracking;
     bool g0_graphics, g1_graphics, shifted;
-    bool at_prompt, zsh_navigation;
+    bool at_prompt, prompt_seen, command_sent, zsh_navigation, program;
+    bool used_alternate_screen, exited_successfully;
     uint8_t intermediate;
     ParseState parse;
     unsigned codepoint, utf_minimum, utf_remaining;
     wchar_t last_printable;
     char sequence[PATH_MAX + 128];
     size_t sequence_length;
-    HistoryLine history[HISTORY_LINES];
-    int history_next, history_count, scroll_offset;
+    HistoryLine *history;
+    int history_limit, history_next, history_count, scroll_offset;
     unsigned char *input;
     size_t input_offset, input_length, input_capacity;
     char cwd[PATH_MAX], pending_directory[PATH_MAX];
@@ -124,7 +125,7 @@ static ShdiTerminalCell *line_at(const ShdiTerminal *terminal, const Screen *scr
 
 static void history_clear(ShdiTerminal *terminal)
 {
-    for (int index = 0; index < HISTORY_LINES; ++index) {
+    for (int index = 0; index < terminal->history_count; ++index) {
         free(terminal->history[index].cells);
         terminal->history[index] = (HistoryLine){0};
     }
@@ -133,6 +134,7 @@ static void history_clear(ShdiTerminal *terminal)
 
 static void history_append(ShdiTerminal *terminal, const ShdiTerminalCell *line)
 {
+    if (!terminal->history_limit) return;
     HistoryLine *entry = &terminal->history[terminal->history_next];
     if (entry->width != terminal->cols) {
         ShdiTerminalCell *cells = realloc(entry->cells, (size_t)terminal->cols * sizeof(*cells));
@@ -141,8 +143,8 @@ static void history_append(ShdiTerminal *terminal, const ShdiTerminalCell *line)
         entry->width = terminal->cols;
     }
     memcpy(entry->cells, line, (size_t)terminal->cols * sizeof(*line));
-    terminal->history_next = (terminal->history_next + 1) % HISTORY_LINES;
-    if (terminal->history_count < HISTORY_LINES) ++terminal->history_count;
+    terminal->history_next = (terminal->history_next + 1) % terminal->history_limit;
+    if (terminal->history_count < terminal->history_limit) ++terminal->history_count;
     if (terminal->scroll_offset && terminal->scroll_offset < terminal->history_count)
         ++terminal->scroll_offset;
 }
@@ -392,6 +394,7 @@ static void set_mode(ShdiTerminal *terminal, char prefix, int mode, bool enabled
         break;
     case 47: case 1047: case 1049:
         if (enabled && terminal->screen != &terminal->alternate) {
+            terminal->used_alternate_screen = true;
             terminal->screen = &terminal->alternate;
             reset_screen(terminal->screen, terminal->rows, terminal->cols);
             terminal->scroll_offset = 0;
@@ -616,9 +619,9 @@ static void osc_dispatch(ShdiTerminal *terminal)
     terminal->sequence[terminal->sequence_length] = 0;
     if (strncmp(terminal->sequence, "7;file://", 9) == 0)
         shell_cwd(terminal, terminal->sequence + 9);
-    else if (strcmp(terminal->sequence, "133;A") == 0 && terminal->navigation[0]) {
-        terminal->at_prompt = true;
-        send_navigation(terminal);
+    else if (strcmp(terminal->sequence, "133;A") == 0) {
+        terminal->at_prompt = terminal->prompt_seen = true;
+        if (terminal->navigation[0]) send_navigation(terminal);
     }
 }
 
@@ -811,6 +814,8 @@ static void child_shell(const ShdiTerminal *terminal, const char *shell, const c
         if (!strcmp(name, "bash")) {
             if (path_join(path, sizeof(path), runtime, "lib/bash/completions/yhwh.bash"))
                 setenv("YHWH_BUNDLED_COMPLETION", path, 1);
+            if (path_join(path, sizeof(path), runtime, "etc/shell/workspace-rc"))
+                setenv("YHWH_NATIVE_WORKSPACE_RC", path, 1);
             execlp(shell, shell, "--rcfile", startup, "-i", (char *)NULL);
         } else if (!strcmp(name, "zsh") && terminal->temporary[0] && terminal->zshrc[0]) {
             const char *zdotdir = getenv("ZDOTDIR");
@@ -836,7 +841,7 @@ static void child_shell(const ShdiTerminal *terminal, const char *shell, const c
 }
 
 static ShdiTerminal *open_terminal(const char *directory, const char *shell, char *const argv[],
-                                 int rows, int cols)
+                                 int rows, int cols, int scrollback)
 {
     if (!valid_size(rows, cols) || (argv && !argv[0])) {
         errno = EINVAL;
@@ -846,8 +851,14 @@ static ShdiTerminal *open_terminal(const char *directory, const char *shell, cha
     if (!terminal) return NULL;
     terminal->fd = -1;
     terminal->child = -1;
+    terminal->program = argv != NULL;
     terminal->rows = rows;
     terminal->cols = cols;
+    terminal->history_limit = clamp(scrollback, 0, MAX_HISTORY_LINES);
+    if (terminal->history_limit) {
+        terminal->history = calloc((size_t)terminal->history_limit, sizeof(*terminal->history));
+        if (!terminal->history) goto fail;
+    }
     terminal->normal.cells = malloc((size_t)rows * (size_t)cols * sizeof(ShdiTerminalCell));
     terminal->alternate.cells = malloc((size_t)rows * (size_t)cols * sizeof(ShdiTerminalCell));
     if (!terminal->normal.cells || !terminal->alternate.cells) goto fail;
@@ -910,12 +921,14 @@ static ShdiTerminal *open_terminal(const char *directory, const char *shell, cha
         if (terminal->cwd[0]) setenv("PWD", terminal->cwd, 1);
         setenv("TERM", "xterm-256color", 1);
         setenv("COLORTERM", "truecolor", 1);
-        setenv("TERM_PROGRAM", "shdi", 1);
-        setenv("YHWH_INTERFACE", "shdi", 1);
+        const char *interface = getenv("YHWH_INTERFACE");
+        const char *program = getenv("YHWH_TERM_PROGRAM");
+        if (!interface || !*interface) setenv("YHWH_INTERFACE", "shdi", 1);
+        setenv("TERM_PROGRAM", program && *program ? program : "shdi", 1);
         const char *detached[] = {
             "TERM_PROGRAM_VERSION", "KITTY_WINDOW_ID", "WEZTERM_EXECUTABLE", "WEZTERM_VERSION",
             "VTE_VERSION", "TMUX", "TMUX_PANE", "STY", "ZELLIJ", "ZELLIJ_SESSION_NAME",
-            "YHWH_TTY_SOCKET", "YHWH_TAB", "YHWH_NAVIGATION_FILE",
+            "YHWH_NAVIGATION_FILE", "YHWH_CONFIG_ONLY",
         };
         for (size_t index = 0; index < sizeof(detached) / sizeof(*detached); ++index)
             unsetenv(detached[index]);
@@ -942,7 +955,13 @@ fail: {
 
 ShdiTerminal *shdi_terminal_open(const char *directory, const char *shell, int rows, int cols)
 {
-    return open_terminal(directory, shell, NULL, rows, cols);
+    return shdi_terminal_open_with_history(directory, shell, rows, cols, DEFAULT_HISTORY_LINES);
+}
+
+ShdiTerminal *shdi_terminal_open_with_history(const char *directory, const char *shell,
+                                             int rows, int cols, int scrollback)
+{
+    return open_terminal(directory, shell, NULL, rows, cols, scrollback);
 }
 
 ShdiTerminal *shdi_terminal_open_program(const char *directory, char *const argv[], int rows, int cols)
@@ -951,7 +970,7 @@ ShdiTerminal *shdi_terminal_open_program(const char *directory, char *const argv
         errno = EINVAL;
         return NULL;
     }
-    return open_terminal(directory, NULL, argv, rows, cols);
+    return open_terminal(directory, NULL, argv, rows, cols, DEFAULT_HISTORY_LINES);
 }
 
 static void close_master(ShdiTerminal *terminal)
@@ -966,12 +985,45 @@ static bool reap_child(ShdiTerminal *terminal, int flags)
 {
     if (terminal->child <= 0) return true;
     pid_t result;
-    do { result = waitpid(terminal->child, NULL, flags); } while (result < 0 && errno == EINTR);
+    int status;
+    do { result = waitpid(terminal->child, &status, flags); } while (result < 0 && errno == EINTR);
     if (result == terminal->child || (result < 0 && errno == ECHILD)) {
+        terminal->exited_successfully = result == terminal->child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
         terminal->child = -1;
         return true;
     }
     return false;
+}
+
+bool shdi_terminal_program_finished(ShdiTerminal *terminal)
+{
+    return terminal->fd < 0 && terminal->used_alternate_screen
+        && reap_child(terminal, WNOHANG) && terminal->exited_successfully;
+}
+
+bool shdi_terminal_has_tasks(ShdiTerminal *terminal)
+{
+    if (!terminal || reap_child(terminal, WNOHANG)) return false;
+    if (terminal->program || (terminal->prompt_seen && !terminal->at_prompt)) return true;
+    // Initial shell and prompt setup can briefly create helper processes.
+    if (!terminal->prompt_seen && !terminal->command_sent) return false;
+    const pid_t foreground = tcgetpgrp(terminal->fd);
+    if (foreground > 0 && foreground != terminal->child) return true;
+
+#ifdef __linux__
+    // A foreground shell can still own jobs running in the background.
+    char path[80];
+    const long pid = terminal->child;
+    snprintf(path, sizeof path, "/proc/%ld/task/%ld/children", pid, pid);
+    FILE *children = fopen(path, "r");
+    if (!children) return true;
+    long child;
+    const bool active = fscanf(children, "%ld", &child) != EOF || ferror(children);
+    fclose(children);
+    return active;
+#else
+    return false;
+#endif
 }
 
 void shdi_terminal_close(ShdiTerminal *terminal)
@@ -992,6 +1044,7 @@ void shdi_terminal_close(ShdiTerminal *terminal)
     if (terminal->zshrc[0]) unlink(terminal->zshrc);
     if (terminal->temporary[0]) rmdir(terminal->temporary);
     history_clear(terminal);
+    free(terminal->history);
     free(terminal->normal.cells);
     free(terminal->alternate.cells);
     free(terminal->input);
@@ -1101,7 +1154,9 @@ bool shdi_terminal_write(ShdiTerminal *terminal, const void *data, size_t length
     if (!queue_input(terminal, data, length)) return false;
     if (!length) return true;
     terminal->scroll_offset = 0;
-    if (memchr(data, '\r', length) || memchr(data, '\n', length) || memchr(data, 3, length))
+    const bool submitted = memchr(data, '\r', length) || memchr(data, '\n', length);
+    if (submitted) terminal->command_sent = true;
+    if (submitted || memchr(data, 3, length))
         terminal->at_prompt = false;
     return true;
 }
@@ -1142,7 +1197,8 @@ const ShdiTerminalCell *shdi_terminal_cell(const ShdiTerminal *terminal, int row
     if (terminal->screen == &terminal->normal && terminal->scroll_offset) {
         int history_row = terminal->history_count + row - terminal->scroll_offset;
         if (history_row < terminal->history_count) {
-            int index = (terminal->history_next + HISTORY_LINES - terminal->history_count + history_row) % HISTORY_LINES;
+            int index = (terminal->history_next + terminal->history_limit - terminal->history_count + history_row)
+                % terminal->history_limit;
             const HistoryLine *line = &terminal->history[index];
             return col < line->width ? line->cells + col : &empty_cell;
         }
@@ -1162,7 +1218,7 @@ bool shdi_terminal_cursor(const ShdiTerminal *terminal, int *row, int *col)
 void shdi_terminal_scroll(ShdiTerminal *terminal, int lines)
 {
     if (terminal->screen != &terminal->normal) return;
-    terminal->scroll_offset = clamp(terminal->scroll_offset + clamp(lines, -HISTORY_LINES, HISTORY_LINES),
+    terminal->scroll_offset = clamp(terminal->scroll_offset + clamp(lines, -terminal->history_limit, terminal->history_limit),
                                     0, terminal->history_count);
 }
 

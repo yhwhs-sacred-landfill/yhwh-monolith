@@ -4,6 +4,7 @@
 #include "input.h"
 #include "raster.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <locale.h>
@@ -21,6 +22,7 @@
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
+#include <wordexp.h>
 
 const char *const edition_ids[] = {"dawkins", "nietzsche", "genesis", "exodus", "yue"};
 const char *const edition_names[] = {"Dawkins", "Nietzsche", "Genesis", "Exodus", "曰"};
@@ -57,13 +59,15 @@ const Action commands[] = {
     {"merch", "YHWH merch!"}, {"seed-funding", "Seed funding"},
     {"toggle-screen-recording", "Start or stop workspace recording"},
     {"places", "Places"}, {"logos", "logos"}, {"shortcut-guide", "Keyboard shortcuts"},
-    {"help", "Help"}, {"about", "About YHWH"}, {"quit", "Quit"},
+    {"help", "Help"}, {"video-help", "Video guide"}, {"play-files", "Play media files"},
+    {"run-command", "Run a command in the focused pane"}, {"close-program", "Close the pane program"},
+    {"about", "About YHWH"}, {"quit", "Quit"},
 };
 const size_t command_count = sizeof commands / sizeof commands[0];
 
 static volatile sig_atomic_t exit_signal, resized;
 static struct termios original;
-static bool terminal_active, extended_input, xterm_input;
+static bool terminal_active, extended_input, xterm_input, ansi_mouse;
 
 static void signal_event(int number)
 {
@@ -103,13 +107,14 @@ static void terminal_restore(void)
     if (!terminal_active) return;
     if (extended_input) fputs("\033[<u", stdout);
     if (xterm_input) fputs("\033[>4;0m", stdout);
-    fputs("\033[0m\033[?7h\033[?25h\033[?1002l\033[?1006l\033[?2004l\033[?1049l", stdout);
+    if (ansi_mouse) fputs("\033[?1002l\033[?1006l", stdout);
+    fputs("\033[0m\033[?7h\033[?25h\033[?2004l\033[?1049l", stdout);
     fflush(stdout);
     tcsetattr(STDIN_FILENO, TCSAFLUSH, &original);
     terminal_active = false;
 }
 
-static bool terminal_enter(const char *name)
+static bool terminal_enter(const char *name, bool console, bool mouse_enabled)
 {
     if (tcgetattr(STDIN_FILENO, &original) < 0) return false;
     struct termios raw = original;
@@ -118,10 +123,11 @@ static bool terminal_enter(const char *name)
     raw.c_cc[VTIME] = 0;
     if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) < 0) return false;
     terminal_active = true;
-    atexit(terminal_restore);
+    extended_input = xterm_input = false;
+    ansi_mouse = !console && mouse_enabled;
     fputs("\033[?1049h\033[?25l\033[?7l\033[?2004h", stdout);
-    if (!equal(name, "linux")) {
-        fputs("\033[?1002h\033[?1006h", stdout);
+    if (!console) {
+        if (ansi_mouse) fputs("\033[?1002h\033[?1006h", stdout);
         extended_input = name && (strstr(name, "kitty") || strstr(name, "ghostty") || strstr(name, "foot") || getenv("WEZTERM_PANE"));
         xterm_input = !extended_input && name && strstr(name, "xterm") != NULL;
         if (extended_input) fputs("\033[>1u", stdout);
@@ -131,12 +137,33 @@ static bool terminal_enter(const char *name)
     return true;
 }
 
+static EditorKeys editor_keys(const App *app, const struct ShdiConfig *config)
+{
+    const char *mode = shdi_config_value(config, "editor_mode");
+    if (equal(mode, "auto")) {
+        const char *editor = getenv("EDITOR");
+        if (editor && strstr(editor, "emacs")) return EDIT_EMACS;
+        if (editor && strstr(editor, "nano")) return EDIT_NANO;
+        return EDIT_VIM;
+    }
+    if (equal(mode, "vim")) return EDIT_VIM;
+    if (equal(mode, "emacs")) return EDIT_EMACS;
+    if (equal(mode, "nano")) return EDIT_NANO;
+    if (equal(mode, "plain")) return EDIT_PLAIN;
+    return app->shaddai ? EDIT_VIM : EDIT_PLAIN;
+}
+
 static bool config_refresh(App *app, Tab *tab)
 {
     struct ShdiConfig next = {0};
     if (!shdi_config_load(&next, app->root, tab->browser.cwd)) return false;
     shdi_config_free(&tab->config);
     tab->config = next;
+    EditorKeys keys = editor_keys(app, &tab->config);
+    if (tab->editor_keys != keys) {
+        tab->editor_keys = keys;
+        tab->vim = VIM_NORMAL;
+    }
     if (tab->content)
         shdi_content_background(tab->content, shdi_config_value(&tab->config, "genesis_background"));
     const char *resize_pixels = shdi_config_value(&tab->config, "panel_resize_pixels");
@@ -151,12 +178,20 @@ static void tab_close(Tab *tab)
 {
     if (!tab) return;
     for (size_t i = 0; i < tab->shell_count; i++) shdi_terminal_close(tab->shells[i]);
+    for (size_t i = 0; i < 3; i++) {
+        shdi_terminal_close(tab->programs[i]);
+        free(tab->program_names[i]);
+    }
     if (tab->eternal) shdi_terminal_close(tab->eternal);
     shdi_content_free(tab->content);
     browser_close(&tab->browser);
     document_close(&tab->document);
     shdi_config_free(&tab->config);
     free(tab->shell_sync);
+    free(tab->search);
+    free(tab->preview_path);
+    free(tab->preview_text);
+    strings_clear(&tab->playlist);
     free(tab);
 }
 
@@ -164,6 +199,7 @@ static Tab *tab_new(App *app, const char *cwd)
 {
     Tab *tab = calloc(1, sizeof *tab);
     if (!tab) return NULL;
+    tab->navigation_id = ++app->next_tab_id;
     tab->focus = DOCUMENT;
     tab->recent[0] = DOCUMENT;
     tab->recent[1] = FILES;
@@ -175,13 +211,22 @@ static Tab *tab_new(App *app, const char *cwd)
         tab_close(tab);
         return NULL;
     }
-    tab->files = !equal(shdi_config_value(&tab->config, "file_manager"), "false");
-    tab->terminal = equal(shdi_config_value(&tab->config, "terminal"), "true");
+    tab->files = shdi_config_bool(&tab->config, "file_manager", true);
+    tab->terminal = shdi_config_bool(&tab->config, "terminal", false);
+    tab->browser.hidden = shdi_config_bool(&tab->config, "show_hidden", false);
+    if (tab->browser.hidden) browser_read(&tab->browser);
+    if (tab->terminal && shdi_config_bool(&tab->config, "shell_first", false)) {
+        tab->focus = tab->recent[0] = TERMINAL;
+        tab->recent[2] = DOCUMENT;
+    } else if (app->shaddai && tab->files) {
+        tab->focus = tab->recent[0] = FILES;
+        tab->recent[1] = DOCUMENT;
+    }
     const char *width = shdi_config_value(&tab->config, "sidebar_width");
     const char *height = shdi_config_value(&tab->config, "terminal_height");
-    tab->files_width = width ? bounded(atoi(width) / 10, 18, 110) : app->view.raster ? 26 : 31;
-    tab->terminal_height = height ? bounded(atoi(height) / 18, 5, 40) : 13;
-    shdi_content_open(tab->content, SHDI_CONTENT_WELCOME, NULL);
+    tab->files_width = width ? bounded(atoi(width) / 10, 18, 110) : app->shaddai ? 28 : app->view.raster ? 26 : 31;
+    tab->terminal_height = height ? bounded(atoi(height) / 18, 5, 40) : app->shaddai ? 10 : 13;
+    shdi_content_open(tab->content, app->shaddai ? SHDI_CONTENT_NONE : SHDI_CONTENT_WELCOME, NULL);
     shdi_content_mode(tab->content, edition_ids[app->edition], app->developer);
     shdi_content_background(tab->content, shdi_config_value(&tab->config, "genesis_background"));
     return tab;
@@ -209,6 +254,14 @@ ShdiTerminal *tab_terminal(Tab *tab)
     return tab->mode == SHELL_MODE && tab->shell_count ? tab->shells[tab->shell] : NULL;
 }
 
+static void shell_navigation(App *app, const Tab *tab)
+{
+    char id[32];
+    snprintf(id, sizeof id, "%lu", tab->navigation_id);
+    setenv("YHWH_TAB", id, 1);
+    if (*app->navigation.address) setenv("YHWH_TTY_SOCKET", app->navigation.address, 1);
+}
+
 static bool open_shell(App *app, Tab *tab, char *const argv[])
 {
     if (tab->shell_count == SHELL_LIMIT) {
@@ -218,8 +271,10 @@ static bool open_shell(App *app, Tab *tab, char *const argv[])
     int rows = app->shell_rows.h > 0 ? app->shell_rows.h : tab->terminal_height;
     int cols = app->shell_rows.w > 0 ? app->shell_rows.w : 80;
     const char *shell = shdi_config_value(&tab->config, "shell");
+    shell_navigation(app, tab);
+    int scrollback = shdi_config_integer(&tab->config, "terminal_scrollback", app->shaddai ? 5000 : 1024, 100, 100000);
     ShdiTerminal *terminal = argv ? shdi_terminal_open_program(tab->browser.cwd, argv, rows, cols) :
-        shdi_terminal_open(tab->browser.cwd, shell, rows, cols);
+        shdi_terminal_open_with_history(tab->browser.cwd, shell, rows, cols, scrollback);
     if (!terminal) {
         app_notice(app, "Could not start shell: %s", strerror(errno));
         return false;
@@ -378,6 +433,7 @@ static enum shdi_content_view media_file(const char *path)
 
 static void begin_overlay(App *app, Overlay kind, const char *title)
 {
+    strings_clear(&app->completions);
     app->overlay = kind;
     app->dialog_title = title;
     app->dialog_action = NULL;
@@ -425,6 +481,7 @@ static void open_path(App *app, const char *path, bool create, bool force)
     enum shdi_content_view media = media_file(path);
     if (media != SHDI_CONTENT_NONE) {
         if (shdi_content_open(tab->content, media, path)) {
+            strings_clear(&tab->playlist);
             tab->songs = false;
             if (media == SHDI_CONTENT_VIDEO) {
                 shdi_content_action(app->player, "pause-mode-song");
@@ -450,9 +507,123 @@ static void open_path(App *app, const char *path, bool create, bool force)
     }
     tab->songs = false;
     tab->selection_active = false;
+    tab->vim = VIM_NORMAL;
+    tab->editable_view = tab->document.view;
+    tab->autosave_at = 0;
+    tab->autosave_conflict = false;
     shdi_content_open(tab->content, SHDI_CONTENT_NONE, NULL);
     shdi_content_activity(tab->content, "files");
     focus(app, DOCUMENT);
+}
+
+static bool open_playlist_item(App *app)
+{
+    Tab *tab = active(app);
+    const char *path = tab->playlist.items[tab->playlist_at];
+    enum shdi_content_view view = media_file(path);
+    if (!shdi_content_open(tab->content, view, path)) {
+        app_notice(app, "%s", shdi_content_status(tab->content));
+        return false;
+    }
+    tab->songs = false;
+    if (view == SHDI_CONTENT_VIDEO) {
+        shdi_content_action(app->player, "pause-mode-song");
+        hide_terminal(app);
+    }
+    focus(app, DOCUMENT);
+    return true;
+}
+
+static bool open_playlist(App *app, const Strings *paths, bool append)
+{
+    Tab *tab = active(app);
+    Strings next = {0};
+    enum shdi_content_view view = shdi_content_active_view(tab->content);
+    append = append && tab->playlist.count && (view == SHDI_CONTENT_VIDEO || view == SHDI_CONTENT_IMAGE);
+    for (size_t i = 0; append && i < tab->playlist.count; ++i)
+        if (!strings_add(&next, tab->playlist.items[i])) goto unavailable;
+    for (size_t i = 0; i < paths->count; ++i) {
+        const char *path = paths->items[i];
+        struct stat info;
+        enum shdi_content_view kind = media_file(path);
+        if ((kind != SHDI_CONTENT_VIDEO && kind != SHDI_CONTENT_IMAGE) ||
+            stat(path, &info) || !S_ISREG(info.st_mode) || !strings_add(&next, path))
+            goto unavailable;
+    }
+    if (!next.count) goto unavailable;
+    Strings previous = tab->playlist;
+    size_t previous_at = tab->playlist_at;
+    tab->playlist = next;
+    if (!append) tab->playlist_at = 0;
+    if (append || open_playlist_item(app)) {
+        strings_clear(&previous);
+        return true;
+    }
+    tab->playlist = previous;
+    tab->playlist_at = previous_at;
+    strings_clear(&next);
+    return false;
+
+unavailable:
+    app_notice(app, "Expected one or more readable image or media files");
+    strings_clear(&next);
+    return false;
+}
+
+static void close_program(Tab *tab, Pane pane)
+{
+    if (pane == NO_PANE || !tab->programs[pane]) return;
+    shdi_terminal_close(tab->programs[pane]);
+    tab->programs[pane] = NULL;
+    free(tab->program_names[pane]);
+    tab->program_names[pane] = NULL;
+}
+
+static void open_program(App *app, Pane pane, const char *label, char *const argv[])
+{
+    Tab *tab = active(app);
+    Rect area = app->program_rows[pane];
+    if (!area.w || !area.h) area = pane == FILES ? app->file_rows :
+        pane == TERMINAL ? app->shell_rows : app->editor_rows;
+    shell_navigation(app, tab);
+    ShdiTerminal *program = shdi_terminal_open_program(tab->browser.cwd, argv,
+        area.h > 0 ? area.h : 24, area.w > 0 ? area.w : 80);
+    if (!program) {
+        app_notice(app, "Could not run %s: %s", label, strerror(errno));
+        return;
+    }
+    close_program(tab, pane);
+    tab->programs[pane] = program;
+    tab->program_names[pane] = strdup(label);
+    focus(app, pane);
+}
+
+static void new_nameless(App *app)
+{
+    Tab *tab = active(app);
+    if (tab->document.modified && app->count == TAB_LIMIT) {
+        app_notice(app, "Maximum of %d open tabs", TAB_LIMIT);
+        return;
+    }
+    for (size_t suffix = 0; ; ++suffix) {
+        char name[40] = "Nameless";
+        if (suffix) snprintf(name, sizeof name, "Nameless %zu", suffix);
+        char *path = path_join(tab->browser.cwd, name);
+        if (!path) return;
+        const int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
+        if (fd < 0) {
+            const int error = errno;
+            free(path);
+            if (error == EEXIST) continue;
+            app_notice(app, "Could not create %s: %s", name, strerror(error));
+            return;
+        }
+        close(fd);
+        browser_read(&tab->browser);
+        if (!tab->document.modified || add_tab(app, tab->browser.cwd)) open_path(app, path, false, false);
+        free(path);
+        return;
+    }
 }
 
 static void save_document(App *app, const char *new_path, bool force)
@@ -467,6 +638,8 @@ static void save_document(App *app, const char *new_path, bool force)
     }
     browser_read(&tab->browser);
     shdi_content_activity(tab->content, "save");
+    tab->autosave_at = 0;
+    tab->autosave_conflict = false;
     app_notice(app, "Saved %s", path_leaf(tab->document.path));
 }
 
@@ -486,6 +659,7 @@ static void close_tab(App *app, size_t index, bool force)
     if (app->initial_job == tab) app->initial_job = NULL;
     for (size_t i = 0; i < tab->shell_count; i++) shdi_terminal_close(tab->shells[i]);
     tab->shell_count = tab->shell = 0;
+    for (size_t i = 0; i < 3; ++i) close_program(tab, (Pane)i);
     if (tab->eternal) shdi_terminal_close(tab->eternal);
     tab->eternal = NULL;
     shdi_content_action(tab->content, "stop-yhwh-songs");
@@ -578,6 +752,7 @@ static bool run_job(App *app, const char *title, char *const argv[], const char 
         close(output[1]);
         return false;
     }
+    shell_navigation(app, active(app));
     pid_t pid = fork();
     if (pid == 0) {
         setpgid(0, 0);
@@ -588,10 +763,7 @@ static bool run_job(App *app, const char *title, char *const argv[], const char 
         close(output[0]);
         close(output[1]);
         if (binding) {
-            char tab_id[32];
-            snprintf(tab_id, sizeof tab_id, "%zu", app->current + 1);
             setenv("YHWH_KEY", binding->combo, 1);
-            setenv("YHWH_TAB", tab_id, 1);
         }
         execvp(argv[0], argv);
         perror(argv[0]);
@@ -733,6 +905,7 @@ static void terminal_start_eternal(App *app)
     const char *agent = shdi_config_value(&tab->config, "backend_agent");
     const char *command = equal(agent, "claude") ? getenv("YHWH_CLAUDE") : equal(agent, "codex") ? getenv("YHWH_CODEX") : agent;
     char *argv[] = {(char *)(command && *command ? command : equal(agent, "claude") ? "claude" : "codex"), NULL};
+    shell_navigation(app, tab);
     tab->eternal = shdi_terminal_open_program(tab->browser.cwd, argv,
         app->shell_rows.h > 0 ? app->shell_rows.h : 12, app->shell_rows.w > 0 ? app->shell_rows.w : 80);
     if (!tab->eternal) app_notice(app, "Could not open Eternal: %s", strerror(errno));
@@ -754,6 +927,7 @@ static void show_word(App *app, const char *title, const char *key, const char *
 
 static void stop_recording(App *app)
 {
+    if (!app->recorder) return;
     char path[4096];
     bool saved = shdi_record_stop(app->recorder, path, sizeof path);
     app->recorder = NULL;
@@ -803,13 +977,28 @@ static void replace_selection(Tab *tab)
     size_t start = tab->selection_start < doc->cursor ? tab->selection_start : doc->cursor;
     size_t end = tab->selection_start > doc->cursor ? tab->selection_start : doc->cursor;
     if (end > doc->length) end = doc->length;
-    if (start < end) {
-        memmove(doc->text + start, doc->text + end, doc->length - end + 1);
-        doc->length -= end - start;
-        doc->cursor = start;
-        doc->modified = true;
-    }
+    document_erase(doc, start, end);
     tab->selection_active = false;
+}
+
+static bool has_running_tasks(const App *app)
+{
+    if (app->job > 0 || app->recorder) return true;
+    for (size_t i = 0; i < app->count; i++) {
+        Tab *tab = app->tabs[i];
+        if (shdi_terminal_has_tasks(tab->eternal)) return true;
+        for (size_t j = 0; j < tab->shell_count; j++)
+            if (shdi_terminal_has_tasks(tab->shells[j])) return true;
+        for (size_t j = 0; j < sizeof tab->programs / sizeof tab->programs[0]; j++)
+            if (shdi_terminal_has_tasks(tab->programs[j])) return true;
+    }
+    return false;
+}
+
+static void document_view(Tab *tab, DocumentView view)
+{
+    if (tab->document.view != READING) tab->editable_view = tab->document.view;
+    tab->document.view = view;
 }
 
 static bool run_action(App *app, const char *id)
@@ -820,11 +1009,14 @@ static bool run_action(App *app, const char *id)
     bool focus_was_visible = visible(tab, tab->focus);
     if (!id || equal(id, "off")) return false;
     if (equal(id, "quit") || equal(id, "quit-workspace")) {
-        for (size_t i = 0; i < app->count; i++) if (app->tabs[i]->document.modified) {
-            confirm(app, "Discard unsaved edits and quit?", "force-quit", NULL);
-            return true;
-        }
-        app->running = false;
+        bool unsaved = false;
+        for (size_t i = 0; i < app->count; i++) unsaved |= app->tabs[i]->document.modified;
+        if (has_running_tasks(app)) {
+            confirm(app, "Stop running tasks and quit?", "force-quit-tasks", unsaved ?
+                "Unsaved edits will also be discarded. Press Y to quit or Enter to cancel." :
+                "Press Y to quit or Enter to cancel.");
+        } else if (unsaved) confirm(app, "Discard unsaved edits and quit?", "force-quit", NULL);
+        else app->running = false;
     } else if (equal(id, "new-tab")) add_tab(app, browser->cwd);
     else if (equal(id, "close-tab")) close_tab(app, app->current, false);
     else if (equal(id, "reopen-tab")) {
@@ -845,7 +1037,7 @@ static bool run_action(App *app, const char *id)
     else if (equal(id, "focus-editor") || equal(id, "focus-document")) {
         if (equal(id, "focus-document")) {
             tab->songs = false;
-            shdi_content_open(tab->content, tab->document.path ? SHDI_CONTENT_NONE : SHDI_CONTENT_WELCOME, NULL);
+            shdi_content_open(tab->content, tab->document.path || app->shaddai ? SHDI_CONTENT_NONE : SHDI_CONTENT_WELCOME, NULL);
         }
         focus(app, DOCUMENT);
     } else if (equal(id, "focus-terminal")) focus(app, TERMINAL);
@@ -868,6 +1060,10 @@ static bool run_action(App *app, const char *id)
             tab->files = false;
             restore_focus(app);
         }
+    } else if (equal(id, "expand-editor")) {
+        bool expanded = tab->expanded == DOCUMENT;
+        focus(app, DOCUMENT);
+        tab->expanded = expanded ? NO_PANE : DOCUMENT;
     } else if (equal(id, "maximize")) {
         tab->expanded = tab->expanded == NO_PANE ? tab->focus : NO_PANE;
     } else if (equal(id, "toggle-focus-area")) {
@@ -909,6 +1105,15 @@ static bool run_action(App *app, const char *id)
     else if (equal(id, "initial")) reveal_terminal(app, INITIAL_MODE);
     else if (equal(id, "eternal") || equal(id, "talk-to-yhwh")) reveal_terminal(app, ETERNAL_MODE);
     else if (equal(id, "eternal-start")) terminal_start_eternal(app);
+    else if (equal(id, "shell-next") || equal(id, "shell-previous")) {
+        if (tab->shell_count) {
+            tab->mode = SHELL_MODE;
+            size_t step = equal(id, "shell-next") ? 1 : tab->shell_count - 1;
+            tab->shell = (tab->shell + step) % tab->shell_count;
+            focus(app, TERMINAL);
+        }
+    }
+    else if (equal(id, "close-program")) close_program(tab, tab->focus);
     else if (equal(id, "new-shell")) {
         tab->mode = SHELL_MODE;
         open_shell(app, tab, NULL);
@@ -938,7 +1143,8 @@ static bool run_action(App *app, const char *id)
     } else if (equal(id, "anchor-set") || equal(id, "root-set")) set_mark(app, equal(id, "root-set"));
     else if (equal(id, "open-file") || equal(id, "open-directory") || equal(id, "location"))
         prompt(app, equal(id, "open-file") ? "Open file" : "Open directory", id, equal(id, "location") ? browser->cwd : NULL);
-    else if (equal(id, "new-file") || equal(id, "add-name") || equal(id, "new-directory"))
+    else if (equal(id, "new-file")) new_nameless(app);
+    else if (equal(id, "add-name") || equal(id, "new-directory"))
         prompt(app, equal(id, "new-directory") ? "New directory" : "New file", equal(id, "add-name") ? "new-file" : id, NULL);
     else if (equal(id, "filter")) prompt(app, "Filter files…", "filter", browser->filter);
     else if (equal(id, "toggle-hidden")) { browser->hidden = !browser->hidden; browser_read(browser); }
@@ -953,24 +1159,37 @@ static bool run_action(App *app, const char *id)
     else if (equal(id, "save")) save_document(app, NULL, false);
     else if (equal(id, "save-as") && tab->document.path) prompt(app, "Save as…", id, tab->document.path);
     else if (equal(id, "reload-file") && tab->document.path) open_path(app, tab->document.path, false, !tab->document.modified);
-    else if (equal(id, "markdown-source")) tab->document.view = tab->document.view == SOURCE ? LIVE_PREVIEW : SOURCE;
-    else if (equal(id, "view-mode")) tab->document.view = (DocumentView)((tab->document.view + 1) % 3);
+    else if (equal(id, "markdown-source")) document_view(tab, tab->document.view == SOURCE ? LIVE_PREVIEW : SOURCE);
+    else if (equal(id, "view-mode")) document_view(tab, (DocumentView)((tab->document.view + 1) % 3));
+    else if (equal(id, "leave-reading")) document_view(tab, tab->editable_view);
     else if (equal(id, "follow-editor-link") || equal(id, "markdown-link")) {
-        if (equal(id, "markdown-link")) {
+        if (equal(id, "markdown-link") && tab->document.view != READING) {
             replace_selection(tab);
             document_insert(&tab->document, "[text](url)", 11);
-        } else prompt(app, "Open link or local file", "open-file", NULL);
+        } else if (equal(id, "follow-editor-link")) prompt(app, "Open link or local file", "open-file", NULL);
     } else if (equal(id, "terminal-copy")) copy_editor(app);
     else if (equal(id, "terminal-paste")) {
         if (app->text_clipboard) {
             ShdiTerminal *terminal = tab_terminal(tab);
             if (tab->focus == TERMINAL && terminal) shdi_terminal_write(terminal, app->text_clipboard, strlen(app->text_clipboard));
-            else if (tab->document.text) { replace_selection(tab); document_insert(&tab->document, app->text_clipboard, strlen(app->text_clipboard)); }
+            else if (tab->focus == DOCUMENT && tab->document.text && tab->document.view != READING) {
+                replace_selection(tab);
+                document_insert(&tab->document, app->text_clipboard, strlen(app->text_clipboard));
+            }
         }
     } else if (equal(id, "refresh")) {
         browser_read(browser);
-        config_refresh(app, tab);
-        app_notice(app, "Configuration and keys reloaded");
+        if (config_refresh(app, tab)) {
+            const char *theme = shdi_config_value(&tab->config, "theme");
+            app->light = equal(theme, "light");
+            for (int i = 0; i < 5; ++i) if (equal(theme, edition_ids[i])) edition_set(app, i);
+            bool hidden = shdi_config_bool(&tab->config, "show_hidden", browser->hidden);
+            if (hidden != browser->hidden) {
+                browser->hidden = hidden;
+                browser_read(browser);
+            }
+            app_notice(app, "Configuration and keys reloaded");
+        } else app_notice(app, "Could not reload shell configuration");
     } else if (equal(id, "inbox") || equal(id, "mail-catalog") || equal(id, "mail-settings") || equal(id, "mail-back")) {
         tab->songs = false;
         shdi_content_action(tab->content, id);
@@ -1004,10 +1223,11 @@ static bool run_action(App *app, const char *id)
         static const Action items[] = {{"view-source", "Source"}, {"view-live", "Live Preview"}, {"view-reading", "Reading"}};
         choices(app, "Document view", items, 3);
     } else if (equal(id, "view-source") || equal(id, "view-live") || equal(id, "view-reading")) {
-        tab->document.view = equal(id, "view-source") ? SOURCE : equal(id, "view-live") ? LIVE_PREVIEW : READING;
+        document_view(tab, equal(id, "view-source") ? SOURCE : equal(id, "view-live") ? LIVE_PREVIEW : READING);
     } else if (equal(id, "open-shared-rc")) {
+        const char *shared = getenv("YHWH_RC");
         const char *home = getenv("HOME");
-        char *path = home ? path_join(home, ".bshrc") : NULL;
+        char *path = shared && *shared ? resolve_input(tab, shared) : home ? path_join(home, ".bshrc") : NULL;
         if (path) open_path(app, path, true, false);
         free(path);
     } else if (equal(id, "logos")) {
@@ -1023,7 +1243,36 @@ static bool run_action(App *app, const char *id)
             {"files-paste", "Paste"}, {"anchor-set", "Set @"}, {"files-trash", "Move to Trash"}};
         choices(app, "File actions", items, sizeof items / sizeof items[0]);
     } else if (equal(id, "run-command")) prompt(app, "Run a shell command", id, NULL);
+    else if (equal(id, "play-files")) prompt(app, "Play media files", id, NULL);
+    else if (equal(id, "video-help")) message(app, "Video",
+        "Open a video or image with Enter in Files.\n"
+        "Use :play FILE ... or shaddai play -- FILE ... for a playlist.\n\n"
+        "Space        Pause or resume\n"
+        "Left / Right Seek 10 seconds\n"
+        "Shift arrows Seek 3 seconds\n"
+        "Ctrl arrows  Seek 60 seconds\n"
+        "Up / Down    Adjust volume\n"
+        "n / p        Next or previous playlist item\n"
+        "f            Toggle fullscreen\n"
+        "q / Esc      Close the player");
     else if (equal(id, "help") || equal(id, "higher-help")) {
+        if (app->shaddai && equal(id, "help")) {
+            message(app, "Shaddai Help",
+                "Files · Editor · Terminal\n"
+                "F6 / Shift+F6   Move focus between panes\n"
+                "F3 / F4         Toggle Files or Terminal\n"
+                "Alt+Enter       Expand or restore focused pane\n"
+                "Alt+P           Commands\n"
+                "Alt+X / Alt+W   Run or close a pane program\n"
+                "F12             Search Hotkeys\n"
+                "F5              Reload shell configuration\n\n"
+                "Files           Enter opens, / filters, : opens commands\n"
+                "Editor          i inserts, Esc returns to Vim Normal mode\n"
+                "Terminal        Alt+[ and Alt+] switch shell tabs\n"
+                "Ctrl+T / Ctrl+W Open or close workspace tabs\n\n"
+                "F10 / Ctrl+Q    Quit Shaddai");
+            return true;
+        }
         static const Action items[] = {{"shortcut-guide", "Keyboard shortcuts"}, {"places", "Places"},
             {"palette", "Commands"}, {"about", "About YHWH"}};
         choices(app, "Help from a higher power", items, 4);
@@ -1057,6 +1306,115 @@ static bool run_action(App *app, const char *id)
     return true;
 }
 
+static const Action colon_commands[] = {
+    {"help", "help"}, {"help", "keys"}, {"palette", "commands"}, {"settings", "settings"},
+    {"quit", "quit"}, {"toggle-screen-recording", "record"}, {"initial", "initial"}, {"eternal", "eternal"},
+    {"directory-actions", "--prefix"}, {"places", "places"}, {"video-help", "video"},
+    {"run-command", "run"}, {"open-file", "open"}, {"open-file", "edit"}, {"open-file", "e"}, {"open-directory", "cd"},
+    {"play-files", "play"}, {"save", "w"}, {"close-tab", "q"}, {"save-close", "wq"}, {"nsh", "nsh"},
+};
+
+static size_t next_byte(const char *, size_t, size_t);
+
+static void search_document(App *app, bool reverse)
+{
+    Tab *tab = active(app);
+    Document *doc = &tab->document;
+    if (!doc->text || !tab->search || !*tab->search) return;
+    const char *found = NULL;
+    if (reverse) {
+        const char *before = NULL, *last = NULL;
+        for (const char *next = doc->text; (next = strstr(next, tab->search)); ++next) {
+            last = next;
+            if ((size_t)(next - doc->text) < doc->cursor) before = next;
+        }
+        found = before ? before : last;
+    } else {
+        found = strstr(doc->text + next_byte(doc->text, doc->cursor, doc->length), tab->search);
+        if (!found) found = strstr(doc->text, tab->search);
+    }
+    if (found) doc->cursor = (size_t)(found - doc->text);
+    else app_notice(app, "No match for %s", tab->search);
+}
+
+static void enter_program(App *app, const char *command)
+{
+    char *argv[] = {"bash", "-c",
+        "if [[ -r $YHWH_RUNTIME_ROOT/etc/shell/workspace-rc ]]; then "
+        "source \"$YHWH_RUNTIME_ROOT/etc/shell/workspace-rc\"; fi; "
+        "shopt -s expand_aliases; eval \"$1\"",
+        "yhwh", (char *)command, NULL};
+    open_program(app, active(app)->focus, command, argv);
+}
+
+static void play_input(App *app, const char *input)
+{
+    wordexp_t words = {0};
+    int result = wordexp(input, &words, WRDE_NOCMD | WRDE_UNDEF);
+    if (result) {
+        if (result == WRDE_NOSPACE) wordfree(&words);
+        app_notice(app, "Enter image or media paths, quoting spaces");
+        return;
+    }
+    Strings paths = {0};
+    for (size_t i = 0; i < words.we_wordc; ++i) {
+        char *path = resolve_input(active(app), words.we_wordv[i]);
+        bool added = path && strings_add(&paths, path);
+        free(path);
+        if (!added) {
+            strings_clear(&paths);
+            break;
+        }
+    }
+    open_playlist(app, &paths, false);
+    strings_clear(&paths);
+    wordfree(&words);
+}
+
+static void colon_command(App *app, char *input)
+{
+    Tab *tab = active(app);
+    input += strspn(input, " \t");
+    if (*input == '!') {
+        enter_program(app, input + 1);
+        return;
+    }
+    char *arg = input + strcspn(input, " \t");
+    if (*arg) {
+        *arg++ = 0;
+        arg += strspn(arg, " \t");
+    }
+    if (!*input) return;
+    for (size_t i = 0; i < sizeof colon_commands / sizeof colon_commands[0]; ++i) {
+        if (!equal(input, colon_commands[i].label)) continue;
+        const char *action = colon_commands[i].id;
+        if (equal(action, "close-tab") && tab->focus == FILES) run_action(app, "quit");
+        else if (equal(action, "save-close")) {
+            save_document(app, NULL, false);
+            if (app->overlay == CLOSED && !tab->document.modified) close_tab(app, app->current, false);
+        } else if (equal(action, "nsh")) {
+            char *argv[] = {"yhwh", "help", "nsh", *arg ? arg : NULL, NULL};
+            open_program(app, tab->focus, "NSH guide", argv);
+        } else if (equal(action, "save") && *arg) {
+            char *path = resolve_input(tab, arg);
+            if (path) save_document(app, path, false);
+            free(path);
+        } else if (equal(action, "open-file") && *arg) {
+            char *path = resolve_input(tab, arg);
+            if (path) open_path(app, path, !equal(input, "open"), false);
+            free(path);
+        } else if (equal(action, "open-directory") && *arg) {
+            char *path = resolve_input(tab, arg);
+            if (path) go(app, path, false);
+            free(path);
+        } else if (equal(action, "run-command") && *arg) enter_program(app, arg);
+        else if (equal(action, "play-files") && *arg) play_input(app, arg);
+        else run_action(app, action);
+        return;
+    }
+    app_notice(app, "Unknown command: %s", input);
+}
+
 static void overlay_accept(App *app, size_t index)
 {
     Tab *tab = active(app);
@@ -1083,7 +1441,7 @@ static void overlay_accept(App *app, size_t index)
     }
     app->overlay = CLOSED;
     if (overlay == CONFIRM) {
-        if (equal(id, "force-quit")) app->running = false;
+        if (equal(id, "force-quit") || equal(id, "force-quit-tasks")) app->running = false;
         else if (equal(id, "force-close")) close_tab(app, (size_t)strtoul(payload, NULL, 10), true);
         else if (equal(id, "force-open") || equal(id, "force-new")) open_path(app, payload, equal(id, "force-new"), true);
         else if (equal(id, "force-save")) save_document(app, payload, true);
@@ -1091,6 +1449,21 @@ static void overlay_accept(App *app, size_t index)
         return;
     }
     if (overlay != PROMPT) return;
+    if (equal(id, "colon")) {
+        colon_command(app, input);
+        return;
+    }
+    if (equal(id, "editor-search")) {
+        if (*input) {
+            char *query = strdup(input);
+            if (query) {
+                free(tab->search);
+                tab->search = query;
+            }
+        }
+        search_document(app, false);
+        return;
+    }
     if (equal(id, "pdf-find")) {
         shdi_content_pdf_find(active_content(app), input);
         return;
@@ -1104,9 +1477,11 @@ static void overlay_accept(App *app, size_t index)
     }
     if (!*input) return;
     if (equal(id, "run-command")) {
-        char *argv[] = {"sh", "-c", input, NULL};
-        open_shell(app, tab, argv);
-        reveal_terminal(app, SHELL_MODE);
+        enter_program(app, input);
+        return;
+    }
+    if (equal(id, "play-files")) {
+        play_input(app, input);
         return;
     }
     char *path = resolve_input(tab, input);
@@ -1196,13 +1571,97 @@ static bool edit_field(char *field, size_t capacity, size_t *cursor, const Input
     return true;
 }
 
+static int compare_completion(const void *left, const void *right)
+{
+    return strcmp(*(char *const *)left, *(char *const *)right);
+}
+
+static void complete_prompt(App *app, bool reverse)
+{
+    Tab *tab = active(app);
+    size_t length = strlen(app->entry);
+    if (app->entry_at != length) return;
+    if (!app->completions.count) {
+        const char *word = app->entry;
+        if (equal(app->dialog_action, "colon")) {
+            const char *command = word + strspn(word, " \t");
+            size_t size = strcspn(command, " \t");
+            if (!command[size]) {
+                app->completion_start = (size_t)(command - app->entry);
+                for (size_t i = 0; i < sizeof colon_commands / sizeof colon_commands[0]; ++i)
+                    if (!strncmp(command, colon_commands[i].label, size))
+                        strings_add(&app->completions, colon_commands[i].label);
+                goto choose;
+            }
+            word = command + size;
+            if (!((size == 4 && !strncmp(command, "open", size)) ||
+                  (size == 4 && !strncmp(command, "edit", size)) ||
+                  (size == 2 && !strncmp(command, "cd", size)) ||
+                  (size == 1 && (*command == 'e' || *command == 'w')))) return;
+            word += strspn(word, " \t");
+        }
+        const char *leaf = strrchr(word, '/');
+        leaf = leaf ? leaf + 1 : word;
+        char *prefix = strndup(word, (size_t)(leaf - word));
+        char *directory = !prefix ? NULL : *prefix == '/' ? strdup(prefix) : resolve_input(tab, prefix);
+        DIR *dir = directory ? opendir(directory) : NULL;
+        if (dir) {
+            app->completion_start = (size_t)(leaf - app->entry);
+            for (struct dirent *entry; (entry = readdir(dir));) {
+                if (equal(entry->d_name, ".") || equal(entry->d_name, "..") ||
+                    (*entry->d_name == '.' && *leaf != '.') ||
+                    strncmp(entry->d_name, leaf, strlen(leaf))) continue;
+                char *path = path_join(directory, entry->d_name);
+                struct stat info;
+                size_t count = strlen(entry->d_name);
+                if (path && !stat(path, &info) && S_ISDIR(info.st_mode)) {
+                    char name[count + 2];
+                    snprintf(name, sizeof name, "%s/", entry->d_name);
+                    strings_add(&app->completions, name);
+                } else strings_add(&app->completions, entry->d_name);
+                free(path);
+            }
+            closedir(dir);
+        }
+        free(directory);
+        free(prefix);
+
+choose:
+        if (!app->completions.count) return;
+        qsort(app->completions.items, app->completions.count, sizeof app->completions.items[0], compare_completion);
+        app->completion_at = reverse ? app->completions.count - 1 : 0;
+    } else {
+        size_t count = app->completions.count;
+        app->completion_at = (app->completion_at + (reverse ? count - 1 : 1)) % count;
+    }
+    size_t start = app->completion_start;
+    const char *choice = app->completions.items[app->completion_at];
+    if (strlen(choice) < sizeof app->entry - start) {
+        strcpy(app->entry + start, choice);
+        app->entry_at = strlen(app->entry);
+    }
+}
+
 static void overlay_input(App *app, const Input *input)
 {
+    if (app->overlay == PROMPT && equal(input->name, "tab") &&
+        (equal(app->dialog_action, "colon") || equal(app->dialog_action, "open-file") ||
+         equal(app->dialog_action, "open-directory") || equal(app->dialog_action, "location") ||
+         equal(app->dialog_action, "save-as"))) {
+        complete_prompt(app, (input->mods & MOD_SHIFT) != 0);
+        return;
+    }
+    strings_clear(&app->completions);
     if (equal(input->name, "escape") || equal(input->combo, "ctrl/g")) {
         app->overlay = CLOSED;
         return;
     }
-    if (equal(input->name, "enter")) { overlay_accept(app, app->dialog_at); return; }
+    if (equal(input->name, "enter")) {
+        if (app->overlay == CONFIRM && equal(app->dialog_action, "force-quit-tasks"))
+            app->overlay = CLOSED;
+        else overlay_accept(app, app->dialog_at);
+        return;
+    }
     if (app->overlay == CONFIRM) {
         if (equal(input->combo, "y")) overlay_accept(app, 0);
         else if (equal(input->combo, "n")) app->overlay = CLOSED;
@@ -1227,16 +1686,75 @@ static void overlay_input(App *app, const Input *input)
         app->dialog_at = app->dialog_scroll = 0;
 }
 
+static bool vim_input(App *app, const Input *input)
+{
+    Tab *tab = active(app);
+    Document *doc = &tab->document;
+    const char *combo = input->combo;
+    if (tab->editor_keys != EDIT_VIM || !doc->text || doc->view == READING) return false;
+    if (equal(combo, "escape")) {
+        if (tab->vim == VIM_INSERT) document_move(doc, "left", 1);
+        tab->vim = VIM_NORMAL;
+        tab->selection_active = false;
+        return true;
+    }
+    if (tab->vim == VIM_INSERT) return false;
+    const char *motion = equal(combo, "h") ? "left" : equal(combo, "j") ? "down" :
+        equal(combo, "k") ? "up" : equal(combo, "l") ? "right" :
+        equal(combo, "0") ? "home" : equal(combo, "shift/4") ? "end" : NULL;
+    if (!motion && !input->mods) {
+        const char *name = input->name;
+        if (equal(name, "left") || equal(name, "right") || equal(name, "up") || equal(name, "down") ||
+            equal(name, "home") || equal(name, "end")) motion = name;
+    }
+    if (motion) document_move(doc, motion, 1);
+    else if (equal(combo, "i") || equal(combo, "a") || equal(combo, "shift/i") || equal(combo, "shift/a")) {
+        if (equal(combo, "a")) document_move(doc, "right", 1);
+        else if (equal(combo, "shift/i")) document_move(doc, "home", 1);
+        else if (equal(combo, "shift/a")) document_move(doc, "end", 1);
+        tab->selection_active = false;
+        tab->vim = VIM_INSERT;
+    } else if (equal(combo, "v")) {
+        tab->selection_active = tab->vim != VIM_VISUAL;
+        tab->vim = tab->selection_active ? VIM_VISUAL : VIM_NORMAL;
+        tab->selection_start = doc->cursor;
+    } else if (equal(combo, "u") || equal(combo, "ctrl/r")) {
+        if (equal(combo, "u")) document_undo(doc); else document_redo(doc);
+        tab->selection_active = false;
+        tab->vim = VIM_NORMAL;
+    } else if (equal(combo, "x") || (tab->vim == VIM_VISUAL && (equal(combo, "d") || equal(combo, "y")))) {
+        if (tab->vim == VIM_VISUAL) {
+            copy_editor(app);
+            if (!equal(combo, "y")) replace_selection(tab);
+            tab->selection_active = false;
+            tab->vim = VIM_NORMAL;
+        } else document_delete(doc, false);
+    } else if (equal(combo, "p") && app->text_clipboard) {
+        document_move(doc, "right", 1);
+        document_insert(doc, app->text_clipboard, strlen(app->text_clipboard));
+    } else if (equal(combo, "slash")) prompt(app, "Find in document", "editor-search", tab->search);
+    else if (equal(combo, "n") || equal(combo, "shift/n")) search_document(app, equal(combo, "shift/n"));
+    else if (equal(combo, "shift/semicolon")) prompt(app, ":", "colon", NULL);
+    else return false;
+    return true;
+}
+
 static void editor_input(App *app, const Input *input)
 {
     Tab *tab = active(app);
     Document *doc = &tab->document;
     if (!doc->text) return;
+    if (tab->editor_keys == EDIT_VIM && tab->vim != VIM_INSERT) return;
+    if (tab->editor_keys == EDIT_NANO && equal(input->combo, "ctrl/o")) { save_document(app, NULL, false); return; }
+    if (tab->editor_keys == EDIT_EMACS) {
+        const char *combo = input->combo;
+        const char *motion = equal(combo, "ctrl/a") ? "home" : equal(combo, "ctrl/e") ? "end" :
+            equal(combo, "ctrl/b") ? "left" : equal(combo, "ctrl/f") ? "right" :
+            equal(combo, "ctrl/p") ? "up" : equal(combo, "ctrl/n") ? "down" : NULL;
+        if (motion) { document_move(doc, motion, 1); return; }
+    }
     if (equal(input->combo, "ctrl/a")) { tab->selection_start = 0; tab->selection_active = true; doc->cursor = doc->length; return; }
     if (equal(input->combo, "ctrl/c")) { copy_editor(app); return; }
-    if (equal(input->combo, "ctrl/x")) { copy_editor(app); replace_selection(tab); return; }
-    if (equal(input->combo, "ctrl/v")) { run_action(app, "terminal-paste"); return; }
-    if (equal(input->combo, "ctrl/z")) { document_undo(doc); tab->selection_active = false; return; }
     const char *key = input->name;
     if (equal(key, "left") || equal(key, "right") || equal(key, "up") || equal(key, "down") ||
         equal(key, "home") || equal(key, "end") || equal(key, "pageup") || equal(key, "pagedown")) {
@@ -1248,6 +1766,9 @@ static void editor_input(App *app, const Input *input)
         return;
     }
     if (doc->view == READING) return;
+    if (equal(input->combo, "ctrl/x")) { copy_editor(app); replace_selection(tab); return; }
+    if (equal(input->combo, "ctrl/v")) { run_action(app, "terminal-paste"); return; }
+    if (equal(input->combo, "ctrl/z")) { document_undo(doc); tab->selection_active = false; return; }
     if (markdown(doc->path) && (equal(input->combo, "ctrl/b") || equal(input->combo, "ctrl/i"))) {
         bool bold = equal(input->combo, "ctrl/b");
         if (tab->selection_active) {
@@ -1313,10 +1834,20 @@ static bool file_input(App *app, const Input *input, const char *action)
                 browser->selection++;
         }
     } else if (equal(key, "enter")) open_selection(app);
-    else if (equal(input->combo, "space") && entry && !equal(entry->name, "..")) entry->selected = !entry->selected;
+    else if (equal(input->combo, "space") && entry && !equal(entry->name, "..")) {
+        if (app->shaddai && entry->directory) browser_expand(browser, browser->selection, !entry->expanded);
+        else entry->selected = !entry->selected;
+    }
     else if (equal(input->combo, "slash")) run_action(app, "filter");
     else if (equal(input->combo, "q")) run_action(app, "quit");
-    else if (equal(input->combo, "shift/semicolon")) run_action(app, "palette");
+    else if (equal(input->combo, "shift/semicolon")) {
+        if (app->shaddai) prompt(app, ":", "colon", NULL);
+        else run_action(app, "palette");
+    } else if (app->shaddai && equal(input->combo, "tab")) cycle_focus(app, 1);
+    else if (app->shaddai && equal(input->combo, "e") && entry && !entry->directory) {
+        char *argv[] = {"vim", "--", entry->path, NULL};
+        open_program(app, FILES, "Vim", argv);
+    }
     else return false;
     return true;
 }
@@ -1410,12 +1941,17 @@ static void keyboard(App *app, const Input *input)
     app->dirty = true;
     if (equal(input->name, "paste-start") || equal(input->name, "paste-end")) {
         app->pasting = equal(input->name, "paste-start");
-        if (app->overlay == CLOSED && tab->focus == TERMINAL && tab->mode != INITIAL_MODE)
-            shell_input(tab_terminal(tab), input);
+        if (app->overlay == CLOSED) {
+            ShdiTerminal *program = tab->programs[tab->focus];
+            if (program) shell_input(program, input);
+            else if (tab->focus == TERMINAL && tab->mode != INITIAL_MODE) shell_input(tab_terminal(tab), input);
+        }
         return;
     }
     if (app->pasting) {
-        if (app->overlay == CLOSED && tab->focus == TERMINAL && tab->mode != INITIAL_MODE)
+        if (app->overlay == CLOSED && tab->programs[tab->focus])
+            shell_input(tab->programs[tab->focus], input);
+        else if (app->overlay == CLOSED && tab->focus == TERMINAL && tab->mode != INITIAL_MODE)
             shell_input(tab_terminal(tab), input);
         else if (app->overlay == CLOSED && tab->focus == DOCUMENT && tab->document.text && tab->document.view != READING) {
             if (equal(input->name, "enter")) document_insert(&tab->document, "\n", 1);
@@ -1441,6 +1977,56 @@ static void keyboard(App *app, const Input *input)
     const struct ShdiBinding *binding = *input->combo ? shdi_binding_entry(&tab->config, input->combo, scope) : NULL;
     bool overridden = binding && (binding->from_home || binding->executable);
     if (overridden && binding_run(app, binding, input)) return;
+    if (!tab->programs[DOCUMENT] && tab->focus == DOCUMENT && view == SHDI_CONTENT_NONE &&
+        tab->document.text && tab->document.view == READING &&
+        (equal(input->combo, "escape") || (app->shaddai && equal(input->combo, "q")))) {
+        run_action(app, "leave-reading");
+        return;
+    }
+    if (!binding || !equal(binding->action, "off")) {
+        const char *legacy = NULL;
+        if (app->shaddai) {
+            if (equal(input->combo, "f3")) legacy = "toggle-files";
+            else if (equal(input->combo, "f4")) legacy = "toggle-terminal";
+            else if (equal(input->combo, "alt/x")) legacy = "run-command";
+            else if (equal(input->combo, "alt/w")) legacy = "close-program";
+            else if (equal(input->combo, "alt/shift/t")) legacy = "new-shell";
+            else if (tab->focus == TERMINAL && equal(input->combo, "alt/bracketleft")) legacy = "shell-previous";
+            else if (tab->focus == TERMINAL && equal(input->combo, "alt/bracketright")) legacy = "shell-next";
+        }
+        if (legacy && !overridden && run_action(app, legacy)) return;
+    }
+    ShdiTerminal *program = tab->programs[tab->focus];
+    if (program) {
+        const char *action = binding && !overridden ? binding->action : NULL;
+        if (action && (!strncmp(action, "focus-", 6) || !strncmp(action, "toggle-", 7) ||
+                       equal(action, "maximize") || equal(action, "palette") || equal(action, "quit") ||
+                       equal(action, "hotkeys") || equal(action, "next-tab") || equal(action, "previous-tab") ||
+                       !strncmp(action, "tab-", 4)) && binding_run(app, binding, input)) return;
+        if (shdi_terminal_fd(program) < 0 && (equal(input->name, "enter") || equal(input->combo, "q")))
+            close_program(tab, tab->focus);
+        else shell_input(program, input);
+        return;
+    }
+    if (tab->focus == DOCUMENT && !overridden && view == SHDI_CONTENT_NONE && tab->document.text) {
+        if (vim_input(app, input)) return;
+        if (tab->editor_keys == EDIT_NANO && equal(input->combo, "ctrl/o")) { editor_input(app, input); return; }
+        if (tab->editor_keys == EDIT_EMACS &&
+            (equal(input->combo, "ctrl/a") || equal(input->combo, "ctrl/e") || equal(input->combo, "ctrl/b") ||
+             equal(input->combo, "ctrl/f") || equal(input->combo, "ctrl/p") || equal(input->combo, "ctrl/n"))) {
+            editor_input(app, input);
+            return;
+        }
+    }
+    if (tab->focus == DOCUMENT && !tab->songs && tab->playlist.count &&
+        (view == SHDI_CONTENT_IMAGE || view == SHDI_CONTENT_VIDEO) &&
+        (equal(input->combo, "n") || equal(input->combo, "p"))) {
+        size_t previous = tab->playlist_at;
+        size_t step = equal(input->combo, "n") ? 1 : tab->playlist.count - 1;
+        tab->playlist_at = (previous + step) % tab->playlist.count;
+        if (!open_playlist_item(app)) tab->playlist_at = previous;
+        return;
+    }
     if (tab->focus == DOCUMENT && view != SHDI_CONTENT_NONE) {
         if (view == SHDI_CONTENT_VIDEO && !equal(binding ? binding->action : NULL, "off")) {
             if (equal(input->name, "left") || equal(input->name, "right")) {
@@ -1517,11 +2103,10 @@ static void seek_at(App *app, int x)
     }
 }
 
-static bool shell_mouse(App *app, const Input *input)
+static bool terminal_mouse_input(App *app, const Input *input, Pane pane, Rect area, ShdiTerminal *terminal)
 {
     Tab *tab = active(app);
-    ShdiTerminal *terminal = tab_terminal(tab);
-    if (!terminal || !inside(app->shell_rows, input->x, input->y)) return false;
+    if (!terminal || !inside(area, input->x, input->y)) return false;
     if (shdi_terminal_mouse(terminal)) {
         int button = input->button < 4 ? input->button : 64 + input->button - 4;
         if (input->motion) button |= 32;
@@ -1529,14 +2114,23 @@ static bool shell_mouse(App *app, const Input *input)
         if (input->mods & MOD_ALT) button |= 8;
         if (input->mods & MOD_CTRL) button |= 16;
         char sequence[64];
-        int n = snprintf(sequence, sizeof sequence, "\033[<%d;%d;%d%c", button, input->x - app->shell_rows.x + 1,
-                         input->y - app->shell_rows.y + 1, input->press ? 'M' : 'm');
+        int n = snprintf(sequence, sizeof sequence, "\033[<%d;%d;%d%c", button, input->x - area.x + 1,
+                         input->y - area.y + 1, input->press ? 'M' : 'm');
         shdi_terminal_write(terminal, sequence, (size_t)n);
     } else if (input->button == 4 || input->button == 5)
         shdi_terminal_scroll(terminal, input->button == 4 ? 3 : -3);
     else if (!input->press) return false;
-    if (input->press && tab->focus != TERMINAL) focus(app, TERMINAL);
+    if (input->press && tab->focus != pane) focus(app, pane);
     return true;
+}
+
+static bool shell_mouse(App *app, const Input *input)
+{
+    Tab *tab = active(app);
+    for (size_t i = 0; i < 3; ++i)
+        if (terminal_mouse_input(app, input, (Pane)i, app->program_rows[i], tab->programs[i])) return true;
+    if (tab->programs[TERMINAL]) return false;
+    return terminal_mouse_input(app, input, TERMINAL, app->shell_rows, tab_terminal(tab));
 }
 
 static void file_click(App *app, size_t index, const Input *input)
@@ -1649,6 +2243,8 @@ static void mouse(App *app, const Input *input)
             focus(app, TERMINAL);
         }
     } else if (equal(action, "@close-shell")) close_shell(app, (size_t)hit->value);
+    else if (equal(action, "@close-program") && hit->value >= FILES && hit->value < NO_PANE)
+        close_program(tab, (Pane)hit->value);
     else if (equal(action, "@energy")) edition_set(app, hit->value);
     else if (equal(action, "@document")) {
         focus(app, DOCUMENT);
@@ -1672,15 +2268,6 @@ typedef struct {
     int16_t horizontal, wheel;
 } GpmEvent;
 
-static int console_number(void)
-{
-    const char *tty = ttyname(STDIN_FILENO);
-    int vt = 0;
-    char extra;
-    if (tty && sscanf(tty, "/dev/tty%d%c", &vt, &extra) == 1 && vt > 0 && vt < 64) return vt;
-    return 0;
-}
-
 static int console_mouse(int vt)
 {
     struct sockaddr_un address = { .sun_family = AF_UNIX, .sun_path = "/dev/gpmctl" };
@@ -1693,7 +2280,7 @@ static int console_mouse(int vt)
     return -1;
 }
 
-static void console_event(App *app, const GpmEvent *event, int vt)
+static void console_event(App *app, ShdiRaster *raster, const GpmEvent *event, int vt)
 {
     if (event->vt != vt) return;
     struct winsize size = {0};
@@ -1702,8 +2289,11 @@ static void console_event(App *app, const GpmEvent *event, int vt)
         .press = !(event->kind & 8), .motion = !event->wheel && !(event->kind & (4 | 8)),
         .mods = (event->mods & 1 ? MOD_SHIFT : 0) | (event->mods & 4 ? MOD_CTRL : 0) | (event->mods & 8 ? MOD_ALT : 0),
         .button = event->wheel ? (event->wheel > 0 ? 4 : 5) : event->buttons & 4 ? 0 : event->buttons & 2 ? 1 : 2 };
-    if (size.ws_col) input.x = input.x * app->view.cols / size.ws_col;
-    if (size.ws_row) input.y = input.y * app->view.rows / size.ws_row;
+    if (raster) {
+        int sensitivity = shdi_config_integer(&active(app)->config, "mouse_sensitivity", 200, 50, 400);
+        shdi_raster_pointer(raster, size.ws_col, size.ws_row, event->x, event->y,
+            event->dx, event->dy, sensitivity, &input.x, &input.y);
+    }
     if (app->drag || !input.motion) mouse(app, &input);
 }
 
@@ -1719,17 +2309,80 @@ static bool set_screen_size(App *app, ShdiRaster *raster)
     return screen_size(&app->view, bounded(cols, 1, 512), bounded(rows, 1, 256));
 }
 
-static void realtime(App *app, ShdiRaster *raster, int vt)
+static void text_fallback(App *app, ShdiRaster **raster)
 {
+    shdi_raster_close(*raster);
+    *raster = NULL;
+    app->view.raster = false;
+    set_screen_size(app, NULL);
+    app->dirty = app->view.redraw = true;
+}
+
+static size_t navigation_tab(const App *app, unsigned long id)
+{
+    size_t tab = 0;
+    while (tab < app->count && app->tabs[tab]->navigation_id != id) ++tab;
+    return tab;
+}
+
+static bool navigate_workspace(App *app, const NavigationRequest *request)
+{
+    size_t tab = navigation_tab(app, request->tab);
+    if (tab == app->count) return false;
+    size_t previous = app->current;
+    app->current = tab;
+    bool okay = false;
+    if (request->action == 'p') okay = open_playlist(app, &request->paths, true);
+    else {
+        const char *path = request->paths.items[0];
+        struct stat info;
+        if (!stat(path, &info) && (S_ISDIR(info.st_mode) || S_ISREG(info.st_mode))) {
+            open_path(app, path, false, false);
+            okay = true;
+        }
+    }
+    if (!okay) app->current = previous;
+    app->dirty = true;
+    return okay;
+}
+
+static void autosave_document(App *app, Tab *tab, int64_t now)
+{
+    Document *doc = &tab->document;
+    if (!doc->modified || !doc->path || tab->autosave_conflict ||
+        !shdi_config_bool(&tab->config, "autosave", false)) return;
+    if (tab->autosave_revision != doc->revision || !tab->autosave_at) {
+        tab->autosave_revision = doc->revision;
+        tab->autosave_at = now + 750;
+        return;
+    }
+    if (now < tab->autosave_at) return;
+    tab->autosave_at = 0;
+    if (!document_save(doc, doc->path, false)) {
+        tab->autosave_conflict = true;
+        app_notice(app, "Autosave paused for %s: %s", path_leaf(doc->path), strerror(errno));
+    } else app->dirty = true;
+}
+
+static void realtime(App *app, ShdiRaster **display, int vt, const char *term)
+{
+    enum { HOST, RASTER, JOB, GPM, RECORD, LISTEN, PEER, TERMINALS };
+    ShdiRaster *raster = *display;
     char pending[16384];
     size_t count = 0;
     int gpm = -1;
-    int64_t retry_gpm = 0, last_cwd = 0;
+    int64_t retry_gpm = 0, last_cwd = 0, input_deadline = 0;
     unsigned char events[sizeof(GpmEvent) * 32];
     size_t event_bytes = 0;
-    int raster_fd = raster ? shdi_raster_event_fd(raster) : -1;
     while (app->running && !exit_signal) {
         int64_t now = milliseconds();
+        bool leased = app->navigation.leased;
+        bool mouse_enabled = shdi_config_bool(&active(app)->config, "mouse", true);
+        if (!vt && !leased && ansi_mouse != mouse_enabled) {
+            ansi_mouse = mouse_enabled;
+            fputs(mouse_enabled ? "\033[?1002h\033[?1006h" : "\033[?1002l\033[?1006l", stdout);
+            fflush(stdout);
+        }
         if (resized) {
             resized = 0;
             if (set_screen_size(app, raster)) app->view.redraw = app->dirty = true;
@@ -1739,66 +2392,89 @@ static void realtime(App *app, ShdiRaster *raster, int vt)
             app->notice_until = 0;
             app->dirty = true;
         }
-        if (vt && gpm < 0 && now >= retry_gpm) {
+        if (gpm >= 0 && !mouse_enabled) {
+            close(gpm);
+            gpm = -1;
+            if (raster && !shdi_raster_pointer_clear(raster)) text_fallback(app, &raster);
+        }
+        if (vt && mouse_enabled && !leased && gpm < 0 && now >= retry_gpm) {
             gpm = console_mouse(vt);
             retry_gpm = now + 1000;
             event_bytes = 0;
         }
-        if (app->dirty) {
+        if (app->dirty && !leased) {
             app_draw(app);
-            if (raster) shdi_raster_present(raster, &app->view);
-            else screen_present(&app->view);
             app->dirty = false;
+            if (!raster) screen_present(&app->view);
+            else if (!shdi_raster_present(raster, &app->view)) text_fallback(app, &raster);
         }
         if (app->recorder && !shdi_record_frame(app->recorder, &app->view)) stop_recording(app);
-        struct pollfd fds[5 + TAB_LIMIT * (SHELL_LIMIT + 1)];
-        ShdiTerminal *terminals[TAB_LIMIT * (SHELL_LIMIT + 1)];
-        fds[0] = (struct pollfd){ .fd = STDIN_FILENO, .events = POLLIN };
-        fds[1] = (struct pollfd){ .fd = raster_fd, .events = POLLIN };
-        fds[2] = (struct pollfd){ .fd = app->job_fd, .events = POLLIN };
-        fds[3] = (struct pollfd){ .fd = gpm, .events = POLLIN };
-        fds[4] = (struct pollfd){ .fd = app->recorder ? shdi_record_fd(app->recorder) : -1, .events = POLLOUT };
-        size_t total = 5;
+        struct pollfd fds[TERMINALS + TAB_LIMIT * (SHELL_LIMIT + 4)] = {
+            [HOST] = { .fd = leased ? -1 : STDIN_FILENO, .events = POLLIN },
+            [RASTER] = { .fd = raster && !leased ? shdi_raster_event_fd(raster) : -1, .events = POLLIN },
+            [JOB] = { .fd = app->job_fd, .events = POLLIN },
+            [GPM] = { .fd = leased ? -1 : gpm, .events = POLLIN },
+            [RECORD] = { .fd = app->recorder ? shdi_record_fd(app->recorder) : -1, .events = POLLOUT },
+            [LISTEN] = { .fd = app->navigation.peer < 0 ? app->navigation.server : -1, .events = POLLIN },
+            [PEER] = { .fd = app->navigation.peer, .events = POLLIN },
+        };
+        ShdiTerminal *terminals[TAB_LIMIT * (SHELL_LIMIT + 4)];
+        size_t total = TERMINALS;
         for (size_t i = 0; i < app->count; i++) {
             Tab *tab = app->tabs[i];
-            for (size_t j = 0; j <= tab->shell_count; j++) {
-                ShdiTerminal *term = j < tab->shell_count ? tab->shells[j] : tab->eternal;
-                if (!term || shdi_terminal_fd(term) < 0) continue;
-                terminals[total - 5] = term;
-                fds[total++] = (struct pollfd){ .fd = shdi_terminal_fd(term),
-                    .events = POLLIN | (shdi_terminal_wants_write(term) ? POLLOUT : 0) };
+            for (size_t j = 0; j < tab->shell_count + 4; j++) {
+                ShdiTerminal *child = j < tab->shell_count ? tab->shells[j] :
+                    j == tab->shell_count ? tab->eternal : tab->programs[j - tab->shell_count - 1];
+                if (!child || shdi_terminal_fd(child) < 0) continue;
+                terminals[total - TERMINALS] = child;
+                fds[total++] = (struct pollfd){ .fd = shdi_terminal_fd(child),
+                    .events = POLLIN | (shdi_terminal_wants_write(child) ? POLLOUT : 0) };
             }
         }
-        int ready = poll(fds, (nfds_t)total, count ? 30 : 66);
+        int timeout = count ? bounded((int)(input_deadline - now), 0, 30) : 66;
+        int ready = poll(fds, (nfds_t)total, timeout);
         if (ready < 0) {
             if (errno == EINTR) continue;
             break;
         }
-        if (fds[1].revents && raster) {
-            if (shdi_raster_service(raster)) app->dirty = true;
+        if (fds[RASTER].revents && raster) {
+            if (shdi_raster_service(raster)) {
+                set_screen_size(app, raster);
+                app->dirty = true;
+            } else text_fallback(app, &raster);
         }
-        if (fds[0].revents & (POLLHUP | POLLERR)) break;
-        for (size_t i = 5; i < total; i++) {
+        if (fds[HOST].revents & (POLLHUP | POLLERR)) break;
+        for (size_t i = TERMINALS; i < total; i++) {
+            ShdiTerminal *child = terminals[i - TERMINALS];
             if (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
-                if (shdi_terminal_read(terminals[i - 5]) && terminals[i - 5] == tab_terminal(active(app))) app->dirty = true;
+                if (shdi_terminal_read(child)) {
+                    Tab *tab = active(app);
+                    if (child == tab_terminal(tab) || child == tab->programs[0] ||
+                        child == tab->programs[1] || child == tab->programs[2]) app->dirty = true;
+                }
             }
-            if (fds[i].revents & POLLOUT) shdi_terminal_flush(terminals[i - 5]);
+            if (fds[i].revents & POLLOUT) shdi_terminal_flush(child);
         }
-        if (fds[0].revents & POLLIN && count < sizeof pending) {
+        if (fds[HOST].revents & POLLIN && count < sizeof pending) {
             ssize_t n = read(STDIN_FILENO, pending + count, sizeof pending - count);
-            if (n > 0) count += (size_t)n;
+            if (n > 0) {
+                count += (size_t)n;
+                input_deadline = milliseconds() + 30;
+            }
         }
         size_t position = 0;
         while (position < count && app->running) {
             Input input;
-            size_t length = input_decode(pending + position, count - position, ready == 0 || count == sizeof pending, &input);
+            bool expired = milliseconds() >= input_deadline || count == sizeof pending;
+            size_t length = input_decode(pending + position, count - position, expired, &input);
             if (!length) break;
             position += length;
-            if (input.mouse) mouse(app, &input); else keyboard(app, &input);
+            if (!input.mouse) keyboard(app, &input);
+            else if (mouse_enabled) mouse(app, &input);
         }
         memmove(pending, pending + position, count - position);
         count -= position;
-        if (fds[3].revents && gpm >= 0) {
+        if (fds[GPM].revents && gpm >= 0) {
             ssize_t n = recv(gpm, events + event_bytes, sizeof events - event_bytes, 0);
             if (n > 0) {
                 event_bytes += (size_t)n;
@@ -1806,20 +2482,60 @@ static void realtime(App *app, ShdiRaster *raster, int vt)
                 while (at + sizeof(GpmEvent) <= event_bytes) {
                     GpmEvent event;
                     memcpy(&event, events + at, sizeof event);
-                    console_event(app, &event, vt);
+                    console_event(app, raster, &event, vt);
                     at += sizeof event;
                 }
                 memmove(events, events + at, event_bytes - at);
                 event_bytes -= at;
+                if (raster && !shdi_raster_pointer_present(raster)) text_fallback(app, &raster);
             } else if (!n || errno != EAGAIN) {
                 close(gpm);
                 gpm = -1;
+                if (raster && !shdi_raster_pointer_clear(raster)) text_fallback(app, &raster);
             }
+        }
+        now = milliseconds();
+        if (fds[LISTEN].revents & POLLIN) navigation_accept(&app->navigation, now);
+        NavigationRequest request = {0};
+        if (navigation_read(&app->navigation, &request, now)) {
+            if (request.action == 'c') {
+                if (vt && navigation_tab(app, request.tab) < app->count && (!raster || shdi_raster_suspend(raster))) {
+                    stop_recording(app);
+                    terminal_restore();
+                    navigation_reply(&app->navigation, true, true);
+                    leased = true;
+                } else navigation_reply(&app->navigation, false, false);
+            } else navigation_reply(&app->navigation, navigate_workspace(app, &request), false);
+            strings_clear(&request.paths);
+        }
+        if (leased && !app->navigation.leased) {
+            if (!terminal_enter(term, vt != 0, mouse_enabled)) break;
+            if (raster && !shdi_raster_resume(raster)) text_fallback(app, &raster);
+            else set_screen_size(app, raster);
+            app->dirty = app->view.redraw = true;
         }
         service_job(app);
         if (shdi_content_tick(app->player)) app->dirty = true;
         Tab *tab = active(app);
-        if (shdi_content_tick(tab->content)) app->dirty = true;
+        bool playing = shdi_content_playing(tab->content);
+        if (shdi_content_tick(tab->content)) {
+            app->dirty = true;
+            if (playing && !tab->songs && shdi_content_active_view(tab->content) == SHDI_CONTENT_VIDEO &&
+                shdi_content_video_finished(tab->content) && tab->playlist_at + 1 < tab->playlist.count) {
+                ++tab->playlist_at;
+                if (!open_playlist_item(app)) --tab->playlist_at;
+            }
+        }
+        for (size_t j = 0; j < app->count; ++j) {
+            Tab *other = app->tabs[j];
+            autosave_document(app, other, now);
+            for (size_t k = 0; k < 3; ++k) {
+                if (other->programs[k] && shdi_terminal_program_finished(other->programs[k])) {
+                    close_program(other, (Pane)k);
+                    if (other == tab) app->dirty = true;
+                }
+            }
+        }
         if (now - last_cwd > 300) {
             last_cwd = now;
             const char *cwd = tab->mode == SHELL_MODE && tab_terminal(tab) ? shdi_terminal_cwd(tab_terminal(tab)) : NULL;
@@ -1836,6 +2552,7 @@ static void realtime(App *app, ShdiRaster *raster, int vt)
         }
     }
     if (gpm >= 0) close(gpm);
+    *display = raster;
 }
 
 static void app_close(App *app)
@@ -1848,128 +2565,271 @@ static void app_close(App *app)
     if (app->job_fd >= 0) close(app->job_fd);
     free(app->text_clipboard);
     strings_clear(&app->clipboard);
+    strings_clear(&app->completions);
+    navigation_close(&app->navigation);
     screen_free(&app->view);
+    free(app->font);
     free(app->root);
 }
 
-static void usage(FILE *file)
+static void usage(FILE *file, const char *name)
 {
-    fputs("Usage: shdi [--text | --drm] [PATH]\n"
-          "       shdi --snapshot WIDTHxHEIGHT [--ppm FILE] [PATH]\n"
-          "\n"
-          "YHWH's native C terminal workspace. F1 opens Help, F10 quits.\n"
-          "--font FILE selects a font for DRM and PPM.\n", file);
+    fprintf(file, "Usage: %s [--text | --drm] [PATH]\n"
+          "       %s --snapshot WIDTHxHEIGHT [--ppm FILE] [PATH]\n"
+          "       %s play -- FILE ...\n"
+          "       %s console -- COMMAND ...\n\n"
+          "F1 opens Help. F10 quits.\n"
+          "--rc FILE selects a shared Bash startup file.\n"
+          "--prefix DIR selects the user prefix. --launcher opens the configured default directory.\n"
+          "--font FILE and --font-size PIXELS select the pixel renderer font.\n"
+          "--doctor checks workspace startup without opening a terminal.\n", name, name, name, name);
+}
+
+static char *launch_path(const char *name)
+{
+    const char *home = getenv("HOME");
+    if (home && name[0] == '~' && (!name[1] || name[1] == '/'))
+        return path_join(home, name[1] ? name + 2 : "");
+    char *cwd = getcwd(NULL, 0);
+    char *path = cwd ? path_join(cwd, name) : NULL;
+    free(cwd);
+    return path;
+}
+
+static bool launch_console(const char *name, char *const argv[])
+{
+    if (navigation_address()) {
+        int display[2];
+        int lease = navigation_send('c', NULL, display);
+        if (lease < 0) {
+            fprintf(stderr, "%s: the workspace could not lend the console: %s\n", name, strerror(errno));
+            return false;
+        }
+        bool attached = dup2(display[0], STDIN_FILENO) >= 0 && dup2(display[1], STDOUT_FILENO) >= 0 &&
+            dup2(display[1], STDERR_FILENO) >= 0 && fcntl(lease, F_SETFD, 0) == 0;
+        close(display[0]);
+        close(display[1]);
+        if (!attached) { close(lease); return false; }
+        unsetenv("YHWH_TTY_SOCKET");
+        if (shdi_console_number(STDIN_FILENO)) setenv("TERM", "linux", 1);
+    }
+    execvp(argv[0], argv);
+    fprintf(stderr, "%s: %s: %s\n", name, argv[0], strerror(errno));
+    return false;
+}
+
+static int start_fbterm(App *app, int pixels, const char *path)
+{
+    char size[32];
+    snprintf(size, sizeof size, "--font-size=%d", pixels ? pixels : 16);
+    char *launcher = path_join(app->root, app->shaddai ? "bin/shaddai" : "bin/shdi");
+    if (launcher) {
+        char *argv[] = {"fbterm", "--font-names=monospace", size, "--", launcher, "--text", "--", (char *)path, NULL};
+        execvp(argv[0], argv);
+        free(launcher);
+    }
+    fprintf(stderr, "fbterm: %s\n", strerror(errno));
+    return 1;
 }
 
 int main(int argc, char **argv)
 {
     if (!setlocale(LC_CTYPE, "") || MB_CUR_MAX < 2) setlocale(LC_CTYPE, "C.UTF-8");
-    const char *path = ".", *font = NULL, *ppm = NULL;
-    bool path_given = false, drm = false, text = false;
-    int cols = 0, rows = 0;
-    for (int i = 1; i < argc; i++) {
-        if (equal(argv[i], "--help") || equal(argv[i], "-h")) { usage(stdout); return 0; }
-        if (equal(argv[i], "--version")) { puts("shdi 0.1.0"); return 0; }
+    bool shaddai = argc > 1 && equal(argv[1], "--client=shaddai");
+    const char *name = shaddai ? "shaddai" : "shdi";
+    int first = argc > 1 && !strncmp(argv[1], "--client=", 9) ? 2 : 1;
+    if (first + 2 < argc && equal(argv[first], "console") && equal(argv[first + 1], "--"))
+        return launch_console(name, argv + first + 2) ? 0 : 1;
+    const char *font = NULL, *ppm = NULL;
+    bool drm = false, text = false, smooth = false, launcher = false, doctor = false, literal = false, custom = false;
+    bool play = first < argc && equal(argv[first], "play");
+    if (play) ++first;
+    int cols = 0, rows = 0, pixels = 0;
+    Strings paths = {0};
+    App app = { .edition = 2, .running = true, .dirty = true, .drag_tab = -1, .drag_target = -1,
+                .shaddai = shaddai, .job_fd = -1, .navigation = {.server = -1, .peer = -1} };
+    int status = 1;
+    ShdiRaster *raster = NULL;
+    char *default_path = NULL;
+    for (int i = first; i < argc; i++) {
+        if (!literal && equal(argv[i], "--")) { literal = true; continue; }
+        if (literal || argv[i][0] != '-') {
+            char *absolute = launch_path(argv[i]);
+            bool added = absolute && strings_add(&paths, absolute);
+            free(absolute);
+            if (!added) goto done;
+            continue;
+        }
+        if (equal(argv[i], "--help") || equal(argv[i], "-h")) {
+            usage(stdout, name);
+            status = 0;
+            goto done;
+        }
+        if (equal(argv[i], "--version")) {
+            printf("%s 0.1.0\n", name);
+            status = 0;
+            goto done;
+        }
         if (equal(argv[i], "--text")) text = true;
         else if (equal(argv[i], "--drm")) drm = true;
+        else if (equal(argv[i], "--smooth")) smooth = true;
+        else if (equal(argv[i], "--launcher")) launcher = true;
+        else if (equal(argv[i], "--doctor")) doctor = true;
+        else if (equal(argv[i], "--play")) play = true;
         else if (equal(argv[i], "--snapshot") && i + 1 < argc) {
             char extra;
             if (sscanf(argv[++i], "%dx%d%c", &cols, &rows, &extra) != 2 || cols < 20 || rows < 10 || cols > 512 || rows > 256) {
-                fputs("shdi: expected a snapshot size between 20x10 and 512x256\n", stderr);
-                return 2;
+                fprintf(stderr, "%s: expected a snapshot size between 20x10 and 512x256\n", name);
+                goto invalid;
             }
         } else if (equal(argv[i], "--font") && i + 1 < argc) font = argv[++i];
-        else if (equal(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
-        else if (!path_given && argv[i][0] != '-') { path_given = true; path = argv[i]; }
-        else if (equal(argv[i], "--") && !path_given && i + 2 == argc) { path_given = true; path = argv[++i]; }
-        else { usage(stderr); return 2; }
+        else if (equal(argv[i], "--font-size") && i + 1 < argc) {
+            char extra;
+            if (sscanf(argv[++i], "%d%c", &pixels, &extra) != 1 || pixels < 6 || pixels > 96) goto invalid;
+        } else if (equal(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
+        else if ((equal(argv[i], "--prefix") || equal(argv[i], "--rc")) && i + 1 < argc) {
+            custom = true;
+            const char *setting = equal(argv[i], "--prefix") ? "YHWH_USER_PREFIX" : "YHWH_RC";
+            char *absolute = launch_path(argv[++i]);
+            bool set = absolute && !setenv(setting, absolute, 1);
+            free(absolute);
+            if (!set) goto done;
+        } else goto invalid;
     }
-    if ((drm && text) || (ppm && !cols) || (cols && drm)) { usage(stderr); return 2; }
-    if (!cols && (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO))) {
-        fputs("shdi: an interactive terminal is required. Use --snapshot for a preview.\n", stderr);
-        return 1;
+    if ((drm && (text || smooth || cols)) || (ppm && !cols) || (smooth && cols) ||
+        (play ? !paths.count : paths.count > 1)) goto invalid;
+
+    if (paths.count && navigation_address() && !doctor && !cols && !drm && !smooth && !text && !custom) {
+        int request = navigation_send(play ? 'p' : 'o', &paths, NULL);
+        if (request >= 0) { close(request); status = 0; }
+        else fprintf(stderr, "%s: could not send path to the workspace: %s\n", name, strerror(errno));
+        goto done;
     }
-    App app = { .edition = 2, .running = true, .dirty = true, .drag_tab = -1, .drag_target = -1, .font = font,
-                .snapshot = cols != 0, .job_fd = -1 };
+    app.snapshot = cols != 0 || doctor;
+    if (play && !app.snapshot && !isatty(STDIN_FILENO) && isatty(STDOUT_FILENO)) {
+        int tty = open("/dev/tty", O_RDONLY);
+        if (tty >= 0) {
+            if (tty != STDIN_FILENO) { dup2(tty, STDIN_FILENO); close(tty); }
+        }
+    }
+    if (!app.snapshot && (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO))) {
+        fprintf(stderr, "%s: an interactive terminal is required. Use --snapshot for a preview.\n", name);
+        goto done;
+    }
     const char *root = getenv("YHWH_RUNTIME_ROOT");
     if (!root) root = getenv("YHWH_HOME");
     app.root = root ? realpath(root, NULL) : getcwd(NULL, 0);
-    char *here = getcwd(NULL, 0);
-    char *absolute = here ? path_join(here, path) : NULL;
-    free(here);
+    const char *absolute = paths.count ? paths.items[0] : NULL;
+    if (!absolute) {
+        if (launcher && app.root) {
+            struct ShdiConfig config = {0};
+            const char *home = getenv("HOME");
+            if (shdi_config_load(&config, app.root, home && *home ? home : "/")) {
+                const char *setting = shdi_config_value(&config, "default_directory");
+                if (setting && *setting)
+                    default_path = setting[0] == '~' ? launch_path(setting) : path_join(home ? home : "/", setting);
+                shdi_config_free(&config);
+            }
+            if (!default_path && home) default_path = strdup(home);
+        }
+        if (!default_path) default_path = getcwd(NULL, 0);
+        absolute = default_path;
+    }
     struct stat info;
     if (!absolute || stat(absolute, &info) || (!S_ISDIR(info.st_mode) && !S_ISREG(info.st_mode))) {
-        fprintf(stderr, "shdi: cannot open %s\n", path);
-        free(absolute);
-        app_close(&app);
-        return 1;
+        fprintf(stderr, "%s: cannot open %s\n", name, absolute ? absolute : "the workspace directory");
+        goto done;
     }
     bool directory = S_ISDIR(info.st_mode);
     char *cwd = directory ? strdup(absolute) : path_parent(absolute);
     if (!app.root || !cwd || !(app.player = shdi_content_new(app.root)) || !add_tab(&app, cwd)) {
-        fputs("shdi: workspace initialization failed\n", stderr);
+        fprintf(stderr, "%s: workspace initialization failed\n", name);
         free(cwd);
-        free(absolute);
-        app_close(&app);
-        return 1;
+        goto done;
     }
     free(cwd);
+    struct ShdiConfig *config = &active(&app)->config;
     shdi_content_music_only(app.player);
-    const char *theme = shdi_config_value(&active(&app)->config, "theme");
+    const char *theme = shdi_config_value(config, "theme");
     app.light = equal(theme, "light");
     for (int i = 0; i < 5; i++) if (equal(theme, edition_ids[i])) edition_set(&app, i);
-    if (!directory) open_path(&app, absolute, false, false);
-    free(absolute);
+    if (doctor) {
+        printf("%s: workspace ready (%s)\n", name, absolute);
+        status = 0;
+        goto done;
+    }
+    if (!font) font = shdi_config_value(config, "terminal_font");
+    if (!pixels) pixels = shdi_config_integer(config, "terminal_font_size", 0, 6, 96);
+    app.font = font ? strdup(font) : NULL;
+    if (font && !app.font) goto done;
 
     const char *term = getenv("TERM");
-    app.view.linux_colors = equal(term, "linux");
-    int vt = app.snapshot ? 0 : console_number();
-    ShdiRaster *raster = NULL;
-    if (ppm) raster = shdi_raster_snapshot(font, 0, cols, rows);
-    else if (drm || (vt && !text)) raster = shdi_raster_drm(NULL, font, 0);
+    int vt = app.snapshot ? 0 : shdi_console_number(STDIN_FILENO);
+    if (smooth) {
+        if (!vt) {
+            fprintf(stderr, "%s: --smooth requires a numbered Linux console\n", name);
+            goto done;
+        }
+        status = start_fbterm(&app, pixels, absolute);
+        goto done;
+    }
+    app.view.linux_colors = vt || equal(term, "linux");
+    if (app.view.linux_colors) screen_console_palette(&app.view, STDOUT_FILENO);
+    shdi_raster_set_shaddai(shaddai);
+    const char *card = shdi_config_value(config, "drm_card");
+    if (ppm) raster = shdi_raster_snapshot(font, pixels, cols, rows);
+    else if (drm || (vt && !text)) raster = shdi_raster_drm(card, font, pixels);
     app.view.raster = raster != NULL;
-    if (raster && !shdi_config_value(&active(&app)->config, "sidebar_width")) active(&app)->files_width = 26;
+    if (raster && !shaddai && !shdi_config_value(config, "sidebar_width")) active(&app)->files_width = 26;
     if ((ppm || drm) && !raster) {
-        fprintf(stderr, "shdi: pixel display unavailable: %s\n", strerror(errno));
-        app_close(&app);
-        return 1;
+        fprintf(stderr, "%s: pixel display unavailable: %s\n", name, strerror(errno));
+        goto done;
     }
-    if (app.snapshot ? !screen_size(&app.view, cols, rows) : !set_screen_size(&app, raster)) {
-        shdi_raster_close(raster);
-        app_close(&app);
-        return 1;
+    if (app.snapshot ? !screen_size(&app.view, cols, rows) : !set_screen_size(&app, raster)) goto done;
+    if (play && !open_playlist(&app, &paths, false)) {
+        fprintf(stderr, "%s: %s\n", name, app.notice);
+        goto done;
     }
+    if (!play && !directory) open_path(&app, absolute, false, false);
     if (app.snapshot) {
-        int status = 0;
         app_draw(&app);
         if (ppm) {
             FILE *file = fopen(ppm, "wb");
-            if (!file) status = 1;
-            else {
+            if (file) {
                 status = !shdi_raster_present(raster, &app.view) || !shdi_raster_write_ppm(raster, file);
                 if (fclose(file)) status = 1;
             }
-        } else screen_dump(&app.view);
-        shdi_raster_close(raster);
-        app_close(&app);
-        return status;
+        } else { screen_dump(&app.view); status = 0; }
+        goto done;
     }
-    if (!terminal_enter(term)) {
-        perror("shdi: terminal");
-        shdi_raster_close(raster);
-        app_close(&app);
-        return 1;
-    }
+
+    if (!navigation_start(&app.navigation)) app_notice(&app, "Workspace shell navigation is unavailable");
+    unsetenv("YHWH_TTY_SOCKET");
+    unsetenv("YHWH_TAB");
+    atexit(terminal_restore);
     struct sigaction signals = { .sa_handler = signal_event };
     sigemptyset(&signals.sa_mask);
     sigaction(SIGWINCH, &signals, NULL);
     sigaction(SIGINT, &signals, NULL);
     sigaction(SIGTERM, &signals, NULL);
     sigaction(SIGHUP, &signals, NULL);
+    if (!terminal_enter(term, vt != 0, shdi_config_bool(config, "mouse", true))) {
+        perror(name);
+        goto done;
+    }
     if (active(&app)->terminal) open_shell(&app, active(&app), NULL);
-    realtime(&app, raster, vt);
+    realtime(&app, &raster, vt, term);
+    status = exit_signal ? 128 + exit_signal : 0;
+    goto done;
+
+invalid:
+    usage(stderr, name);
+    status = 2;
+done:
     shdi_raster_close(raster);
     terminal_restore();
     app_close(&app);
-    return exit_signal ? 128 + exit_signal : 0;
+    free(default_path);
+    strings_clear(&paths);
+    return status;
 }

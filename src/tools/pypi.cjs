@@ -52,7 +52,8 @@ async function stagePrefix(directory, prefix, build) {
     'src/yhwh-default/app',
     ':(glob)src/lib/*.mjs', 'src/lib/welcome-background.d.mts', 'src/lib/terminal-settings-view.d.mts', 'src/lib/unix-basics.d.mts', 'src/lib/song-picker.d.mts',
     'src/tools/shaddai.cjs',
-    'src/lib/nsh.css', 'src/lib/nsh.d.cts', 'lib/shaddai/shaddai', 'etc/nsh.json',
+    'src/lib/nsh.css', 'src/lib/nsh.d.cts', 'lib/shaddai/shaddai', 'lib/shdi',
+    'bin/yhwh-shdi', 'etc/shell/workspace-rc', 'etc/nsh.json',
     'etc/chat/AGENTS.md', 'etc/default/songs.json', 'etc/default/workspace-settings.json',
     'etc/default/unix-basics.json', 'etc/shell/fishrc', 'share/yhwh/assets/songs',
     'usr/share/man'], root, capture);

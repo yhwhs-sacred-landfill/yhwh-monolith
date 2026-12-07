@@ -166,7 +166,7 @@ process.stdin.on('data', chunk => {
     await page.locator('.nsh-guide').getByRole('button', { name: 'YHWH', exact: true }).click();
     await page.getByRole('region', { name: 'Word meaning' }).getByRole('heading', { name: 'YHWH', exact: true }).waitFor();
     await page.keyboard.press('Escape');
-    assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu()), null);
+    assert.equal(await app.evaluate(({ Menu }) => Boolean(Menu.getApplicationMenu())), process.platform === 'darwin');
     assert.equal(await page.locator('.titlebar #higher-help').count(), 0);
     assert.equal(await page.locator('.statusbar #higher-help').textContent(), 'Need Some Help?');
     assert.match(await page.locator('.window-title').innerText(), /Toward a pro-human AI apocalypse\./);
@@ -479,7 +479,7 @@ process.stdin.on('data', chunk => {
     await page.waitForFunction(() => window.YHWH.active().cwd.endsWith('/media'));
     await page.waitForFunction(() => window.YHWH.active().entries.length === 1 && window.YHWH.active().entries[0].name === 'On The Lamb');
     assert.deepEqual(await page.evaluate(() => window.YHWH.active().entries.map(entry => entry.name)), ['On The Lamb']);
-    await page.locator('#file-list [data-path]').filter({ hasText: 'On The Lamb' }).click();
+    await page.locator('#file-list [data-path]').filter({ hasText: 'On The Lamb' }).dblclick();
     const documentation = path.resolve(root, '../../mnt/sinai/boot/kernel/Documentation');
     await page.waitForFunction(filename => window.YHWH.active().file?.linkPath === filename, path.join(documentation, 'FOLLOWME.md'));
     assert.equal(await page.evaluate(() => window.YHWH.active().file.language), 'markdown');
@@ -556,6 +556,9 @@ process.stdin.on('data', chunk => {
     const parentRow = page.locator('#file-list > .file-row').first();
     assert.equal(await parentRow.locator('.file-name').textContent(), '..');
     assert.equal(await page.locator('#files [data-command="parent"]').getAttribute('aria-label'), 'Parent directory');
+    assert.equal(await page.locator('#location').isVisible(), false);
+    assert.equal(await page.locator('#file-count').isVisible(), false);
+    assert.equal(await page.locator('#files [data-command="places"], #files [data-command="add-name"]').count(), 0);
     const nestedRow = page.locator('#file-list [data-path]').filter({ hasText: 'nested' });
     await nestedRow.locator('[data-expand-folder]').click();
     assert.equal(await page.evaluate(() => window.YHWH.active().cwd), directory);
@@ -567,6 +570,8 @@ process.stdin.on('data', chunk => {
     assert.equal(await nestedRow.getAttribute('aria-expanded'), 'false');
     await nestedRow.locator('.file-name').click();
     assert.equal(await nestedRow.getAttribute('aria-selected'), 'true');
+    assert.equal(await nestedRow.getAttribute('aria-expanded'), 'false');
+    await nestedRow.locator('[data-expand-folder]').click();
     await nestedRow.locator('[data-expand-folder][aria-expanded="true"]').waitFor();
     assert.equal(await page.evaluate(() => window.YHWH.active().cwd), directory);
     await page.getByRole('button', { name: 'Icon view', exact: true }).click();
@@ -579,20 +584,18 @@ process.stdin.on('data', chunk => {
     assert.equal(await page.evaluate(() => window.YHWH.active().cwd), directory);
     await page.getByRole('button', { name: 'List view', exact: true }).click();
     await page.locator('#file-list[data-view="list"]').waitFor();
-    await nestedRow.locator('.file-name').click();
+    await nestedRow.locator('[data-expand-folder]').click();
     await nestedRow.locator('[data-expand-folder][aria-expanded="true"]').waitFor();
     await page.keyboard.press('ArrowLeft');
     assert.equal(await nestedRow.getAttribute('aria-expanded'), 'false');
     assert.equal(await page.locator('#file-list [data-path$="/nested/child.txt"]').count(), 0);
     assert.equal(await page.evaluate(() => window.YHWH.active().cwd), directory);
-    await nestedRow.locator('.file-name').click();
-    await nestedRow.locator('[data-expand-folder][aria-expanded="true"]').waitFor();
-    await page.waitForTimeout(600);
-    await nestedRow.locator('.file-name').click();
+    await nestedRow.locator('.file-name').dblclick();
     await page.waitForFunction(directory => window.YHWH.active().cwd === directory, nested);
-    assert.equal(await page.locator('#location-label').innerText(), '…/nested');
-    assert.equal(await page.locator('#location').inputValue(), '.');
-    await page.waitForFunction(() => document.activeElement === document.querySelector('#file-list') && document.querySelector('#file-list .selected .file-name')?.textContent === 'child.txt');
+    assert.equal(await page.locator('#files-cwd').innerText(), '…/nested');
+    assert.equal(await page.locator('#location').inputValue(), nested);
+    await page.waitForFunction(() => document.activeElement === document.querySelector('#file-list') && document.querySelector('#file-list .file-cursor .file-name')?.textContent === 'child.txt');
+    assert.equal(await page.locator('#file-list [aria-selected="true"]').count(), 0);
     await run('toggle-terminal');
     await page.waitForFunction(() => document.activeElement === window.YHWH.active().terminal.textarea);
     await page.keyboard.type("printf 'CLICK:%s\\n' \"$PWD\""); await page.keyboard.press('Enter');
@@ -624,6 +627,7 @@ process.stdin.on('data', chunk => {
     await run('toggle-terminal');
     await page.keyboard.press('Alt+o');
     assert.equal(await page.locator('#location').evaluate(el => el === document.activeElement), true);
+    await run('expand-files');
     await run('toggle-navigation'); // Hide the remaining file panel, then open both.
     await page.keyboard.press('Control+Shift+d');
     await page.waitForFunction(() => document.activeElement === window.YHWH.active().terminal.textarea);
@@ -646,22 +650,30 @@ process.stdin.on('data', chunk => {
     await nestedRow.locator('[data-expand-folder]').click();
     await nestedRow.locator('.file-name').click();
     const childRow = page.locator('#file-list [data-path$="/nested/child.txt"]');
-    await childRow.click();
+    await childRow.dblclick();
     await page.waitForFunction(() => window.YHWH.active().file?.name === 'child.txt');
     assert.equal(await page.evaluate(() => window.YHWH.active().cwd), directory);
     assert.equal(await page.locator('#document-path').getAttribute('title'), '…/nested');
     const notesRow = page.locator('#file-list [data-path]').filter({ hasText: 'notes.md' });
     await run('expand-files');
-    await notesRow.click();
+    await notesRow.dblclick();
     await page.waitForFunction(() => window.YHWH.active().file?.name === 'notes.md');
     assert.equal(await notesRow.getAttribute('aria-selected'), 'true');
     assert.equal(await page.locator('#document').isVisible(), true);
-    console.log('✓ click to expand, enter by keyboard or repeat click, single-click files, and switch views');
+    console.log('✓ click to select, chevron to expand, double-click to open, and switch views');
+
+    await page.keyboard.press('Control+n');
+    await page.waitForFunction(() => window.YHWH.active().file?.name === 'Nameless' && !!window.YHWH.active().editor);
+    assert.equal(await fs.readFile(path.join(directory, 'Nameless'), 'utf8'), '');
+    await page.keyboard.press('Control+n');
+    await page.waitForFunction(() => window.YHWH.active().file?.name === 'Nameless 1' && !!window.YHWH.active().editor);
+    assert.equal(await fs.readFile(path.join(directory, 'Nameless 1'), 'utf8'), '');
 
     await page.keyboard.press('Control+Shift+e'); await page.locator('#files').waitFor({ state: 'hidden' });
     await page.keyboard.press('Control+Shift+e'); await page.locator('#files').waitFor({ state: 'visible' });
     await page.keyboard.press('Control+d'); await page.waitForFunction(() => document.querySelector('#workspace').dataset.expanded === 'files');
     assert.equal(await page.locator('#document').isVisible(), false);
+    assert.equal(await page.locator('#location').isVisible(), true);
     await page.screenshot({ path: path.join(artifacts, '02-file-manager.png') });
     await page.keyboard.press('Control+d');
     await open(path.join(directory, 'notes.md'));
@@ -1108,6 +1120,8 @@ process.stdin.on('data', chunk => {
       screenshot: path.join(artifacts, '18-merch-setup.png'),
     });
     console.log('✓ embedded merch guides, signup and address autofill, email verification, progress, storefront previews and local Inbox letter');
+    await require('../../test/file-tools-ui.cjs')(page, { screenshot: path.join(artifacts, '19-sed-preview.png') });
+    console.log('✓ internal grep result navigation and F2 bulk rename');
     await quit();
     console.log('✓ settings persist across relaunch; compact layout fits; browsing creates no .yhwh; no renderer errors');
     console.log(`Screenshots: ${artifacts}`);

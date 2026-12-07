@@ -6,6 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { quote, quoteFish } = require('../../lib/shell.cjs');
 const { loginShell, terminalShell } = require('../../lib/terminal-settings.cjs');
+const { hasTerminalTasks } = require('../../lib/terminal-activity.cjs');
 const { root, etc, completion } = require('../../lib/paths.cjs');
 const sessions = new Map();
 const send = message => { if (process.connected) process.send(message); };
@@ -109,6 +110,7 @@ function start({ id, cwd, env = {}, program, terminal: native }) {
       ? /\x1b\]133;(?:A\x07|B(?:\x07|\x1b\\))/
       : /\x1b\]133;A\x07/;
     if (promptMarker.test(session.tail)) {
+      session.promptSeen = true;
       session.ready = true;
       session.tail = '';
       session.requestedDirectory = null;
@@ -162,9 +164,17 @@ function flush(session) {
   session.terminal.write(`\x15 ${command}\r`);
 }
 
-process.on('message', message => {
+process.on('message', async message => {
   try {
     if (message.type === 'start') return start(message);
+    if (message.type === 'activity') {
+      const terminals = [...sessions.values()].map(session => ({
+        pid: session.terminal.pid,
+        busy: Boolean(session.program) || (session.promptSeen && !session.ready),
+      }));
+      const active = await hasTerminalTasks(terminals);
+      return send({ type: 'activity', requestId: message.requestId, active });
+    }
     const session = sessions.get(message.id);
     if (!session) return;
     if (message.type === 'write') { if (/[\r\n]/.test(message.data)) session.ready = false; session.terminal.write(message.data); }

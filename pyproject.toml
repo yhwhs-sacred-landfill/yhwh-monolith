@@ -9,7 +9,6 @@ description = "A Unix workspace with desktop, terminal, and command-line interfa
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{name = "Jason Wilkes"}]
-dependencies = ["prompt_toolkit", "pyte", "Pygments", "Pillow>=10.1"]
 classifiers = [
     "Environment :: Console",
     "Operating System :: POSIX",
@@ -30,6 +29,8 @@ yhwh-obsidian = "yhwh.launch:main"
 yhwh-sinammon = "yhwh.launch:main"
 yhwh-three = "yhwh.launch:main"
 yhwh-tty = "yhwh.launch:main"
+yhwh-shdi = "yhwh.launch:main"
+shdi = "yhwh.launch:main"
 shaddai = "yhwh.launch:main"
 el-shaddai = "yhwh.launch:main"
 shaddai-fonts = "yhwh.launch:main"

@@ -64,7 +64,7 @@ from .media import (
 )
 from .navigation import serve_paths
 from .recording import ConsoleRecording
-from .terminal import Shell, TerminalControl
+from .terminal import Shell, TerminalControl, running_tasks
 from .services import SENDER, WALK, Services, address_letter, web_link_at, web_links
 from .tab_sessions import WindowSession
 from .yhwh import FolderRoot, KeyFile, Prefixes, World, home_key_bindings, save_home_key
@@ -1444,8 +1444,20 @@ class Workspace:
         editor.buffer.on_text_changed += lambda _: self.schedule_save(tab)
 
     def new_document(self):
-        self.reading = False
-        self.browser.create(directory=False)
+        directory = self.browser.cwd
+        self.flush_edits()
+        suffix = 0
+        while True:
+            path = directory / (f"Nameless {suffix}" if suffix else "Nameless")
+            try:
+                with self.browser.write_path(path).open("x"):
+                    pass
+            except FileExistsError:
+                suffix += 1
+                continue
+            break
+        self.browser.refresh()
+        return self.open(path, reuse=not self.tab.dirty)
 
     def new_tab(self):
         self.add_tab(Document())
@@ -1896,7 +1908,15 @@ class Workspace:
         if self.answer_action is not None:
             self.finish_answer()
         self.flush_edits()
-        self.confirm_discard(self.tabs, get_app().exit)
+        self.confirm_discard(self.tabs, self.confirm_quit)
+
+    def confirm_quit(self):
+        exit_workspace = get_app().exit
+        if running_tasks(shell for tab in self.tabs for shell in (*tab.shells, *tab.programs.values())):
+            self.ask("Quit and stop running terminal tasks? [y/N]",
+                     lambda answer: exit_workspace() if answer.strip().lower() in ("y", "yes") else None)
+        else:
+            exit_workspace()
 
     def ask(self, question, action, initial="", *, choices=None, hints=None, completer=None, on_change=None, back=None):
         self.question = question
@@ -2584,6 +2604,15 @@ class Workspace:
                 env[variable] = os.fsdecode(live[record])
         cwd = self.browser.physical(self.browser.cwd)
         prefixes = call(self.yhwh_command("name", "prefixes", "--json"), cwd=cwd, env=env)
+        home = Path.home()
+
+        def place_label(directory, base=home):
+            path = Path(directory)
+            if path == base:
+                return "~"
+            if path.is_relative_to(base):
+                return label(f"~/{path.relative_to(base)}")
+            return label(path)
 
         def set_prefix(path, enabled):
             call(self.yhwh_command("name", "enable" if enabled else "disable", "--json"), path, cwd=cwd, env=env)
@@ -2591,20 +2620,20 @@ class Workspace:
                 for shell in tab.shells:
                     if not shell.exited:
                         shell.refresh_anchor()
-            self.message = f"{'Enabled' if enabled else 'Disabled'} {label(path)}"
+            self.message = f"{'Enabled' if enabled else 'Disabled'} {place_label(path)}"
 
         def browse(directory):
             path = Path(directory)
             options = {kind: partial(self.browser.navigate, path / kind) for kind in ("bin", "lib", "etc")
                        if (path / kind).is_dir()}
-            self.pick(label(directory), {"Open place": partial(self.browser.navigate, path), **options,
+            self.pick(place_label(directory), {"Open place": partial(self.browser.navigate, path), **options,
                       "Disable prefix": partial(set_prefix, path, False)}, back=self.places_menu)
 
         self.pick("Places", {
             "Enable prefix…": lambda: self.ask("Place with bin, lib, and etc",
                                               lambda directory: set_prefix(self.browser.physical(self.shell_path(directory)), True),
-                                              str(self.selected_directory()), back=self.places_menu),
-            **{label(directory): partial(browse, directory) for directory in prefixes},
+                                              place_label(self.selected_directory(), self.shell_home), back=self.places_menu),
+            **{place_label(directory): partial(browse, directory) for directory in prefixes},
         })
 
     def shell_path(self, value):
@@ -3711,7 +3740,7 @@ class Workspace:
             "markdown-link": lambda: self.edit_with_shared_editor("ctrl/k") if self.tab.language == "markdown" and not self.reading else None,
             "new-tab": self.new_tab, "close-tab": self.close_document, "reopen-tab": self.reopen_tab,
             "open-file": self.quick_open,
-            "new-file": self.add_name, "open-directory": self.browser.location,
+            "new-file": self.new_document, "open-directory": self.browser.location,
             "home": self.go_home,
             "focus-editor": partial(self.focus, "editor"), "focus-files": partial(self.focus, "files"),
             "focus-terminal": partial(self.focus, "terminal"), "toggle-terminal": self.toggle_terminal,

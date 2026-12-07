@@ -91,7 +91,7 @@ body.is-mobile {
 .mobile-nav-icon { display: grid; place-items: center; min-width: 26px; height: 24px; }
 .mobile-nav-icon .file-control-icon { width: 21px; height: 21px; }
 .mobile-nav-icon.shell-icon { font: 600 16px/1 ui-monospace, monospace; }
-#mobile-nav [data-command='add-name'] .mobile-nav-icon {
+#mobile-nav [data-command='new-file'] .mobile-nav-icon {
   width: 36px;
   border-radius: 8px;
   background: var(--write-match);
@@ -128,14 +128,14 @@ body.is-mobile {
 }
 .is-mobile #workspace[data-expanded='files'] #navigation-area:not([hidden]) { width: 100%; }
 .is-mobile .file-row { min-height: 44px; border-radius: 8px; }
-.is-mobile .file-manager [data-file-icon] { width: 44px; }
-.is-mobile .file-manager .pane-header {
-  height: 52px;
-  min-height: 52px;
-  border-bottom: 1px solid var(--write-line);
-}
+.is-mobile .file-manager [data-file-icon] { width: 40px; height: 40px; }
+.is-mobile .file-manager .navigation-buttons [data-file-icon] { width: 34px; }
+.is-mobile #workspace[data-expanded='files'] .navigation-buttons { flex-wrap: wrap; }
+.is-mobile #workspace[data-expanded='files'] [data-command='expand-files'] { margin-inline-start: auto; }
+.is-mobile #location-form { flex-basis: 100%; order: 1; }
 .is-mobile #location { min-height: 44px; }
 .is-mobile #file-filter { background: var(--panel); }
+.is-mobile .directory-footer button { min-height: 44px; }
 .mobile-storage-action { min-height: 44px; margin: 0 8px 6px; background: var(--purple-bg); color: var(--text); }
 .is-mobile #file-list { padding-top: 5px; }
 .is-mobile dialog { max-width: min(var(--mobile-layout-width) - 16px, 780px); max-height: calc(var(--mobile-layout-height) - env(safe-area-inset-top) - 24px); overflow: auto; overscroll-behavior: contain; }

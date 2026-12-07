@@ -15,6 +15,7 @@ const profile = GLib.getenv('SINAMMON_PROFILE');
 const ui = GLib.getenv('SINAMMON_UI');
 const root = GLib.getenv('SINAMMON_ROOT');
 const node = GLib.getenv('SINAMMON_NODE');
+const binnamon = GLib.getenv('YHWH_BINNAMON_BRIDGE_DIR');
 
 let window, view, subprocess, stream, ready;
 let nextID = 0;
@@ -63,6 +64,22 @@ function choose(action, directory, { name, title } = {}) {
   });
 }
 
+function confirmQuit() {
+  window.present();
+  const dialog = new Gtk.MessageDialog({ transient_for: window, modal: true, message_type: Gtk.MessageType.WARNING,
+    text: 'Quit Sinammon?', secondary_text: 'Quitting will stop any terminal tasks still running.' });
+  dialog.add_button('Cancel', Gtk.ResponseType.CANCEL);
+  dialog.add_button('Quit Sinammon', Gtk.ResponseType.ACCEPT);
+  dialog.set_default_response(Gtk.ResponseType.CANCEL);
+  return new Promise(resolve => {
+    dialog.connect('response', (_dialog, response) => {
+      dialog.destroy();
+      resolve(response === Gtk.ResponseType.ACCEPT);
+    });
+    dialog.show();
+  });
+}
+
 const clipboard = () => Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD);
 const file = filename => Gio.File.new_for_path(filename);
 const openURI = uri => Gio.AppInfo.launch_default_for_uri(uri, Gdk.Display.get_default().get_app_launch_context());
@@ -93,6 +110,7 @@ function nativeOperations(media) {
     copy: text => { clipboard().set_text(text, -1); clipboard().store(); },
     choose: (kind, directory, title) => choose(kind === 'directory' ? Gtk.FileChooserAction.SELECT_FOLDER : Gtk.FileChooserAction.OPEN, directory, { title }),
     save: (directory, name) => choose(Gtk.FileChooserAction.SAVE, directory, { name }),
+    confirmQuit,
     focusShape: layout => {
       const surface = window.get_window();
       const rectangles = binnamonWindowShape(layout, surface.get_width(), surface.get_height());
@@ -200,6 +218,10 @@ function createWindow(args, cwd) {
   view.connect('web-process-terminated', () => fail('WebKit stopped. Reopen Sinammon to restart the workspace.'));
   window.add(view);
   window.connect('delete-event', () => {
+    if (!binnamon) {
+      window.iconify();
+      return true;
+    }
     if (!ready) return false;
     send({ type: 'quit' });
     return true;

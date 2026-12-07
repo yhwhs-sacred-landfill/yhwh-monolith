@@ -1,0 +1,71 @@
+#!/bin/sh
+set -eu
+
+root=$(dirname -- "$(dirname -- "$(dirname -- "$(realpath -- "$0")")")")
+client=$1
+shift
+if [ "$client" = shaddai ] && [ "${YHWH_INTROSPECTION:-}" = 1 ] && [ "${1:-}" = --help ]; then
+    printf '%s\n' 'yhwh-tty — Shaddai, the terminal workspace'
+    exit 0
+fi
+
+export YHWH_RUNTIME_ROOT="$root" YHWH_TERM_PROGRAM="$client" YHWH_INTERFACE="$client"
+export PATH="$root/bin:$PATH"
+installed=$root/lib/shdi/workspace
+goal=program
+build_only=false
+case "${1:-}" in
+    --build-native) build_only=true; shift ;;
+    --check-native) goal=check; shift ;;
+esac
+if [ "$goal" = program ] && [ "$build_only" = false ] && [ -x "$installed" ]; then
+    exec "$installed" "--client=$client" "$@"
+fi
+
+SHDI_MAKE=${MAKE:-make}
+SHDI_BUILD_DIRECTORY=$root/var/tmp/yhwh/shdi
+if [ "${YHWH_PYPI:-}" = 1 ] || { [ ! -e "$root/.git" ] && [ ! -w "$root" ]; }; then
+    checksum=$(printf '%s' "$root" | cksum)
+    SHDI_BUILD_DIRECTORY=${XDG_CACHE_HOME:-$HOME/.cache}/yhwh/workspace-${checksum%% *}
+fi
+export SHDI_MAKE SHDI_BUILD_DIRECTORY
+
+# A NixOS system profile may have a compiler but no development headers.
+# The project's Nix shell supplies FreeType for native console launches.
+pixels=$build_only
+[ "$goal" = check ] && pixels=true
+{
+    console=$(tty 2>/dev/null || tty 0<&3 2>/dev/null || :)
+} 3>&1
+case "$console" in
+    /dev/tty[1-9]*) pixels=true ;;
+esac
+required=false
+for argument in "$@"; do
+    case "$argument" in
+        --) break ;;
+        --text|--smooth) pixels=false ;;
+        --drm|--ppm) required=true ;;
+    esac
+done
+[ "$required" = true ] && pixels=true
+if [ "$pixels" = true ] && [ "${SHDI_RASTER:-auto}" = auto ] &&
+   [ -e /etc/NIXOS ] && command -v nix-shell >/dev/null 2>&1 &&
+   ! "${PKG_CONFIG:-pkg-config}" --exists freetype2; then
+    if [ "$goal" = check ]; then
+        exec nix-shell "$root/lib/shdi/shell.nix" --run '
+            exec "$SHDI_MAKE" --no-print-directory -C "$YHWH_RUNTIME_ROOT/lib/shdi" \
+                BUILD="$SHDI_BUILD_DIRECTORY" SHDI_RASTER=1 check'
+    elif program=$(nix-shell "$root/lib/shdi/shell.nix" --run '
+        exec "$SHDI_MAKE" --no-print-directory -s -C "$YHWH_RUNTIME_ROOT/lib/shdi" \
+            BUILD="$SHDI_BUILD_DIRECTORY" SHDI_RASTER=1 program'); then
+        if [ "$build_only" = true ]; then printf '%s\n' "$program"; exit 0; fi
+        exec "$program" "--client=$client" "$@"
+    fi
+fi
+if [ "$goal" = check ]; then
+    exec "$SHDI_MAKE" --no-print-directory -C "$root/lib/shdi" BUILD="$SHDI_BUILD_DIRECTORY" check
+fi
+program=$("$SHDI_MAKE" --no-print-directory -s -C "$root/lib/shdi" BUILD="$SHDI_BUILD_DIRECTORY" program)
+if [ "$build_only" = true ]; then printf '%s\n' "$program"; exit 0; fi
+exec "$program" "--client=$client" "$@"

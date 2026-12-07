@@ -28,6 +28,8 @@ const { elevated, firstRoot } = require('./exodus.cjs');
 const { pictures, setPicture, resetPicture } = require('./avatars.cjs');
 const { ghosttyAppearance } = require('./terminal-appearance.cjs');
 const { createModeSongs } = require('./mode-songs.cjs');
+const { createGrepJobs } = require('../../lib/grep-search.mjs');
+const grep = require('./grep.cjs');
 const { songs } = require('../../lib/levels.cjs');
 const { desktopRecording } = require('../../lib/desktop-recording.cjs');
 const connectBinnamon = require('./binnamon.cjs');
@@ -67,8 +69,9 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
   const modeSongs = createModeSongs(state => send('song:state', state));
   const configOptions = three ? { variant: 'three' } : {};
   const verses = require('../../lib/verses.cjs').createVerseStore({ stateDirectory: profile });
-  let host, samuel = false, loaded = false, quitting = false;
+  let host, samuel = false, loaded = false, quitting = false, quitAttempt;
   const focuses = new Map();
+  const grepJobs = createGrepJobs();
   let windowSession, activeTab;
   let tabOrder = [];
   let nativeTabs = new Set();
@@ -95,6 +98,35 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     if (message.type === 'exit') forgetTerminal(message.id, focuses.get(terminals.get(message.id)));
     if (!external) send('terminal', message);
     else if (message.type === 'error') send('error', message.message);
+  }
+  function hasTerminalTasks() {
+    if (!terminals.size) return false;
+    if (!host?.connected) return true;
+    const requestId = randomUUID();
+    return new Promise(resolve => {
+      const timer = setTimeout(() => finish(true), 2000);
+      function finish(active) {
+        clearTimeout(timer);
+        host.off('message', receive);
+        resolve(active);
+      }
+      function receive(message) {
+        if (message.type === 'activity' && message.requestId === requestId) finish(message.active !== false);
+      }
+      host.on('message', receive);
+      host.send({ type: 'activity', requestId }, error => { if (error) finish(true); });
+    });
+  }
+  function confirmAndQuit() {
+    if (quitting) return true;
+    quitAttempt ??= (async () => {
+      if (await hasTerminalTasks() && !await platform.confirmQuit()) return false;
+      await platform.prepareClose?.();
+      quitting = true;
+      platform.close();
+      return true;
+    })().finally(() => { quitAttempt = null; });
+    return quitAttempt;
   }
   const pendingOpens = [];
   const configCache = new Map();
@@ -416,6 +448,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     host.on('error', error => send('terminal', { type: 'error', message: error.message }));
     host.on('exit', code => { if (!quitting) send('terminal', { type: 'error', message: ui("terminal-process-exited-restart-the-app-to-start", code) }); });
     host.on('message', async message => {
+      if (message.type === 'activity') return;
       const focus = focuses.get(terminals.get(message.id));
       if (systemTerminals?.receive(message)) return;
       terminalEvent(message);
@@ -506,6 +539,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       return prefixes;
     });
     handle('focus:close', id => {
+      grepJobs.cancelTab(id);
       const focus = focuses.get(id); focus?.watcher?.close(); clearTimeout(focus?.watchTimer); focuses.delete(id);
       focus?.anchor?.close();
       publishTabs();
@@ -585,12 +619,19 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       const entries = await worlds.list({ cwd, worldName, worldRoot }, config.values.show_hidden === 'true');
       return { cwd, samuel, entries, config };
     });
-    handle('directory:list', async (id, directory) => {
+    handle('directory:list', async (id, directory, { hidden } = {}) => {
       const focus = focuses.get(id); if (!focus) throw new Error('Closed tab.');
       const cwd = worlds.directory(focus, directory);
       const config = await configFor(cwd);
-      return worlds.list({ ...focus, cwd }, config.values.show_hidden === 'true');
+      return worlds.list({ ...focus, cwd }, hidden === true || config.values.show_hidden === 'true');
     });
+    handle('grep:search', request => {
+      const focus = focuses.get(request?.tabId);
+      if (!focus) throw new Error('That tab has closed.');
+      const { id, cwd, worldRoot, worldName } = focus;
+      return grepJobs.start(request.id, id, signal => grep.search({ cwd, worldRoot, worldName }, request, signal));
+    });
+    handle('grep:cancel', grepJobs.cancel);
     handle('chat', () => { throw new Error('Choose Eternal from the terminal pane menu to start a conversation.'); });
     handle('file:read', async filename => {
       const logical = path.resolve(filename);
@@ -606,7 +647,12 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     handle('path:stat', async filename => { const absolute = path.resolve(filename); const stat = await fs.stat(await sourcePath(absolute)); return { path: absolute, directory: stat.isDirectory() }; });
     handle('file:save', async (filename, ...args) => files.save(await destination(filename), ...args));
     handle('file:create', async (filename, directory) => files.create(await destination(filename), directory));
-    handle('file:move', async (source, target) => files.move(await sourcePath(source), await destination(target)));
+    handle('file:move', async (source, target, { rename } = {}) => {
+      const physical = await sourcePath(source);
+      if (!rename) return files.move(physical, await destination(target));
+      if (path.dirname(path.resolve(source)) !== path.dirname(path.resolve(target))) throw new Error('Each name must stay in its current folder.');
+      return files.move(physical, path.join(path.dirname(physical), path.basename(target)), { rename: true });
+    });
     handle('file:copy', async (source, target) => { target = await destination(target); await fs.cp(await sourcePath(source), target, { recursive: true, errorOnExist: true, force: false }); return target; });
     handle('file:trash', filename => sourcePath(filename).then(value => require('../../lib/trash.cjs').trash(value, target => shell.trashItem(target))));
     handle('file:external', async filename => {
@@ -690,7 +736,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       await shell.openExternal(pieceOfferingDraft(path.basename(filename)));
       return filename;
     });
-    handle('window:close', () => { quitting = true; return platform.close(); });
+    handle('window:close', confirmAndQuit);
   }
 
   function open(opening) {
@@ -704,7 +750,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
 
   function quit(closeFocus = false) {
     if (quitting || !loaded) return true;
-    send('command', binnamon && closeFocus ? 'close-tab' : 'quit');
+    if (!quitAttempt) send('command', binnamon && closeFocus ? 'close-tab' : 'quit');
     return false;
   }
 
@@ -713,6 +759,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     binnamon?.stop();
     systemTerminals?.stop();
     modeSongs.stop();
+    grepJobs.cancelAll();
     windowSession?.close();
     windowSession = undefined;
     for (const focus of focuses.values()) {
@@ -722,5 +769,9 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
     if (host?.connected) host.disconnect();
   }
 
-  return { start, open, request, terminal, quit, stop, resetBinnamon() { systemTerminals?.layout(); return binnamon?.reset(); } };
+  return { start, open, request, terminal, quit, stop, resetBinnamon() {
+    grepJobs.cancelAll();
+    systemTerminals?.layout();
+    return binnamon?.reset();
+  } };
 };

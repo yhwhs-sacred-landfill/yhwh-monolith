@@ -219,6 +219,7 @@ static const Screen *fixed_canvas(ShdiRecorder *record, const Screen *source)
     for (int line = 0; line < rows; line++)
         memcpy(canvas->cells + line * canvas->cols, source->cells + line * source->cols,
                (size_t)cols * sizeof *canvas->cells);
+    canvas->navigation_grid = source->navigation_grid;
     canvas->cursor = source->cursor && source->cursor_x < cols && source->cursor_y < rows;
     canvas->cursor_x = source->cursor_x;
     canvas->cursor_y = source->cursor_y;

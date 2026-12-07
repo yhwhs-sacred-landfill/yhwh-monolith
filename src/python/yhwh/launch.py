@@ -14,7 +14,7 @@ from ._version import __version__
 
 
 PREFIX = Path(__file__).resolve().parent / "prefix"
-PYTHON_COMMANDS = {"shaddai", "el-shaddai", "yhwh-tty", "shaddai-fonts", "review"}
+COMMANDS_WITHOUT_NODE = {"shaddai", "el-shaddai", "yhwh-tty", "shdi", "yhwh-shdi", "shaddai-fonts", "review"}
 
 
 def runtime_directory():
@@ -31,7 +31,6 @@ def environment():
     env["PATH"] = os.pathsep.join(dict.fromkeys(filter(None, search)))
     env.setdefault("YHWH_HOME", str(PREFIX))
     env.setdefault("YHWH_PYTHON", sys.executable)
-    env.setdefault("SHADDAI_PYTHON", sys.executable)
     if "YHWH_ELECTRON" not in env and (electron := shutil.which("electron", path=env["PATH"])):
         env["YHWH_ELECTRON"] = electron
     modules = runtime_directory() / "node_modules"
@@ -45,7 +44,7 @@ def main():
         sys.exit("YHWH's command-line and terminal interfaces require a Unix host.")
     command = Path(sys.argv[0]).name
     env = environment()
-    if command not in PYTHON_COMMANDS:
+    if command not in COMMANDS_WITHOUT_NODE:
         node = env.get("YHWH_NODE", "node")
         if not shutil.which(node, path=env["PATH"]):
             sys.exit("Install Node.js 24.15+ or 22.22.2+ on its LTS line, or install yhwh[node]. Set YHWH_NODE to its executable or add it to PATH.")

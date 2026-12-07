@@ -3,8 +3,8 @@
 - Start with readable files and an editor, no vault or required narrative. Interface/editor/terminal default to 16/18/15px and remain configurable.
 - The quiet grey “Need Some Help?” button opens the God and Man views of the desktop’s mounted sources. The mobile equivalent opens Files and backups.
 - Settings use categories, switches, sliders, and bounded numbers; rc remains the advanced escape hatch. Preserve directory scope and handwritten rc.
-- A single click opens a file or unfolds and selects a folder in place. A second consecutive click or Enter enters the folder. The chevron toggles expansion, and modified clicks select rows. Use the Files toolbar to switch between list and icon view. Keep filters, scroll positions, and views per tab.
-- Alt+O focuses the file location field. A focused shell receives Ctrl+L directly. Explicit terminal actions focus the terminal when they reveal it.
+- On desktop, click to select a file or folder. Double-click or press Enter to open it. Ctrl/Cmd+click toggles an item, and Shift+click selects a range. Use the chevron to toggle folder expansion. Use the Files toolbar to switch between list and icon view. Keep filters, scroll positions, and views per tab.
+- Alt+O expands Files and focuses its location field. A focused shell receives Ctrl+L directly. Explicit terminal actions focus the terminal when they reveal it.
 - A shell launch inherits the caller’s directory. Launchers use **Settings → Files & editor → Default directory**. Desktop defaults to the user’s home. Mobile defaults to its storage root.
 - Ctrl+H/J/K/L move within app panes and Alt+H/J/K/L move between panes. Add Shift to Alt+H/J/K/L to move an open divider in that direction. Hold the shortcut to repeat it. **Settings → Hotkeys** edits shortcuts. **Pane sizing** sets the step in pixels on desktop and character cells in Shaddai.
 - Use clear tool labels and restrained Unix-style marks, not decorative platform symbols. Keep the first screen quiet.
@@ -16,15 +16,16 @@
 - Reading shows one definition per line and labels scoped meanings. Each note has one headword. Kernel notes can give several unmarked meanings. A field adds a line ending in `@ [scope]` while keeping the kernel lines. **Help → Dictionary scopes** explains the shared book scopes and third-party scopes. The same guide is available at `yhwh help dict` and in Shaddai with `:dict`.
 - Background saves serialize per buffer, preserve the original newline, and flush when leaving the app or before replacing/closing documents without prompting on normal autosave. Pause on concurrent edits or errors. Never force an autosave over a changed or removed file.
 - Each app tab has a shell PTY and can start a separate Eternal PTY. Ctrl+Shift+backtick and Ctrl+backtick toggle the terminal. Ctrl or Alt with 1–9 selects a tab by position. Ctrl+Tab and Ctrl+PageUp/Down cycle app tabs. Shell CLI opens route to the owning tab. The terminal header switches among Terminal, Initial, and Eternal at the same pane height. Both PTYs can keep running in the background.
-- The workspace opens images, videos, and PDFs in read-only viewers. PDF rows use Settings → Files & editor → Open PDFs, with Preview here as the default. Ctrl+click or double-click opens PDFs externally on desktop. The viewer toolbar can open any previewed file in the system app. Audio, spreadsheets, and CSV/TSV use the system opener directly. External opens preserve the current buffer and report launch failures.
+- The workspace opens images, videos, and PDFs in read-only viewers. PDF rows use Settings → Files & editor → Open PDFs, with Preview here as the default. Use the context menu or viewer toolbar to open a previewable file in the system app. Audio, spreadsheets, and CSV/TSV use the system opener directly. External opens preserve the current buffer and report launch failures.
 - Trash actions await context-menu closure before opening confirmation, retain recoverability, and never fall back to permanent deletion. Provide full and relative path-copy actions.
 
 ## Directory shortcuts and folder actions
 
-The location field shows `.` (the working directory). Below it, `~` visits
-home, `@` visits the tab’s working bookmark, and `/` visits the root. Their
-directory names appear beneath the symbols. Path labels and tooltips use `~`
-for home. A guest’s `~` uses `/root` inside the guest. The God view uses
+The toolbar shows the working directory. Expand Files to edit the location,
+or use the **…** menu to visit home or the file view's root. The footer shows
+and opens the tab’s `@` bookmark. **Set @ here** saves the current working
+directory. Path labels and tooltips use `~` for home. A guest’s `~` uses
+`/root` inside the guest. The God view uses
 YHWH’s `/home/yhwh`. A folder view whose home is outside its root uses the
 view’s root as home. The Obsidian navigator uses the vault root as home.
 
@@ -52,7 +53,22 @@ Reopen the menu to pick up changes. Android and iOS read `.txt` actions from
 
 ## Places and names
 
-Open **Add name** from Files or the Initial. Choose **Place** to make a
+Press Ctrl+N to create and open `Nameless` in the working directory. If that
+name is taken, YHWH adds a number. On mobile, tap **New file** for the same action.
+
+Open **grep** from the left rail or the mobile menu. Choose **File contents**
+to find matching lines or **Paths** to match names and directories. Select
+items in Files to narrow the scope, or search from the working directory.
+Expand **find filters** for type, extension, size, and date comparisons.
+Paths can be searched with the filters alone. Click a matching line to open it
+in the editor. Search uses PCRE2 and offers **Stop** while it runs.
+
+Select files or folders and open **sed**, or press F2 with several selected.
+Enter a regex and replacement, then review the **Before** and **After** names.
+Click **Rename** to apply the preview. In replacements, use `&` for the entire
+match and `\1` through `\9` for capture groups.
+
+Open **Add name** from the Initial or the command palette. Choose **Place** to make a
 directory. A civilized place starts with `bin`, `lib`, and `etc`. An
 anarchic place starts empty. A custom place records its architecture in
 `.arch`.

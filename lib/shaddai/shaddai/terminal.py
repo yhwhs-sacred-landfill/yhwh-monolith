@@ -9,6 +9,7 @@ import pty
 import re
 import signal
 from shlex import quote
+import subprocess
 from tempfile import TemporaryDirectory
 from pathlib import Path
 import termios
@@ -24,6 +25,35 @@ from prompt_toolkit.mouse_events import MouseButton, MouseEventType, MouseModifi
 
 def quote_fish(value):
     return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def running_tasks(shells):
+    shell_pids = set()
+    for shell in shells:
+        if shell.exited or shell.pid is None:
+            continue
+        if shell.program:
+            return True
+        shell_pids.add(str(shell.pid))
+        try:
+            foreground = os.tcgetpgrp(shell.fd)
+            if foreground > 0 and foreground != shell.pid:
+                return True
+        except OSError:
+            pass
+    if not shell_pids:
+        return False
+    try:
+        # An idle shell can still have background jobs on its PTY.
+        processes = subprocess.run(["ps", "-A", "-o", "ppid=", "-o", "stat="],
+                                   check=True, capture_output=True, text=True, timeout=0.5)
+        for row in processes.stdout.splitlines():
+            parent, state = row.split()
+            if parent in shell_pids and not state.startswith("Z"):
+                return True
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return True
+    return False
 
 
 class TerminalScreen:

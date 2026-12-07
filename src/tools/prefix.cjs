@@ -195,7 +195,7 @@ async function withLock(scope, action) {
 }
 
 const sharedRecord = 'var/lib/yhwh/prefix-install.json';
-const ttyFiles = /^(?:bin\/(?:el-shaddai|shaddai(?:-console|-fonts)?|yhwh-tty)|lib\/yhwh\/(?:path|session)|usr\/share\/man\/man1\/shaddai\.1|etc\/(?:nsh\.json|dictionary\.md)|etc\/default\/(?:defaults|panel-keys|unix-basics|workspace-settings)\.json)$|^(?:etc\/(?:chat|shaddai|shell|keys)|lib\/shaddai\/shaddai)\//;
+const ttyFiles = /^(?:bin\/(?:el-shaddai|shaddai(?:-console|-fonts)?|shdi|yhwh-(?:tty|shdi))|lib\/yhwh\/(?:path|session)|usr\/share\/man\/man1\/shaddai\.1|etc\/(?:nsh\.json|dictionary\.md))$|^(?:etc\/(?:chat|default|shaddai|shell|keys)|lib\/(?:bash|zsh|shdi)|lib\/shaddai\/shaddai|share\/yhwh)\//;
 const excluded = new Set(['.DS_Store', '.venv', '__pycache__', '.pytest_cache', '.gradle', '.kotlin']);
 
 function include(source) {
@@ -213,10 +213,12 @@ async function sharedSources(ttyOnly) {
     } else if (!ttyOnly || ttyFiles.test(relative)) files.set(relative, source);
   }
   for (const directory of ['bin', 'etc', 'lib', 'share', 'usr/share/man']) await leaves(directory);
-  const consoleHelper = path.join(root, 'lib/shaddai/build/shaddai-console');
-  if (await stat(consoleHelper)) files.set('bin/shaddai-console', consoleHelper);
-  const consolePixels = path.join(root, 'lib/shaddai/build/shaddai-pixels.so');
-  if (await stat(consolePixels)) files.set('lib/shaddai/shaddai/shaddai-pixels.so', consolePixels);
+  const workspace = spawnSync(path.join(root, 'lib/shdi/launch'), ['shdi', '--build-native'], {
+    cwd: root, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8',
+  });
+  if (workspace.error) throw workspace.error;
+  if (workspace.status !== 0) throw new Error('Native terminal workspace build failed.');
+  files.set('lib/shdi/workspace', workspace.stdout.trim());
   if (!ttyOnly) {
     // Keep the source layout that the launchers and the shared renderer use.
     for (const filename of profilePictures) files.set(filename, path.join(root, filename));

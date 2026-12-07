@@ -1,0 +1,43 @@
+.ribbon .ribbon-file-tool { font: 600 .75rem ui-monospace, monospace; }
+.file-tool {
+  background: var(--write-paper);
+  color: var(--write-ink);
+  --line: var(--write-line);
+  --muted: var(--write-muted);
+  --panel: var(--write-toolbar);
+  --text: var(--write-ink);
+  --purple: var(--write-link);
+  --purple-bg: var(--write-match);
+  container-type: inline-size;
+}
+.file-tool-sheet { width: min(100%, 48rem); margin-inline: auto; padding: clamp(12px, 4cqi, 36px); }
+.file-tool-header { display: flex; align-items: center; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.file-tool-header h2 { flex: 1; margin: 0; font: 600 1.25rem ui-monospace, monospace; }
+.file-tool-header button { color: var(--muted); font-size: .875rem; min-height: 34px; }
+.file-tool-header [data-close-file-tool] { min-width: 34px; font-size: 1.25rem; padding: 0; }
+.file-tool-content { padding-block: 14px; font-size: .875rem; }
+.file-tool-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.file-tool-fields label, .grep-pattern label { display: grid; gap: 3px; min-width: 0; color: var(--muted); }
+.file-tool label > :is(select, input:not([type="checkbox"])) { color: var(--text); max-width: 100%; width: 100%; }
+.file-tool input[type="checkbox"] { accent-color: var(--purple); }
+.file-tool-options { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 16px; margin-block: 10px; }
+.file-tool-options label { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.file-tool-options code { font-size: .8125rem; }
+.grep-pattern { display: flex; align-items: end; gap: 8px; margin-top: 12px; }
+.grep-pattern label { flex: 1; }
+.grep-pattern input { font-family: ui-monospace, monospace; }
+.grep-pattern button { min-height: 37px; }
+.grep-find { border-block: 1px solid var(--line); padding-block: 8px; }
+.grep-find summary { cursor: pointer; color: var(--muted); }
+.grep-find .file-tool-fields { margin-block: 10px 4px; }
+.file-tool-status { color: var(--muted); margin: 12px 0 7px; overflow-wrap: anywhere; }
+.file-tool-status:empty { display: none; }
+.grep-results { list-style: none; margin: 0; padding: 0; }
+.grep-results li { border-bottom: 1px solid var(--line); }
+.grep-results button { display: grid; gap: 3px; width: 100%; padding: 8px 6px; text-align: start; }
+.grep-results button:hover { background: var(--panel); }
+.grep-results strong { color: var(--purple); font-weight: 500; overflow-wrap: anywhere; }
+.grep-results code { white-space: pre-wrap; overflow-wrap: anywhere; }
+@container (max-width: 350px) {
+  .file-tool-fields { grid-template-columns: minmax(0, 1fr); }
+}

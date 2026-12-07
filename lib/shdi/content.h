@@ -45,6 +45,7 @@ void shdi_content_render(struct shdi_content *, int width, int height,
 void shdi_wadi_render(int width, int height, void *context, shdi_content_text);
 unsigned shdi_content_unread(const struct shdi_content *);
 bool shdi_content_playing(const struct shdi_content *);
+bool shdi_content_video_finished(const struct shdi_content *);
 bool shdi_content_paused(const struct shdi_content *);
 bool shdi_content_fullscreen(const struct shdi_content *);
 double shdi_content_progress(const struct shdi_content *);

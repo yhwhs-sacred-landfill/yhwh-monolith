@@ -12,7 +12,7 @@ const thingTypes = [
   ['custom', 'Custom type'],
 ];
 
-export function namesUI({ modal, call, active, escape, open, resolveDirectory, within, mobile, notice }) {
+export function namesUI({ modal, call, active, escape, open, resolveDirectory, displayDirectory, within, mobile, notice }) {
   const options = types => types.map(([id, label]) => `<option value="${id}">${label}</option>`).join('');
   const report = (form, message = '') => {
     form.querySelector('[role="alert"]').textContent = message;
@@ -23,8 +23,25 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
     await open(result, tab);
     return result.path;
   }
+  async function createNameless() {
+    const tab = active(), directory = tab.cwd;
+    const existing = new Set(tab.entries.map(entry => entry.name));
+    for (let number = 0; ; number++) {
+      const name = number ? `Nameless ${number}` : 'Nameless';
+      if (existing.has(name)) continue;
+      let result;
+      try { result = await call('name:create', tab.id, { directory, kind: 'thing', type: 'plain', name }); }
+      catch (error) {
+        if (error.code === 'EEXIST' || /\bEEXIST:|A file with that name already exists\.$/.test(error.message)) continue;
+        throw error;
+      }
+      await open(result, tab, { keepDirectory: true, keepDraft: true });
+      return result.path;
+    }
+  }
   function add({ directory, kind = 'thing', type: initialType, agent = 'codex' } = {}) {
     const tab = active(), here = directory || tab.cwd;
+    const label = path => displayDirectory(path, tab);
     const dialog = modal(initialType && kind === 'place' ? 'Add place' : 'Add name', `<form class="names-form">
       <label class="field"><span>Add a</span><select name="kind"><option value="thing">Thing</option><option value="place">Place</option></select></label>
       <label class="field"><span data-type-label>Type</span><select name="type"></select></label>
@@ -33,7 +50,7 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
       <label class="field"><span>Name</span><input name="name" required autofocus autocomplete="off"></label>
       <label class="field" data-skill hidden><span>When to use this skill</span><input name="description" maxlength="1024" autocomplete="off"></label>
       <label class="field" data-agent hidden><span>Agent</span><select name="agent"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
-      <label class="field"><span data-directory-label>In directory</span><input name="directory" list="name-places" value="${escape(here)}" required autocomplete="off"></label>
+      <label class="field"><span data-directory-label>In directory</span><input name="directory" list="name-places" value="${escape(label(here))}" required autocomplete="off"></label>
       <datalist id="name-places"></datalist>
       <p class="muted" data-description></p>
       <p role="alert"></p>
@@ -41,7 +58,7 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
     </form>`);
     const form = dialog.querySelector('form'), fields = form.elements;
     const create = form.querySelector('[type="submit"]');
-    let prefixes = [], suggested = here;
+    let prefixes = [], suggested = label(here);
     function describe() {
       const place = fields.kind.value === 'place', type = fields.type.value;
       const custom = type === 'custom', library = !place && type === 'lib';
@@ -56,8 +73,8 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
       form.querySelector('[data-directory-label]').textContent = named ? 'In place' : 'In directory';
       const best = named && !directory
         ? prefixes.filter(prefix => within(here, prefix)).sort((a, b) => b.length - a.length)[0] || here : here;
-      if (fields.directory.value === suggested) fields.directory.value = best;
-      suggested = best;
+      if (fields.directory.value === suggested) fields.directory.value = label(best);
+      suggested = label(best);
       form.querySelector('[data-description]').textContent = ({
         none: 'An ordinary directory.',
         civ: 'A directory with bin, lib and etc. Enable it from Places.',
@@ -88,7 +105,7 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
     call('prefix:list', tab.id).then(directories => {
       if (!form.isConnected || !dialog.open) return;
       prefixes = directories;
-      form.querySelector('datalist').replaceChildren(...directories.map(path => new Option(path, path)));
+      form.querySelector('datalist').replaceChildren(...directories.map(path => new Option(label(path), label(path))));
       describe();
     }).catch(() => {});
     form.querySelector('[data-cancel]').onclick = () => dialog.close();
@@ -117,6 +134,7 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
 
   async function places() {
     const tab = active();
+    const label = path => escape(displayDirectory(path, tab));
     const prefixes = await call('prefix:list', tab.id);
     if (active() !== tab) return;
     const dialog = modal('Places', `<form class="names-form">
@@ -129,16 +147,16 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
         <button type="button" data-browse="lib" title="Importable files">lib</button>
         <button type="button" data-browse="etc" title="Text files">etc</button>
       </nav>
-      <label class="field"><span>Civilized place</span><input name="directory" value="${escape(tab.cwd)}" required autocomplete="off"></label>
+      <label class="field"><span>Civilized place</span><input name="directory" value="${label(tab.cwd)}" required autocomplete="off"></label>
       <p role="alert"></p>
       <div class="dialog-actions"><button type="button" data-add-place>Add place</button><button type="submit" class="primary">Enable</button></div>
     </form>`);
     const form = dialog.querySelector('form'), list = form.querySelector('.place-list');
     function render(directories) {
       list.innerHTML = directories.length ? directories.map((path, index) => `<div class="place-row">
-        <code title="${escape(path)}">${escape(path)}</code>
-        <button type="button" data-open-place="${index}" aria-label="Open ${escape(path)}">Open</button>
-        <button type="button" data-disable-place="${index}" aria-label="Disable ${escape(path)}">Disable</button>
+        <code title="${label(path)}">${label(path)}</code>
+        <button type="button" data-open-place="${index}" aria-label="Open ${label(path)}">Open</button>
+        <button type="button" data-disable-place="${index}" aria-label="Disable ${label(path)}">Disable</button>
       </div>`).join('') : '<p class="muted">No enabled places.</p>';
       for (const button of list.querySelectorAll('[data-open-place]')) button.onclick = async () => {
         try {
@@ -198,7 +216,7 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
       const matches = items.filter(item => item.name.toLocaleLowerCase().includes(query)).slice(0, 100);
       list.innerHTML = matches.map((item, index) => `<div class="place-row">
         <button type="button" data-open-name="${index}">${escape(item.name)}${item.directory ? '/' : ''}</button>
-        <code title="${escape(item.path)}">${escape(item.path)}</code>
+        <code title="${escape(displayDirectory(item.path, tab))}">${escape(displayDirectory(item.path, tab))}</code>
       </div>`).join('') || '<p class="muted">No matching names.</p>';
       for (const button of list.querySelectorAll('[data-open-name]')) button.onclick = async () => {
         try {
@@ -210,5 +228,5 @@ export function namesUI({ modal, call, active, escape, open, resolveDirectory, w
     if (form.isConnected && dialog.open) { search.oninput = render; render(); }
   }
 
-  return { add, create, places, browse };
+  return { add, create, createNameless, places, browse };
 }

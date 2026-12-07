@@ -5,12 +5,11 @@ NODE ?= node
 PYTHON ?= python3
 CFLAGS ?= -O2 -Wall -Wextra
 PIP = "$(PYTHON)" -m pip
-TEST_PYTHON = $(or $(SHADDAI_PYTHON),$(wildcard .venv/bin/python),$(PYTHON))
 LAUNCHER := ../../bin/shaddai
 
 export PREFIX DESTDIR
 
-.PHONY: run deps python-develop develop build check install uninstall clean dist twine push-test pull-test push-prod pull-prod
+.PHONY: run deps python-develop develop build check legacy-build install uninstall clean dist twine push-test pull-test push-prod pull-prod
 
 run:
 	$(LAUNCHER) $(ARGS)
@@ -27,10 +26,16 @@ endif
 python-develop:
 	$(PIP) install -e .
 
-build: build/shaddai-console
+build:
+	+@MAKE="$(MAKE)" ../../lib/shdi/launch shaddai --build-native
+
+check:
+	+@MAKE="$(MAKE)" ../../lib/shdi/launch shaddai --check-native
+
+legacy-build: build/shaddai-console
 
 ifeq ($(shell uname -s),Linux)
-build: build/shaddai-pixels.so
+legacy-build: build/shaddai-pixels.so
 
 build/shaddai-pixels.so: shaddai/pixels.c shaddai/kms.c shaddai/drm_uapi.h
 	mkdir -p build
@@ -45,13 +50,6 @@ build/shaddai-console: console.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o "$$temporary" "$<" $(LDLIBS); \
 	mv -f "$$temporary" "$@"
 
-check: build
-	$(LAUNCHER) --doctor
-	PYTHONPATH=. "$(TEST_PYTHON)" -m unittest discover -s tests -v
-
-ifeq ($(shell uname -s),Linux)
-install develop: build
-endif
 install develop uninstall:
 	$(NODE) ../../src/tools/prefix.cjs $@ '' tty
 

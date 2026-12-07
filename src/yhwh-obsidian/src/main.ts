@@ -396,12 +396,19 @@ export default class YHWH extends Plugin {
     }
   }
   async newFile() {
-    const name = await prompt(this.app, ui("new-file"), ui("filename-including-extension"), ui("untitled-md"));
-    if (name === null) return;
-    const path = resolvePath(this.folder, name);
-    if (!name.trim() || !path) throw new Error(ui("enter-a-filename-"));
-    const file = await this.app.vault.create(path, '');
-    await this.open(file, true);
+    const { vault } = this.app, folder = this.folder;
+    for (let suffix = 0; ; suffix++) {
+      const path = resolvePath(folder, suffix ? `Nameless ${suffix}.md` : 'Nameless.md');
+      if (vault.getAbstractFileByPath(path)) continue;
+      let file: TFile;
+      try { file = await vault.create(path, ''); }
+      catch (error) {
+        if (await vault.adapter.exists(path)) continue;
+        throw error;
+      }
+      await this.open(file, true);
+      return;
+    }
   }
   async newFolder() {
     const name = await prompt(this.app, ui("new-folder"), ui("folder-name"));

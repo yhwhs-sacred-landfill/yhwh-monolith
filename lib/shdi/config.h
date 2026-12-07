@@ -27,6 +27,8 @@ struct ShdiConfig {
 bool shdi_config_load(struct ShdiConfig *config, const char *root, const char *cwd);
 void shdi_config_free(struct ShdiConfig *config);
 const char *shdi_config_value(const struct ShdiConfig *config, const char *name);
+bool shdi_config_bool(const struct ShdiConfig *config, const char *name, bool fallback);
+int shdi_config_integer(const struct ShdiConfig *config, const char *name, int fallback, int min, int max);
 
 const struct ShdiBinding *shdi_binding_entry(const struct ShdiConfig *config,
                                              const char *combo, const char *scope);

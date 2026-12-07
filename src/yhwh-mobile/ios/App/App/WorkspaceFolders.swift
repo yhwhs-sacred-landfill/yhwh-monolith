@@ -28,7 +28,7 @@ final class WorkspaceFolders: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
     private var saved: [String: Folder]?
     private var scopedURLs: [String: URL] = [:]
     private var pickerCall: CAPPluginCall?
-    private let metadataKeys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+    private let metadataKeys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey, .contentAccessDateKey]
     private var bookmarksFile: URL {
         files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("yhwh-folder-bookmarks.json")
@@ -203,7 +203,9 @@ final class WorkspaceFolders: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDeleg
         let values = try url.resourceValues(forKeys: metadataKeys)
         return [
             "name": url.lastPathComponent, "type": values.isDirectory == true ? "directory" : "file",
-            "size": values.fileSize ?? 0, "mtime": (values.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000
+            "size": values.fileSize ?? 0, "mtime": (values.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000,
+            "ctime": (values.creationDate?.timeIntervalSince1970 ?? 0) * 1000,
+            "atime": (values.contentAccessDate?.timeIntervalSince1970 ?? 0) * 1000
         ]
     }
 

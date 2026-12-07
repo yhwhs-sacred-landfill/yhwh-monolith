@@ -14,6 +14,7 @@ import unittest
 
 
 LAUNCHER = Path(__file__).resolve().parents[3] / "bin" / "shdi"
+SHADDAI = LAUNCHER.with_name("shaddai")
 ROWS, COLUMNS = 32, 112
 CSI = re.compile(r"\x1b\[([0-?]*)([ -/]*)([@-~])")
 
@@ -49,7 +50,7 @@ def screen_from_output(output):
 
 
 class Terminal:
-    def __init__(self, root, startup=""):
+    def __init__(self, root, startup="", launcher=LAUNCHER):
         self.output = bytearray()
         home = root / "home"
         home.mkdir()
@@ -62,7 +63,7 @@ class Terminal:
         if not self.pid:
             termios.tcsetwinsize(0, (ROWS, COLUMNS))
             os.chdir(workspace)
-            os.execve(LAUNCHER, [LAUNCHER], {
+            os.execve(launcher, [launcher], {
                 **os.environ,
                 "HOME": str(home),
                 "TERM": "xterm-256color",
@@ -133,10 +134,10 @@ def terminal_row(rows):
 
 
 class WorkspaceKeys(unittest.TestCase):
-    def launch(self, startup=""):
+    def launch(self, startup="", launcher=LAUNCHER):
         directory = TemporaryDirectory(prefix="shdi-test.")
         self.addCleanup(directory.cleanup)
-        terminal = Terminal(Path(directory.name), startup)
+        terminal = Terminal(Path(directory.name), startup, launcher)
         self.addCleanup(terminal.close)
         terminal.wait_for(lambda rows: shows(rows, "alpha-note.md") and "logos" in rows[-1])
         return terminal
@@ -184,6 +185,36 @@ class WorkspaceKeys(unittest.TestCase):
         terminal.send(b"\x1b[F revised\x13")  # End, type, and Ctrl+S.
         terminal.wait_for(lambda rows: shows(rows, "Saved alpha-note.md"))
         self.assertEqual((terminal.workspace / "alpha-note.md").read_text(), "# Alpha revised\n")
+        terminal.finish()
+
+    def test_shaddai_vim_and_pane_program_share_shell_config(self):
+        terminal = self.launch("yhwh_shell=bash\nmarker() { printf 'native pane result\\n'; }\n", SHADDAI)
+        terminal.wait_for(lambda rows: "Shaddai" in rows[0])
+        terminal.send(b"\x1bx")
+        terminal.wait_for(lambda rows: shows(rows, "Run a shell command"))
+        terminal.send(b"marker\r")
+        terminal.wait_for(lambda rows: shows(rows, "native pane result"))
+        terminal.send(b"\r:op\t")
+        terminal.wait_for(lambda rows: shows(rows, "open"))
+        terminal.send(b" alpha\t\r")
+        terminal.wait_for(lambda rows: shows(rows, "# Alpha"))
+        terminal.send(b"A revised\x1b")
+        terminal.wait_for(lambda rows: shows(rows, "Alpha revised") and shows(rows, "Vim normal"))
+        terminal.send(b":w\r")
+        terminal.wait_for(lambda rows: shows(rows, "Saved alpha-note.md"))
+        self.assertEqual((terminal.workspace / "alpha-note.md").read_text(), "# Alpha revised\n")
+        terminal.finish()
+
+    def test_shaddai_shell_opens_a_path_with_spaces_in_the_running_workspace(self):
+        terminal = self.launch("yhwh_shell=bash\nPS1='native-prompt> '\n", SHADDAI)
+        (terminal.workspace / "another note.md").write_text("# Opened in the workspace\n")
+        terminal.send(b"\x1bOS")
+        terminal.wait_for(lambda rows: shows(rows, "native-prompt> "))
+        terminal.send(b"shaddai -- 'another note.md'; printf '\\n%s%s\\n' native- finished\r")
+        terminal.wait_for(lambda rows: shows(rows, "# Opened in the workspace") and any(
+            "native-finished" in row and shows(rows[index + 1:], "native-prompt>")
+            for index, row in enumerate(rows)
+        ))
         terminal.finish()
 
     @unittest.skipIf(os.environ.get("SHDI_CHECK_PRESENTATION", "text") == "text", "FreeType is optional")

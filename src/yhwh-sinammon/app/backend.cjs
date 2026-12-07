@@ -28,6 +28,7 @@ const session = createSession({
   choose: (...args) => native('choose', ...args),
   chooseSave: (...args) => native('save', ...args),
   setFocusShape: layout => native('focusShape', layout),
+  confirmQuit: () => native('confirmQuit'),
   close: () => send({ type: 'close' }),
 }, { interfaceName: 'sinammon', profile: process.env.SINAMMON_PROFILE, mediaURL: (...args) => native('media', ...args) });
 

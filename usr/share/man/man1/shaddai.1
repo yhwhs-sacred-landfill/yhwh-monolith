@@ -8,7 +8,8 @@ shaddai \- YHWH's terminal workspace
 .B shaddai play
 .BI -- " file ..."
 .SH DESCRIPTION
-Open Files, an editor, and a shell in the current terminal.
+Open Files, an editor, and a shell with Shaddai's navigation grid and pane chrome.
+Shaddai and shdi use the same native C workspace.
 On an active Linux virtual console, use DRM/KMS graphics when available.
 Use
 .B --text
@@ -26,10 +27,15 @@ A red dot at the lower left marks recording. MP4 files go to the Videos director
 Recording needs FFmpeg with PulseAudio input. The shortcut needs a terminal
 or console keymap that reports the full chord.
 .PP
-Integrated Bash loads
+The workspace and integrated Bash source
 .I ~/.bashrc
 and
 .I ~/.bshrc
-before the workspace shell profile.
+before the workspace shell profiles.
+Set
+.B YHWH_RC
+or pass
+.B --rc FILE
+to source an additional shared Bash startup file.
 .SH SEE ALSO
 .BR yhwh (1)

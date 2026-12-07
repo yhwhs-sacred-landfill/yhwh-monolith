@@ -4,7 +4,7 @@ import { HOME, normalize } from './bridge.mjs';
 const encode = bytes => { let result = ''; for (let i = 0; i < bytes.length; i += 8192) result += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(result); };
 const missing = error => ['ENOENT', 'OS-PLUG-FILE-0008'].includes(error.code) || /(?:does not exist|not found|ENOENT)/i.test(error.message);
 const sharedStorage = 'android-shared-storage';
-const statResult = result => ({ directory: result.type === 'directory', size: result.size, modified: result.mtime });
+const statResult = result => ({ directory: result.type === 'directory', size: result.size, modified: result.mtime, created: result.ctime || undefined, accessed: result.atime || undefined });
 const child = (root, name) => (root === '/' ? '' : root) + '/' + name;
 
 export function createStorage(platform, { android, folders, filesystem = Filesystem } = {}) {

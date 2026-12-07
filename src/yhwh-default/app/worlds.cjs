@@ -42,10 +42,14 @@ async function list(focus, hidden) {
   }
   return [...entries.values()].sort((a,b) => Number(b.directory)-Number(a.directory) || a.name.localeCompare(b.name));
 }
+function searchRoots(focus) {
+  if (!focus.worldRoot) return [];
+  return focus.worldName === 'folder' ? [focus.worldRoot] : [focus.worldRoot, shared];
+}
 async function books(name) {
   if (!['sinai', 'horeb'].includes(name)) throw new Error('Unknown library.');
   const filename = path.join(mount, name === 'sinai' ? 'sinai/mnt/sinai/README.md' : 'roots/mnt/horeb/READWE.md');
   const source = await fs.readFile(filename, 'utf8');
   return { filename, items: parseBooks(source) };
 }
-module.exports = { enter, conversation, directory, physical, list, books };
+module.exports = { enter, conversation, directory, physical, list, searchRoots, books };

@@ -157,11 +157,15 @@ size_t input_decode(const char *bytes, size_t length, bool allow_escape, Input *
     if (first == 27 && length >= 2 && (bytes[1] == '[' || bytes[1] == 'O')) {
         used = 2;
         if (length > 2 && bytes[1] == '[' && bytes[2] == '[') {
-            if (length < 4)
-                return 0;
-            if (bytes[3] >= 'A' && bytes[3] <= 'E')
-                snprintf(input->name, sizeof input->name, "f%d", bytes[3] - 'A' + 1);
-            used = 4;
+            if (length < 4) {
+                if (!allow_escape) return 0;
+                used = 1;
+                set_code(input, 27, false);
+            } else {
+                if (bytes[3] >= 'A' && bytes[3] <= 'E')
+                    snprintf(input->name, sizeof input->name, "f%d", bytes[3] - 'A' + 1);
+                used = 4;
+            }
         } else {
             while (used < length && used < sizeof input->bytes &&
                    ((unsigned char)bytes[used] < 0x40 || (unsigned char)bytes[used] > 0x7e))

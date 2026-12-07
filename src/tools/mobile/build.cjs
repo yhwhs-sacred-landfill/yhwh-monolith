@@ -9,10 +9,11 @@ async function build(directory) {
   const menu = path.join(root, 'etc/folder-menu');
   const names = (await fs.readdir(menu, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.endsWith('.txt') && !entry.name.startsWith('.')).map(entry => entry.name);
   const actions = await Promise.all(names.map(async name => [name, await fs.readFile(path.join(menu, name), 'utf8')]));
-  const result = await esbuild.build({ absWorkingDir: root, define: {
+  // The PCRE2 loader imports node:module only when running outside a WebView.
+  const result = await esbuild.build({ external: ['node:module'], absWorkingDir: root, define: {
     YHWH_BUILTIN_KEYS: JSON.stringify(keys.map(({ filename, ...binding }) => binding)),
     YHWH_BUILTIN_FOLDER_ACTIONS: JSON.stringify(Object.fromEntries(actions)),
-  }, entryPoints: { mobile: 'src/yhwh-mobile/src/entry.js' }, bundle: true, splitting: true,
+  }, entryPoints: { mobile: 'src/yhwh-mobile/src/entry.js', 'grep-worker': 'src/yhwh-mobile/src/grep-worker.mjs' }, bundle: true, splitting: true,
     format: 'esm', outdir: ui, write: false, sourcemap: true, target: ['chrome110', 'safari16'], metafile: true, loader: { '.md': 'text', '.png': 'file', '.jpg': 'file', '.ttf': 'file' } });
   for (const file of result.outputFiles) {
     const stagedFile = path.join(directory, path.relative(ui, file.path));

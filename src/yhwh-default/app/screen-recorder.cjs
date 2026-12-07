@@ -188,7 +188,6 @@ function createScreenRecorder(notify) {
       }
       return stop();
     },
-    get busy() { return Boolean(current); },
   };
 }
 

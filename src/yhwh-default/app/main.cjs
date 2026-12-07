@@ -17,8 +17,15 @@ const qde = !three && process.env.QDE_MINIMAL === '1';
 const dataDirectory = three ? process.env.YHWH_THREE_DATA_DIR : process.env.YHWH_DATA_DIR;
 const profile = dataDirectory || path.join(userDirectory(), three ? 'state-three' : development ? 'state-development' : 'state');
 const entry = pathToFileURL(paths.etc('default', 'index.html')).href;
-let window, recorder;
+let window, recorder, shuttingDown = false;
 const merch = createMerchBrowser({ window: () => window, profile });
+
+function restoreWindow() {
+  if (!window || window.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
 
 const session = createSession({
   handle(name, callback) {
@@ -38,11 +45,22 @@ const session = createSession({
     const result = await dialog.showSaveDialog(window, { defaultPath: path.join(directory, name) });
     return result.canceled ? null : result.filePath;
   },
-  async close() {
+  async confirmQuit() {
+    restoreWindow();
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'warning',
+      message: ui("quit-yhwh"),
+      detail: ui("quit-running-terminal"),
+      buttons: [ui("cancel"), ui("quit-yhwh-button")],
+      defaultId: 0, cancelId: 0,
+    });
+    return response === 1;
+  },
+  async prepareClose() {
     try { await recorder.finish(); }
     catch (error) { dialog.showErrorBox('Screen recording', error.message); }
-    window.close();
   },
+  close: () => app.quit(),
   setFocusShape(layout) {
     const [width, height] = window.getContentSize();
     window.setShape(binnamonWindowShape(layout, width, height));
@@ -64,11 +82,17 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', (_event, argv, cwd) => {
     session.request(argv, cwd).then(opening => {
-      if (!opening.externalTerminal) { window?.show(); window?.focus(); }
+      if (!opening.externalTerminal) restoreWindow();
       session.open(opening);
     }).catch(error => window?.webContents.send('error', error.message));
   });
-  app.on('open-file', (event, filename) => { event.preventDefault(); session.open({ path: filename }); });
+  app.on('activate', restoreWindow);
+  app.on('open-file', (event, filename) => { event.preventDefault(); restoreWindow(); session.open({ path: filename }); });
+  app.on('before-quit', event => {
+    if (session.quit()) { shuttingDown = true; return; }
+    event.preventDefault();
+    restoreWindow();
+  });
   app.whenReady().then(launch).catch(error => { dialog.showErrorBox(ui("yhwh-could-not-start"), error.stack || error.message); app.quit(); });
 }
 app.on('will-quit', session.stop);
@@ -81,7 +105,8 @@ async function launch() {
   for (const type of ['write', 'resize']) {
     ipcMain.on(`terminal:${type}`, (event, message) => { if (event.senderFrame.url === entry) session.terminal(type, message); });
   }
-  Menu.setApplicationMenu(null);
+  Menu.setApplicationMenu(process.platform === 'darwin'
+    ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]) : null);
   const icon = paths.share('assets', development ? 'icon-development.png' : 'icon.png');
   app.dock?.setIcon(icon);
   const { maximized, ...geometry } = require('../../../etc/default/window.json');
@@ -101,16 +126,12 @@ async function launch() {
     }
   });
   window.webContents.on('render-process-gone', () => session.resetBinnamon());
-  let quitting = false;
-  window.on('close', event => { if (!session.quit(!quitting)) event.preventDefault(); });
-  app.on('before-quit', event => {
-    if (!session.quit()) return event.preventDefault();
-    quitting = true;
-    if (recorder.busy) {
-      event.preventDefault();
-      recorder.finish().catch(error => dialog.showErrorBox('Screen recording', error.message)).finally(() => app.quit());
-    }
+  window.on('close', event => {
+    if (shuttingDown) return;
+    event.preventDefault();
+    if (binnamon && !session.quit(true)) return;
+    window.minimize();
   });
-  window.on('closed', () => { merch.close(); app.quit(); });
+  window.on('closed', () => { merch.close(); window = null; });
   await window.loadURL(entry);
 }

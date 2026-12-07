@@ -31,8 +31,11 @@ typedef struct ShdiTerminal ShdiTerminal;
 
 /* All coordinates are zero-based. Colors are 0xRRGGBB or -1 for the theme. */
 ShdiTerminal *shdi_terminal_open(const char *directory, const char *shell, int rows, int cols);
+ShdiTerminal *shdi_terminal_open_with_history(const char *directory, const char *shell,
+                                             int rows, int cols, int scrollback);
 ShdiTerminal *shdi_terminal_open_program(const char *directory, char *const argv[], int rows, int cols);
 void shdi_terminal_close(ShdiTerminal *terminal);
+bool shdi_terminal_has_tasks(ShdiTerminal *terminal);
 int shdi_terminal_fd(const ShdiTerminal *terminal);
 int shdi_terminal_rows(const ShdiTerminal *terminal);
 int shdi_terminal_cols(const ShdiTerminal *terminal);
@@ -40,6 +43,8 @@ bool shdi_terminal_resize(ShdiTerminal *terminal, int rows, int cols);
 
 /* Read returns 1 after consuming output, 0 when idle, and -1 when the PTY closes. */
 int shdi_terminal_read(ShdiTerminal *terminal);
+/* A cleanly exited pane program that entered the alternate screen. */
+bool shdi_terminal_program_finished(ShdiTerminal *terminal);
 bool shdi_terminal_write(ShdiTerminal *terminal, const void *data, size_t length);
 bool shdi_terminal_wants_write(const ShdiTerminal *terminal);
 bool shdi_terminal_flush(ShdiTerminal *terminal);

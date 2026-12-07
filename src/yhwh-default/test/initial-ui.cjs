@@ -89,7 +89,7 @@ const os=require('node:os');
       const windowSize = await win.evaluate(win => win.getSize());
       await win.evaluate(win => win.setSize(940, 760));
       await page.waitForFunction(() => matchMedia('(max-width: 1000px)').matches);
-      await files.locator('#location').focus();
+      await files.locator('#file-list').focus();
       const narrowWidth = (await files.boundingBox()).width;
       await page.keyboard.press('Alt+Shift+l');
       assert.equal((await files.boundingBox()).width, narrowWidth + 24);

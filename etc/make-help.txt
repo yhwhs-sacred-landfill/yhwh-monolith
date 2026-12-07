@@ -23,7 +23,6 @@ make ten-is-time-install  Build and install Ten Is Time on an adb-connected Andr
 make ten-is-time-check    Run Ten Is Time alarm tests and Android lint
 make run             Open the built default interface
 make tty             Open the Shaddai terminal workspace (OPEN=PATH, F1 for help)
-make tty-check       Run the Shaddai terminal tests
 make shdi            Open the native C terminal workspace (OPEN=PATH)
 make shdi-build      Build shdi and its available pixel backends
 make shdi-check      Test shdi in an isolated pseudo-terminal
@@ -46,9 +45,8 @@ make push-test       Build and upload the Python packages to TestPyPI with Twine
 make push-prod       Build and upload the Python packages to PyPI with Twine
 make company         Open the preserved company/review rehearsal app
 make tty             Open Shaddai in a terminal (OPEN=PATH)
-make tty-deps        Set up Shaddai’s Python dependencies
-make tty-build       Build the Shaddai console diagnostic
-make tty-check       Test Shaddai in a PTY
+make tty-build       Build the shared C terminal workspace
+make tty-check       Test both native terminal clients
 make world           Build the Sinai root at /mnt/sinai
 make chroot          Enter Sinai
 make clean           Remove temporary build outputs

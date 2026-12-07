@@ -90,13 +90,61 @@ static void terminal_shell(const char *directory)
     static const char input[] = "printf '@%s@\\n' \"$PWD\"\r";
     ShdiTerminal *terminal = shdi_terminal_open(directory, "bash", 10, 80);
     assert(terminal);
-    wait_for_text(terminal, L"both-rc-files");
+    wait_for_text(terminal, L"both-rc-files-profile-shared:shaddai:42");
     assert(shdi_terminal_chdir(terminal, "/"));
     for (int attempt = 0; attempt < 100 && strcmp(shdi_terminal_cwd(terminal), "/") != 0; ++attempt)
         drain(terminal);
     assert(strcmp(shdi_terminal_cwd(terminal), "/") == 0);
     assert(shdi_terminal_write(terminal, input, sizeof(input) - 1));
     wait_for_text(terminal, L"@/@");
+    shdi_terminal_close(terminal);
+}
+
+static void terminal_program_exit(const char *directory)
+{
+    char *program[] = {"sh", "-c", "printf '\\033[?1049hFULLSCREEN\\033[?1049l'", NULL};
+    ShdiTerminal *terminal = shdi_terminal_open_program(directory, program, 4, 30);
+    assert(terminal);
+    const struct timespec delay = { .tv_nsec = 10000000 };
+    bool finished = false;
+    for (int attempt = 0; attempt < 100 && !finished; ++attempt) {
+        drain(terminal);
+        finished = shdi_terminal_program_finished(terminal);
+        if (!finished) nanosleep(&delay, NULL);
+    }
+    assert(finished);
+    shdi_terminal_close(terminal);
+
+    program[2] = "printf 'ordinary output'";
+    terminal = shdi_terminal_open_program(directory, program, 4, 30);
+    assert(terminal);
+    wait_for_text(terminal, L"ordinary output");
+    assert(!shdi_terminal_program_finished(terminal));
+    shdi_terminal_close(terminal);
+}
+
+static void terminal_tasks(const char *directory)
+{
+    ShdiTerminal *terminal = shdi_terminal_open(directory, "/bin/sh", 10, 80);
+    assert(terminal);
+    wait_for_text(terminal, L"SHELL-STARTING");
+    assert(!shdi_terminal_has_tasks(terminal));
+    wait_for_text(terminal, L"$ ");
+    assert(!shdi_terminal_has_tasks(terminal));
+
+    const char background[] = "sleep 30 & printf 'background-%s\\n' ready\r";
+    assert(shdi_terminal_write(terminal, background, sizeof(background) - 1));
+    wait_for_text(terminal, L"background-ready");
+    assert(shdi_terminal_has_tasks(terminal));
+
+    const char foreground[] = "kill \"$!\"; wait \"$!\"; printf 'foreground-%s\\n' ready; sleep 30\r";
+    assert(shdi_terminal_write(terminal, foreground, sizeof(foreground) - 1));
+    wait_for_text(terminal, L"foreground-ready");
+    assert(shdi_terminal_has_tasks(terminal));
+    assert(shdi_terminal_write(terminal, "\003", 1));
+    for (int attempt = 0; attempt < 100 && shdi_terminal_has_tasks(terminal); ++attempt)
+        drain(terminal);
+    assert(!shdi_terminal_has_tasks(terminal));
     shdi_terminal_close(terminal);
 }
 
@@ -108,6 +156,10 @@ int main(int argc, char **argv)
         terminal_screen(argv[2]);
     else if (!strcmp(argv[1], "shell"))
         terminal_shell(argv[2]);
+    else if (!strcmp(argv[1], "program-exit"))
+        terminal_program_exit(argv[2]);
+    else if (!strcmp(argv[1], "tasks"))
+        terminal_tasks(argv[2]);
     else
         abort();
 }

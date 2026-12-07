@@ -89,6 +89,7 @@ struct shdi_content {
     struct track *tracks;
     size_t letter_count, track_count, mode_track_count;
     bool developer, catalog, dirty, pending, full_video, cuneiform, mail_settings, music_only;
+    bool video_finished;
     time_t blocked_at;
     enum shdi_content_view view, previous;
     enum repeat_mode repeat;
@@ -972,6 +973,7 @@ static bool start_player(struct shdi_content *content, const char *path, int tra
     player->fd = pair[0];
     player->track = track;
     player->video = video;
+    content->video_finished = false;
     player->start = player->position = at;
     snprintf(content->status, sizeof content->status, "%s",
              track >= 0 ? content->tracks[track].label : use(strrchr(path, '/') ? strrchr(path, '/') + 1 : path, ""));
@@ -1106,6 +1108,11 @@ bool shdi_content_playing(const struct shdi_content *content)
     return content && content->player.pid > 0;
 }
 
+bool shdi_content_video_finished(const struct shdi_content *content)
+{
+    return content && content->video_finished;
+}
+
 bool shdi_content_paused(const struct shdi_content *content)
 {
     return content && content->player.paused;
@@ -1165,6 +1172,7 @@ bool shdi_content_tick(struct shdi_content *content)
     if (finished == player->pid) {
         int track = player->track;
         bool video = player->video;
+        content->video_finished = video && WIFEXITED(status) && WEXITSTATUS(status) == 0;
         player->pid = 0;
         stop_player(player);
         if (WIFEXITED(status) && !WEXITSTATUS(status) && track >= 0 && !video) {
@@ -1940,7 +1948,7 @@ static const struct welcome_button {
 } welcome_buttons[] = {
     {"Talk to YHWH", "eternal"},
     {"Open a file  Ctrl+O", "open-file"},
-    {"Add name  Ctrl+N", "add-name"}
+    {"New file  Ctrl+N", "new-file"}
 };
 
 static bool welcome_button_pos(const struct shdi_content *content, int index, int *row, int *col)

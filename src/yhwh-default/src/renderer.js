@@ -35,6 +35,7 @@ import { installFileDrag } from './file-drag.js';
 import { installTabDrag, tabDestination } from './tab-drag.js';
 import { fileIcons } from './file-icons.js';
 import { namesUI } from './names.js';
+import { applyRenames, checkRenames } from './sed-renames.mjs';
 import { showWorkspaceDialog } from './preview-dialog.js';
 import { mountChat } from './chat.js';
 import { createMerch } from './merch.js';
@@ -54,6 +55,9 @@ import { mountBinnamon } from './binnamon.js';
 import { primarySender, inboxLetter, emailLetters, previewMail, attachmentsFor, addressLetter, citationFor, recordMailUse, nextUseLetter, recordUseDelivery } from '../../lib/inbox.cjs';
 import mailAttachments from '../../lib/mode-mail-images.mjs';
 import { createProfiles } from './profiles.js';
+import { showGrep } from './grep-panel.js';
+import { showSed } from './sed-panel.js';
+import './file-tools.css';
 
 const bridge = window.yhwh;
 const interfaceZoomLevels = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -236,14 +240,19 @@ function pathSuffix(filename, base) {
 function pathSpelling(filename, tab) {
   const root = tab.worldRoot || tab.systemRoot;
   if (filename === root) return '/';
+  const spelling = homeRelativePath(filename, tab);
+  if (spelling !== filename) return spelling;
+  const folderRoot = tab.worldRoot;
+  return folderRoot && withinPath(filename, folderRoot)
+    ? '/' + pathSuffix(filename, folderRoot) : filename;
+}
+function homeRelativePath(filename, tab) {
   const home = homeDirectory(tab);
   if (withinPath(filename, home)) {
     const suffix = pathSuffix(filename, home);
     return suffix ? '~/' + suffix : '~';
   }
-  const folderRoot = tab.worldRoot;
-  return folderRoot && withinPath(filename, folderRoot)
-    ? '/' + pathSuffix(filename, folderRoot) : filename;
+  return filename;
 }
 function displayPath(filename, tab = active()) {
   const spelling = pathSpelling(filename, tab);
@@ -706,25 +715,27 @@ function renderFiles() {
     renderedFileRows = html;
     if (path) (list.querySelector(`[data-path="${CSS.escape(path)}"] [${attribute}]`) || list).focus({ preventScroll: true });
   }
-  $('#file-count').textContent = `${tab.entries.length} items${tab.selected.size ? ` · ${tab.selected.size} selected` : ''}`;
+  renderFileSelection(tab);
   const hiddenFiles = tab.config.values.show_hidden === 'true';
   const hiddenToggle = $('#files [data-command="toggle-hidden"]');
   hiddenToggle.setAttribute('aria-pressed', String(hiddenFiles));
   hiddenToggle.innerHTML = fileIcons[hiddenFiles ? 'visible' : 'hidden'];
-  renderShellDirectories(tab);
+  renderBookmark(tab);
   renderLocation(tab);
   $('#shell-state').textContent = ui("-files");
 }
 function renderLocation(tab) {
-  const directory = displayPath(tab.cwd, tab);
   const spelling = pathSpelling(tab.cwd, tab);
-  const editable = spelling === tab.cwd && spelling !== directory ? '.' : spelling;
   const location = $('#location');
-  if (document.activeElement !== location || location.dataset.current !== editable) location.value = editable;
-  location.dataset.current = editable;
-  location.title = directory;
-  location.setAttribute('aria-description', directory);
-  $('#location-label').textContent = promptPath(tab.cwd, tab);
+  if (document.activeElement !== location || location.dataset.current !== spelling) location.value = spelling;
+  location.dataset.current = spelling;
+  location.title = spelling;
+  location.setAttribute('aria-description', spelling);
+  $('#location-label').textContent = spelling;
+  const label = $('#files-cwd');
+  label.textContent = promptPath(tab.cwd, tab);
+  label.title = spelling;
+  $('#files [data-command="expand-files"]').setAttribute('aria-pressed', String(paneLayout(tab).filesExpanded));
 }
 function fileRow(tab, entry, depth = 0) {
   const folder = entry.parent ? undefined : tab.folders.get(entry.path);
@@ -734,7 +745,7 @@ function fileRow(tab, entry, depth = 0) {
   const control = entry.directory && !entry.parent
     ? `${icons ? `<span class="file-icon icon-tile-glyph">${fileIcons.folder}</span>` : ''}<button type="button" class="file-icon" data-expand-folder draggable="false" aria-label="Toggle contents of ${escape(entry.name)}" aria-expanded="${expanded}">${icon}</button>`
     : `<span class="file-icon">${icon}</span>`;
-  let row = ui("template-2", entry.directory ? 'directory' : '', entry.parent ? 'parent-row' : '', tab.selected.has(entry.path) ? 'selected' : '', tab.selected.has(entry.path), escape(entry.path), entry.directory, !!entry.parent, escape(entry.parent ? ui('parent-directory') : displayPath(entry.path, tab)), control, escape(entry.name), entry.directory ? 'Directory' : humanSize(entry.size), '');
+  let row = ui("template-2", entry.directory ? 'directory' : '', entry.parent ? 'parent-row' : '', '', false, escape(entry.path), entry.directory, !!entry.parent, escape(entry.parent ? ui('parent-directory') : displayPath(entry.path, tab)), control, escape(entry.name), entry.directory ? 'Directory' : humanSize(entry.size), '');
   if (boot.interface === 'mobile' && !entry.parent) {
     row = row.replace(/<\/[^>]+>$/, match => `<button type="button" draggable="false" data-row-menu aria-label="Actions for ${escape(entry.name)}">${fileIcons.more}</button>${match}`);
   }
@@ -770,6 +781,7 @@ async function toggleFolder(row, expand) {
     group.innerHTML = folder.entries.map(entry => fileRow(tab, entry, Number(row.dataset.depth) + 1)).join('') || '<small class="empty-folder">Empty directory</small>';
     row.after(group);
   }
+  renderFileSelection(tab);
 }
 function setFilesView(view) {
   active().filesView = view;
@@ -981,8 +993,7 @@ async function toggleMaximizedTerminal() {
     return;
   }
   movePanel('terminal', 'bottom');
-  layout.documentExpanded = false;
-  layout.terminalExpanded = true;
+  layout.expanded = 'terminal';
   await revealTerminal(tab, layout);
 }
 
@@ -1017,7 +1028,7 @@ function update() {
     element.hidden = item !== tab || view !== id;
     if (element.hidden) element.querySelector('.song-video-view video')?.pause();
   }
-  for (const button of document.querySelectorAll('.ribbon [data-command]')) button.setAttribute('aria-pressed', String(button.dataset.command === ({ document: 'focus-document', margins: 'margins', inbox: 'inbox' })[view]));
+  for (const button of document.querySelectorAll('.ribbon [data-command]')) button.setAttribute('aria-pressed', String(button.dataset.command === ({ document: 'focus-document', margins: 'margins', inbox: 'inbox', grep: 'grep', sed: 'sed' })[view]));
   $('#navigation-area').hidden = !layout.showFiles;
   const terminalPanel = $('#terminal-panel');
   const terminalWasHidden = terminalPanel.hidden;
@@ -1233,7 +1244,8 @@ async function navigate(directory, tab = active(), history = true, focusFiles = 
   if (!state || !tabs.includes(tab)) return;
   Object.assign(tab, state); tab.selected.clear(); tab.filesFilter = ''; tab.filesScroll = 0;
   const session = tab.terminals.find(item => item.id === tab.terminalId); if (session) session.cwd = tab.cwd;
-  if (focusFiles && tab.entries.length) tab.selected.add(tab.entries[0].path);
+  tab.fileCursor = focusFiles ? tab.entries[0]?.path : undefined;
+  tab.fileSelectionAnchor = undefined;
   if (history && tab.history[tab.historyIndex] !== tab.cwd) { tab.history.splice(tab.historyIndex + 1); tab.history.push(tab.cwd); tab.historyIndex = tab.history.length - 1; }
   if (tab.id === activeId) {
     $('#file-filter').value = ''; update();
@@ -1260,15 +1272,15 @@ function homeDirectory(tab) {
   if (tab.worldName === 'yhwh') return join(root, 'home/yhwh');
   return tab.worldRoot && !withinPath(boot.home, root) ? root : boot.home;
 }
-function renderShellDirectories(tab) {
-  const root = tab.worldRoot || tab.systemRoot;
-  for (const [command, directory, symbol] of [['home', homeDirectory(tab), '~'], ['anchor-directory', tab.anchor, '@'], ['root-directory', root, '/']]) {
-    const button = $(`.directory-shortcuts [data-command="${command}"]`);
-    const name = boot.platform === 'win32' ? basename(directory) : directory.split('/').filter(Boolean).at(-1) || directory;
-    button.querySelector('small').textContent = name;
-    button.title = directory;
-    button.setAttribute('aria-description', symbol);
-  }
+function renderBookmark(tab) {
+  const button = $('.directory-footer [data-command="anchor-directory"]');
+  const spelling = pathSpelling(tab.anchor, tab);
+  button.querySelector('small').textContent = paneLayout(tab).filesExpanded ? spelling : clipPath(spelling);
+  button.title = spelling;
+  button.setAttribute('aria-description', button.title);
+  const set = $('.directory-footer [data-command="anchor-here"]');
+  set.disabled = tab.anchor === tab.cwd;
+  set.title = `Set @ to ${pathSpelling(tab.cwd, tab)}`;
 }
 async function confirmAnchor(tab, directory) {
   return tab.config.values.ask_at !== 'true' || directory === tab.anchor ||
@@ -1359,7 +1371,6 @@ async function openFile(filename, tab = active(), options = {}) {
     && (!previous || previous.mode === 'reading');
   tab.file = file; tab.dirty = false; tab.autosaveError = null;
   if (filenameParent === tab.cwd) tab.config = file.config;
-  tab.selected = new Set([file.path]);
   tab.document.dataset.filename = file.path;
   tab.document.dataset.language = file.language;
   tab.document.dataset.mode = file.mode;
@@ -1550,20 +1561,25 @@ function closeStripTab(id) {
 }
 const names = namesUI({
   modal, call, active, escape, notice, within: (directory, root) => withinPath(directory, root),
+  displayDirectory: homeRelativePath,
   mobile: () => boot.interface === 'mobile',
   resolveDirectory(value, tab) {
     if (value === '~') return homeDirectory(tab);
     if (value.startsWith('~/')) return join(homeDirectory(tab), value.slice(2));
     return join(tab.cwd, value);
   },
-  async open(result, tab, { keepDirectory } = {}) {
+  async open(result, tab, { keepDirectory, keepDraft } = {}) {
     if (!tabs.includes(tab)) return;
     if (tab.worldRoot && !withinPath(result.path, tab.worldRoot)) {
       tab = await newTab(result.directory ? result.path : parent(result.path));
     }
     if (result.directory) return navigateFiles(result.path, tab);
     await refresh(tab);
-    await openFile(result.path, tab, { edit: true, keepDirectory });
+    if (keepDraft) {
+      await flushAutosave(tab);
+      if (tab.dirty && tab !== active()) return;
+    }
+    await openFile(result.path, tab, { edit: true, keepDirectory, newTab: keepDraft && tab.dirty && tab === active() });
   },
 });
 function selectedDirectory(tab) {
@@ -1585,23 +1601,28 @@ async function openFolderView(directory) {
 }
 function directoryActions() {
   const trigger = $('#files [data-command="directory-actions"]');
-  showDirectoryMenu('Shell directory actions', ['cwd-set', 'anchor-set', 'root-set', 'shell-directory-help'].map(id => [
-    commands.get(id).name, () => run(id),
-  ]), { trigger });
+  const tab = active();
+  const directories = [
+    [`Home · ${pathSpelling(homeDirectory(tab), tab)}`, 'home'],
+    ['Root · /', 'root-directory'],
+  ];
+  const actions = ['location', 'cwd-set', 'anchor-set', 'root-set', 'refresh', 'shell-directory-help'];
+  showDirectoryMenu('Directory actions', [...directories, ...actions.map(id => [commands.get(id).name, id])]
+    .map(([label, id]) => [label, () => run(id)]), { trigger });
 }
 function shellDirectoryHelp() {
   const tab = active();
   const directories = [
-    ['.', 'Current directory. Change it with cd or the Files location field.', tab.cwd],
-    ['~', 'Home directory. The ~ shortcut opens it.', homeDirectory(tab)],
-    ['@', 'Working bookmark for this tab. Use the Files menu to set it.', tab.anchor],
+    ['.', 'Current directory. Change it with cd or the expanded Files location field.', tab.cwd],
+    ['~', 'Home directory. Open it from directory actions.', homeDirectory(tab)],
+    ['@', 'Working bookmark for this tab. Choose Set @ here in Files to update it.', tab.anchor],
     ['/', 'Root of this view. Use Open folder as / to open a folder view in a new tab.', tab.worldRoot || tab.systemRoot],
   ];
   const mobile = boot.interface === 'mobile';
   const note = mobile ? 'The Initial runs pipes, commands, and scripts in the folders you can access in Files.'
     : 'The terminal runs under your operating-system account. You can also choose the Initial from the Terminal menu.';
   const dialog = modal('Shell directories', `<dl class="shell-directory-help">${directories.map(([symbol, label, directory]) =>
-    `<dt><code>${symbol}</code> ${escape(label)}</dt><dd><code>${escape(symbol === '.' ? displayPath(directory, tab) : basename(directory))}</code></dd>`).join('')}</dl>
+    `<dt><code>${symbol}</code> ${escape(label)}</dt><dd><code>${escape(pathSpelling(directory, tab))}</code></dd>`).join('')}</dl>
     <p>${escape(note)}</p><button type="button" data-open-shell>Open shell</button>`);
   dialog.querySelector('[data-open-shell]').onclick = () => {
     dialog.close();
@@ -1623,7 +1644,52 @@ const withinPath = (value, root) => value === root || value?.startsWith(boot.pla
   : root.replace(/\/$/, '') + '/');
 const moveRoots = paths => [...new Set(paths)].filter(filename => !paths.some(other => other !== filename && withinPath(filename, other)));
 let movingFiles = false, moveFinished = Promise.resolve();
-async function moveItems(items) {
+async function remapMovedTabs(items, rename = false) {
+  const remap = value => {
+    const item = items.find(({ source }) => withinPath(value, source));
+    return item ? item.destination + value.slice(item.source.length) : value;
+  };
+  for (const tab of tabs) {
+    const selected = new Set([...tab.selected].map(remap));
+    const cursor = remap(tab.fileCursor), selectionAnchor = remap(tab.fileSelectionAnchor);
+    tab.history = tab.history.map(remap);
+    tab.folders = new Map([...tab.folders].map(([filename, folder]) => [remap(filename), folder]));
+    const nextCwd = remap(tab.cwd);
+    const cwdMoved = nextCwd !== tab.cwd;
+    for (const session of tab.terminals) session.cwd = remap(session.cwd);
+    if (cwdMoved) {
+      try { await navigate(nextCwd, tab, false); }
+      catch (error) { if (!rename) throw error; notice(error.message); }
+    }
+    if (rename || !cwdMoved) {
+      tab.selected = selected;
+      tab.fileCursor = cursor;
+      tab.fileSelectionAnchor = selectionAnchor;
+    }
+    const nextAnchor = remap(tab.anchor);
+    if (rename && nextAnchor !== tab.anchor) {
+      try { tab.anchor = await call('@-set', tab.id, nextAnchor); }
+      catch (error) { notice(error.message); }
+    }
+    const filename = remap(tab.file?.path);
+    if (filename === tab.file?.path) continue;
+    tab.file.path = filename;
+    tab.file.name = basename(filename);
+    tab.document.dataset.filename = filename;
+    try {
+      const updated = await call('file:read', filename);
+      tab.file.linkPath = updated.linkPath;
+      // Keep a stale version stale if an external edit preceded the move.
+      if (updated.content === tab.file.content) tab.file.modified = updated.modified;
+      tab.file.mime = updated.mime;
+      if (tab.editor) await changeDocumentLanguage(tab, tab.file.languageSelection, updated.language);
+    } catch (error) {
+      if (!rename) throw error;
+      notice(error.message);
+    }
+  }
+}
+async function moveItems(items, { rename = false, tab: sourceTab = active() } = {}) {
   if (movingFiles) throw new Error('Wait for the current move to finish.');
   items = items.filter(item => item.source !== item.destination);
   if (!items.length) return;
@@ -1638,31 +1704,32 @@ async function moveItems(items) {
   for (const tab of affected) { tab.movingFile = true; clearTimeout(tab.autosaveTimer); }
   try {
     await Promise.all(affected.map(tab => tab.saveQueue?.catch(() => {})));
-    // Check the whole selection before moving any item. The bridge also refuses
-    // collisions at the time of each move; a failure never overwrites a file.
+    const list = directory => call('directory:list', sourceTab.id, directory, { hidden: true });
+    const move = (source, destination) => call('file:move', source, destination, rename ? { rename: true } : undefined);
+    if (rename) {
+      await checkRenames(items, { list, basename, parent, join, within: withinPath, platform: boot.platform });
+      try {
+        await applyRenames(items, { move, platform: boot.platform,
+          temporaryPath: source => join(parent(source), `.yhwh-rename-${randomUUID()}`),
+        });
+      } catch (error) {
+        if (error.recovery) {
+          await remapMovedTabs([...error.recovery].map(([source, destination]) => ({ source, destination })), true);
+        }
+        throw error;
+      }
+      await remapMovedTabs(items, true);
+      return;
+    }
+    // Check the whole selection before moving any item. The bridge continues
+    // checking for collisions at the time of each move.
     for (const { destination } of items) {
-      const entries = await call('directory:list', active().id, parent(destination));
+      const entries = await list(parent(destination));
       if (entries.some(entry => entry.name === basename(destination))) throw new Error(`A file named ${basename(destination)} already exists.`);
     }
-    for (const { source, destination } of items) {
-      await call('file:move', source, destination);
-      const remap = value => withinPath(value, source) ? destination + value.slice(source.length) : value;
-      for (const tab of tabs) {
-        tab.selected = new Set([...tab.selected].map(remap));
-        tab.history = tab.history.map(remap);
-        tab.folders = new Map([...tab.folders].map(([filename, folder]) => [remap(filename), folder]));
-        if (withinPath(tab.cwd, source)) await navigate(remap(tab.cwd), tab, false);
-        for (const session of tab.terminals) session.cwd = remap(session.cwd);
-        if (!withinPath(tab.file?.path, source)) continue;
-        const filename = remap(tab.file.path);
-        tab.file.path = filename; tab.file.name = basename(filename); tab.document.dataset.filename = filename;
-        const updated = await call('file:read', filename);
-        tab.file.linkPath = updated.linkPath;
-        // Keep a stale version stale if an external edit preceded the move.
-        if (updated.content === tab.file.content) tab.file.modified = updated.modified;
-        tab.file.mime = updated.mime;
-        if (tab.editor) await changeDocumentLanguage(tab, tab.file.languageSelection, updated.language);
-      }
+    for (const item of items) {
+      await move(item.source, item.destination);
+      await remapMovedTabs([item]);
     }
   } finally {
     movingFiles = false;
@@ -1679,7 +1746,7 @@ async function moveFile(filename) {
   const directory = await call('choose', 'directory', active().cwd);
   if (directory) await moveToDirectory([filename], directory);
 }
-function selectedPaths() { return [...active().selected].filter(filename => filename !== parent(active().cwd) && filename !== active().worldRoot); }
+function selectedPaths(tab = active()) { return [...tab.selected].filter(filename => filename !== parent(tab.cwd) && filename !== tab.worldRoot); }
 async function pasteFiles() {
   if (!clipboardFiles) return;
   if (clipboardFiles.cut) { await moveToDirectory(clipboardFiles.paths, active().cwd); clipboardFiles = null; }
@@ -1724,7 +1791,7 @@ function settings(category = 'appearance', recent) {
   const dialog = modal('Settings', `<form id="settings-form" class="settings-layout"><nav aria-label="Settings categories"><button type="button" data-category="appearance" aria-pressed="true">Appearance</button><button type="button" data-category="profiles" aria-pressed="false">Profiles</button><button type="button" data-category="files" aria-pressed="false">Files & editor</button><button type="button" data-category="hotkeys" aria-pressed="false">Hotkeys</button><button type="button" data-category="keys" aria-pressed="false">Pane sizing</button><button type="button" data-category="presence" aria-pressed="false">Presence</button><button type="button" data-category="terminal" aria-pressed="false">Terminal</button><button type="button" data-category="initial" aria-pressed="false">Initial</button><button type="button" data-category="eternal" aria-pressed="false">Eternal</button><button type="button" data-category="advanced" aria-pressed="false">Advanced</button></nav><div class="settings-content">
     <section data-section="appearance"><h3>Appearance</h3>${row('Interface size', 'Text throughout the app, in pixels.', number('ui_font_size',14,24))}${row('Editor size', 'Give your words some room.', number('font_size',12,36))}${boot.nativeTerminal ? '' : row('Terminal size', 'Shell text, in pixels.', number('terminal_font_size',12,28))}${boot.capabilities?.terminal === false ? '' : fields('terminal')}${window.YHWH?.three ? row('Impossible surfaces', 'Brief melting type and elastic windows. Paused while typing; respects reduced motion.', `<input type="checkbox" role="switch" name="spatial_effects" ${values.spatial_effects !== 'false' && !['0','false'].includes(values.motion) ? 'checked' : ''}>`) : ''}</section>
     <section data-section="profiles" hidden></section>
-    <section data-section="files" hidden><h3>Files & editor</h3>${fields('files')}<p class="muted">Other attachments open with your system’s preferred app.</p><p class="muted">Markdown opens in Live Preview. Use Ctrl+E for Source, Ctrl+R for Reading, or choose a view from the toolbar. The language picker controls automatic syntax highlighting.</p><p class="muted">Click a folder to unfold it. Click it again or press Enter to enter it. Switch between icons and the list in the Files toolbar.</p></section>
+    <section data-section="files" hidden><h3>Files & editor</h3>${fields('files')}<p class="muted">Other attachments open with your system’s preferred app.</p><p class="muted">Markdown opens in Live Preview. Use Ctrl+E for Source, Ctrl+R for Reading, or choose a view from the toolbar. The language picker controls automatic syntax highlighting.</p><p class="muted">${mobile ? 'Tap a folder to unfold it, then tap it again to enter.' : 'Click to select. Double-click or press Enter to open. Use the chevron to unfold a folder.'} Switch between icons and the list in the Files toolbar.</p></section>
     <section data-section="presence" hidden><h3>Presence</h3>${modeSetting}${fields('presence')}<p><button type="button" data-command="narrative">Continue the walk →</button></p><details class="divine-aside"><summary>Land registry</summary>${word('landRegistry')}</details></section>
     <section data-section="hotkeys" class="hotkeys" hidden></section>
     <section data-section="keys" hidden><h3>Pane sizing</h3><p class="muted">Enter a combination such as Alt+Shift+L, or use <code>off</code> to disable it. Hotkeys saves bindings across folders. These settings can also be scoped to a directory.</p>
@@ -2079,7 +2146,7 @@ async function fileMenu(filename = active()?.file?.path, { folder = false, point
       if (stdout || stderr || code) modal(label, `<pre class="key-output">${escape(stdout || '')}${escape(stderr || '')}${code ? `\nExit ${code}` : ''}</pre>`);
     }]);
   }
-  showDirectoryMenu(basename(filename), items, { point: folder ? point : undefined });
+  showDirectoryMenu(basename(filename), items, { point });
 }
 function palette() {
   const dialog = modal(ui("commands"), ui("template-6"));
@@ -2375,6 +2442,81 @@ function showFocusView(id, options = {}) {
   tab.expanded = '';
   focusView(id);
 }
+
+function fileToolPath(value, tab) {
+  if (value === '~' || value.startsWith('~/')) return join(homeDirectory(tab), `.${value.slice(1)}`);
+  if (value === '@' || value.startsWith('@/')) return join(tab.anchor, `.${value.slice(1)}`);
+  const root = tab.worldRoot || tab.systemRoot;
+  if (value.startsWith('/') && root !== '/' && !withinPath(value, root)) return join(root, `.${value}`);
+  return join(tab.cwd, value);
+}
+
+function openFileTool(id) {
+  const tab = active();
+  if (tab.focusView === id && tab.pluginView?.id === id) return tab.pluginView.close();
+  const ribbon = $(`.ribbon [data-command="${id}"]`);
+  const mobile = boot.interface === 'mobile';
+  const previous = ['inbox', 'margins', 'chat'].includes(tab.focusView) ? tab.focusView : 'document';
+  if (mobile && matchMedia('(max-width: 799px)').matches) tab.showFiles = false;
+  if (tab.pluginView?.id === id) {
+    tab.expanded = '';
+    focusView(id);
+    return;
+  }
+  showFocusView(id, { back: () => {
+    focusView(previous);
+    if (!mobile) ribbon.focus();
+  } });
+  // Touch users can read the controls before the software keyboard opens.
+  if (!mobile) tab.pluginView.element.querySelector('[name="pattern"]')?.focus();
+}
+
+for (const id of ['grep', 'sed']) addFocusView({ id, title: id, mount(host, { close }) {
+  const tab = active();
+  host.classList.add('file-tool');
+  host.setAttribute('aria-label', id === 'grep' ? 'grep search' : 'sed rename');
+  host.innerHTML = `<div class="file-tool-sheet"><header class="file-tool-header">
+    <h2>${id}</h2><button type="button" data-select-files>Select in Files</button>
+    <button type="button" data-close-file-tool aria-label="Close ${id}">×</button>
+  </header><div class="file-tool-content"></div></div>`;
+  host.querySelector('[data-select-files]').onclick = () => {
+    if (boot.interface === 'mobile') setFileSelectionMode(true);
+    focusWorkspacePane('files').catch(error => notice(error.message));
+  };
+  host.querySelector('[data-close-file-tool]').onclick = close;
+  host.onkeydown = event => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+  const panel = host.querySelector('.file-tool-content');
+  if (id === 'sed') {
+    const sed = showSed({ panel, paths: selectedPaths(tab), basename, parent, join, within: withinPath, platform: boot.platform, notice,
+      displayPath: filename => pathSpelling(filename, tab),
+      list: directory => call('directory:list', tab.id, directory, { hidden: true }),
+      move: items => moveItems(items, { rename: true, tab }) });
+    tab.fileToolSelection = () => sed.updatePaths(selectedPaths(tab));
+    return () => { delete tab.fileToolSelection; sed.dispose(); };
+  }
+  const grep = showGrep({ panel, notice,
+    search: request => call('grep:search', request), cancel: id => call('grep:cancel', id),
+    scope: () => ({ tabId: tab.id, cwd: tab.cwd, paths: selectedPaths(tab) }),
+    displayPath: filename => pathSpelling(filename, tab),
+    resolvePath: value => fileToolPath(value, tab),
+    async open(match) {
+      if (match.directory) {
+        await navigateFiles(match.path, tab);
+        if (active() !== tab || tab.pluginView?.element !== host || tab.focusView !== 'grep') return;
+        close();
+        return focusWorkspacePane('files');
+      }
+      if (!await openFile(match.path, tab, { keepDirectory: true, edit: Boolean(match.line) })) return;
+      if (active() !== tab || tab.file?.path !== match.path || tab.focusView !== 'document') return;
+      if (!match.line || !tab.editor) return;
+      if (tab.file.mode === 'reading') changeMarkdownMode(tab, 'source');
+      const line = tab.editor.state.doc.line(Math.min(match.line, tab.editor.state.doc.lines));
+      tab.editor.dispatch({ selection: { anchor: line.from }, scrollIntoView: true });
+    } });
+  tab.fileToolSelection = grep.updateScope;
+  return () => { delete tab.fileToolSelection; grep.dispose(); };
+} });
+
 function songViewHeader(host, title, close) {
   host.innerHTML = `<header class="song-picker-header"><button type="button">← Back</button><h2>${escape(title)}</h2></header>`;
   host.querySelector('button').onclick = close;
@@ -2465,7 +2607,21 @@ async function reloadPlugins(config) {
   try { for (const [id, area] of Object.entries(JSON.parse(config.values.layout || '{}'))) movePanel(id, area); } catch (error) { notice(ui("layout-", error.message)); }
 }
 
+let quitPending = false;
+async function quit() {
+  if (quitPending) return;
+  quitPending = true;
+  try {
+    for (const tab of tabs) if (!await mayReplace(tab)) return;
+    await call('window:close');
+  } finally {
+    quitPending = false;
+  }
+}
+
 const definitions = [
+  ['grep', 'grep · Search paths or file contents', '', () => openFileTool('grep')],
+  ['sed', 'sed · Preview and rename files', '', () => openFileTool('sed')],
   ['yhwh-songs', 'YHWH songs', '', toggleSongPicker],
   ['merch-setup', 'Merch store setup', '', merch.setup],
   ['higher-help', ui('higher-power'), '', higherHelp],
@@ -2480,12 +2636,22 @@ const definitions = [
   ['edit-help-copy', ui('edit-feature-copy'), '', () => { $('#dialog').close(); return newTab().then(tab => openFile(join(boot.root, '../../etc/default/words.json'), tab)); }],
   ['leave-world', ui('return-files'), '', async () => { Object.assign(active(), await call('world:leave', active().id)); active().history = [active().cwd]; active().historyIndex = 0; $('#dialog').close(); update(); }],
   ['files-select-all', 'Select all files', '', selectAllFiles],
+  ['files-select-mode', 'Select files by touch', '', () => {
+    const tab = active();
+    const enabled = !tab.fileSelectionMode;
+    setFileSelectionMode(enabled, tab);
+    if (!enabled && tab.fileToolSelection && matchMedia('(max-width: 799px)').matches && paneLayout(tab).showFiles) toggleFiles();
+  }],
   ['files-view-icons', 'Files: Icon view', '', () => setFilesView('icons')],
   ['files-view-list', 'Files: List view', '', () => setFilesView('list')],
   ['files-copy', 'Copy files', '', () => { clipboardFiles = { paths: selectedPaths(), cut: false }; }],
   ['files-cut', 'Cut files', '', () => { clipboardFiles = { paths: selectedPaths(), cut: true }; }],
   ['files-paste', 'Paste files', '', pasteFiles],
-  ['files-rename', 'Rename selected file', '', () => renameFile(selectedPaths()[0])],
+  ['files-rename', 'Rename selected files', '', () => {
+    const paths = selectedPaths();
+    if (paths.length > 1) return openFileTool('sed');
+    if (paths.length === 1) return renameFile(paths[0]);
+  }],
   ['files-trash', 'Trash selected files', '', () => trashFiles()],
   ['new-tab', ui("new-tab"), ui("ctrl-t"), () => newTab()],
   ['close-tab', ui("close-tab"), ui("ctrl-w"), () => closeStripTab(nativeTabs.has(externalTab) ? externalTab : activeId)],
@@ -2508,7 +2674,8 @@ const definitions = [
   }],
   ['next-tab', ui("next-tab"), ui("ctrl-tab-ctrl-pagedown"), () => stepTab(1)],
   ['previous-tab', ui("previous-tab"), ui("ctrl-shift-tab-ctrl-pageup"), () => stepTab(-1)],
-  ['add-name', 'Add name', 'Ctrl+N', () => names.add()],
+  ['new-file', ui('new-file'), 'Ctrl+N', names.createNameless],
+  ['add-name', 'Add name', '', () => names.add()],
   ['places', 'Places', '', names.places],
   ...['bin', 'lib', 'etc'].map(type => [`names-${type}`, `Find names in ${type}`, '', () => names.browse(type)]),
   ['cvnt', 'cvnt · Covenant · Open a root shell', '', () => call('shell:covenant')],
@@ -2567,6 +2734,7 @@ const definitions = [
   ['shell-directory-help', 'Shell directories (~ . @ /)', '', shellDirectoryHelp],
   ['cwd-directory', '. · Current directory', '', () => navigateFiles(active().cwd)],
   ['anchor-directory', 'Go to working bookmark', '', () => goToAnchor(active())],
+  ['anchor-here', 'Set @ here', '', () => setAnchor(active(), active().cwd)],
   ['cwd-set', 'cd · Enter selected directory', '', () => navigateFiles(selectedDirectory(active()))],
   ['anchor-set', 'Set @ to selected directory', '', () => setAnchor(active(), selectedDirectory(active()))],
   ['root-set', 'Open folder as /', '', () => openFolderView(selectedDirectory(active()))],
@@ -2577,7 +2745,7 @@ const definitions = [
   ['location', 'Edit Files location', '', () => {
     const tab = active();
     const layout = paneLayout(tab);
-    layout.showFiles = true; layout.expanded = ''; update(); $('#location').focus(); $('#location').select();
+    layout.showFiles = true; layout.expanded = 'files'; update(); $('#location').focus(); $('#location').select();
   }],
   ['clear-terminal', 'Clear terminal', '', () => {
     const tab = active(), session = paneSession(tab);
@@ -2640,7 +2808,7 @@ const definitions = [
   ['upgrades', ui("coming-soon-yhwh-sync-stuff-three-dating"), '', comingSoon],
   ['modes', ui("yhwh-ness"), '', modes],
   ['edit-footer', ui("edit-status-text"), '', () => editWords(footerKey(currentLevel()))],
-  ['quit', ui("quit"), ui("ctrl-q"), async () => { for (const tab of tabs) if (!await mayReplace(tab)) return; await call('window:close'); }],
+  ['quit', ui("quit"), ui("ctrl-q"), quit],
 ];
 for (const [id, name, keys, fn] of definitions) addCommand({ id, name, keys, run: fn });
 function inlineVideoAction(video, id) {
@@ -2654,7 +2822,6 @@ for (const [id, { label }] of Object.entries(videoActions))
     const video = inlineVideo(document.activeElement);
     return video ? inlineVideoAction(video, id) : active()?.viewer?.runKeyAction?.(id);
   } });
-addCommand({ id: 'new-file', name: 'Add name', inPalette: false, run: () => names.add() });
 addCommand({ id: 'new-directory', name: 'Add place', inPalette: false, run: () => names.add({ kind: 'place' }) });
 
 const presenceKey = 'yhwh:presence:v1';
@@ -2695,7 +2862,7 @@ function updateInboxBadge() {
   $('#inbox-count').textContent = count ? ` · ${count}` : '';
 }
 const mailCommands = Object.entries({
-  files: 'open-file open-directory toggle-files expand-files focus-files files-back back forward parent location add-name mobile-shared-storage mobile-app-files mobile-open-folder mobile-import',
+  files: 'new-file open-file open-directory toggle-files expand-files focus-files files-back back forward parent location add-name mobile-shared-storage mobile-app-files mobile-open-folder mobile-import',
   editor: 'focus-editor focus-document view-mode reading-view markdown-source choose-view-mode mobile-undo mobile-redo mobile-bold mobile-link',
   save: 'save save-as',
   tabs: 'new-tab close-tab reopen-tab next-tab previous-tab move-tab-left move-tab-right tab-1 tab-2 tab-3 tab-4 tab-5 tab-6 tab-7 tab-8 tab-9 mobile-tabs',
@@ -3015,6 +3182,7 @@ bridge.on('navigation', state => {
   Object.assign(tab, state);
   if (changedDirectory) {
     tab.clickedDirectory = null;
+    tab.fileCursor = tab.fileSelectionAnchor = undefined;
     tab.selected.clear(); tab.filesFilter = ''; tab.filesScroll = 0;
     if (tab === active()) { $('#file-filter').value = ''; $('#file-list').scrollTop = 0; }
   }
@@ -3219,16 +3387,75 @@ tabStrip.addEventListener('yhwh:desktop-tab-key', event => {
   forwardedMailKeys.add(forwarded);
   target.dispatchEvent(forwarded);
 });
-let pdfClickTimer;
+function renderFileSelection(tab) {
+  const list = $('#file-list');
+  list.querySelector('#active-file-row')?.removeAttribute('id');
+  const selected = new Set();
+  let cursor;
+  for (const row of list.querySelectorAll('[data-path]')) {
+    const { path, parent } = row.dataset;
+    const marked = parent !== 'true' && tab.selected.has(path);
+    if (marked) selected.add(path);
+    const current = path === tab.fileCursor;
+    row.classList.toggle('selected', marked);
+    row.classList.toggle('file-cursor', current);
+    if (current) cursor = row;
+    if (row.getAttribute('aria-selected') !== String(marked)) row.setAttribute('aria-selected', String(marked));
+  }
+  if (cursor) {
+    cursor.id = 'active-file-row';
+    list.setAttribute('aria-activedescendant', cursor.id);
+  } else list.removeAttribute('aria-activedescendant');
+  if (tab.selected.size !== selected.size) tab.selected = selected;
+  const count = $('#file-count'), multiple = selected.size > 1;
+  count.hidden = !multiple;
+  count.textContent = multiple ? `${selected.size} selected` : '';
+  $('#files').dataset.multiSelection = String(multiple);
+  const mode = $('#files [data-command="files-select-mode"]');
+  mode.hidden = boot.interface !== 'mobile';
+  mode.title = tab.fileSelectionMode ? 'Done selecting' : 'Select files';
+  mode.setAttribute('aria-label', mode.title);
+  mode.setAttribute('aria-pressed', String(Boolean(tab.fileSelectionMode)));
+  const icon = fileIcons[tab.fileSelectionMode ? 'done' : 'select'];
+  if (mode.innerHTML !== icon) mode.innerHTML = icon;
+  tab.fileToolSelection?.();
+}
+function setFileSelectionMode(enabled, tab = active()) {
+  tab.clickedDirectory = null;
+  tab.fileSelectionMode = enabled;
+  renderFileSelection(tab);
+}
+function selectFileRow(tab, row, { toggle = false, range = false } = {}) {
+  const { path, parent } = row.dataset;
+  const anchor = tab.fileSelectionAnchor || tab.fileCursor;
+  tab.fileCursor = path;
+  if (range && anchor) {
+    const rows = [...$('#file-list').querySelectorAll('[data-path]')];
+    const first = rows.findIndex(item => item.dataset.path === anchor), last = rows.indexOf(row);
+    if (first >= 0) {
+      tab.fileSelectionAnchor = anchor;
+      tab.selected = new Set(rows.slice(Math.min(first, last), Math.max(first, last) + 1)
+        .filter(item => item.dataset.parent !== 'true').map(item => item.dataset.path));
+      renderFileSelection(tab);
+      return;
+    }
+  }
+  tab.fileSelectionAnchor = path;
+  if (!toggle) tab.selected = new Set(parent === 'true' ? [] : [path]);
+  else if (parent !== 'true') {
+    if (tab.selected.has(path)) tab.selected.delete(path);
+    else tab.selected.add(path);
+  }
+  renderFileSelection(tab);
+}
 function selectAllFiles() {
-  clearTimeout(pdfClickTimer);
   const tab = active();
   tab.clickedDirectory = null;
   const list = $('#file-list');
   const rows = list.querySelectorAll('[data-path][data-parent="false"]');
   tab.selected = new Set(Array.from(rows, row => row.dataset.path));
   if (list.contains(document.activeElement)) list.focus({ preventScroll: true });
-  renderFiles();
+  renderFileSelection(tab);
 }
 function openFileRow(row, tab = active()) {
   return row.dataset.directory === 'true' ? navigateFiles(row.dataset.path, tab)
@@ -3252,48 +3479,31 @@ async function openFileSelection(rows, tab) {
 }
 $('#file-list').onclick = event => {
   if (event.button !== 0) return;
-  clearTimeout(pdfClickTimer);
   const tab = active(), previous = tab.clickedDirectory;
   tab.clickedDirectory = null;
-  const row = event.target.closest('[data-path]'); if (!row) return;
+  const row = event.target.closest('[data-path]');
+  if (!row) {
+    tab.selected.clear();
+    tab.fileCursor = tab.fileSelectionAnchor = undefined;
+    renderFileSelection(tab);
+    return;
+  }
   if (event.target.closest('[data-expand-folder]')) { toggleFolder(row).catch(error => notice(error.message)); return; }
   if (event.target.closest('[data-row-menu]')) { fileMenu(row.dataset.path, { folder: row.dataset.directory === 'true' }).catch(error => notice(error.message)); return; }
   const { path, directory } = row.dataset;
-  const control = event.ctrlKey || event.metaKey;
-  if (control) {
-    if (tab.selected.has(path)) tab.selected.delete(path);
-    else tab.selected.add(path);
-  } else if (event.shiftKey && tab.selected.size) {
-    const rows = [...$('#file-list').querySelectorAll('[data-path]')], first = rows.findIndex(item => tab.selected.has(item.dataset.path)), last = rows.indexOf(row);
-    tab.selected = new Set(rows.slice(Math.min(first, last), Math.max(first, last) + 1).map(item => item.dataset.path));
-  } else tab.selected = new Set([path]);
-  // Keep rows in place while a folder opens or a second click arrives.
-  for (const item of $('#file-list').querySelectorAll('[data-path]')) {
-    const selected = tab.selected.has(item.dataset.path);
-    item.classList.toggle('selected', selected);
-    item.setAttribute('aria-selected', String(selected));
-  }
-  $('#file-count').textContent = `${tab.entries.length} items${tab.selected.size ? ` · ${tab.selected.size} selected` : ''}`;
-  renderedFileRows = null;
+  const toggle = event.ctrlKey || event.metaKey || tab.fileSelectionMode;
+  selectFileRow(tab, row, { toggle, range: event.shiftKey });
   $('#file-list').focus({ preventScroll: true });
-  const pdf = directory !== 'true' && boot.interface !== 'mobile' && event.pointerType !== 'touch' && /\.pdf$/i.test(path);
-  if (pdf && control) { openFile(path, tab, { external: true }).catch(error => notice(error.message)); return; }
-  if (control || event.shiftKey || event.altKey) return;
-  if (directory === 'true') {
-    if (previous === path) navigateFiles(path, tab).catch(error => notice(error.message));
-    else { tab.clickedDirectory = path; toggleFolder(row, true).catch(error => notice(error.message)); }
-  } else if (pdf) {
-    if (event.detail <= 1) pdfClickTimer = setTimeout(() => {
-      if (active() === tab && tab.selected.has(path)) openFileRow(row, tab).catch(error => notice(error.message));
-    }, 300);
-  } else if (event.detail <= 1 || event.pointerType === 'touch') openFileRow(row, tab).catch(error => notice(error.message));
+  if (toggle || event.shiftKey || event.altKey || boot.interface !== 'mobile' && event.pointerType !== 'touch') return;
+  if (directory === 'true' && previous !== path) {
+    tab.clickedDirectory = path;
+    toggleFolder(row, true).catch(error => notice(error.message));
+  } else openFileRow(row, tab).catch(error => notice(error.message));
 };
 $('#file-list').ondblclick = event => {
   if (boot.interface === 'mobile' || event.target.closest('button') || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  const row = event.target.closest('[data-directory="false"]');
-  if (!row || !/\.pdf$/i.test(row.dataset.path)) return;
-  clearTimeout(pdfClickTimer);
-  openFile(row.dataset.path, active(), { external: true }).catch(error => notice(error.message));
+  const row = event.target.closest('[data-path]');
+  if (row) openFileRow(row).catch(error => notice(error.message));
 };
 $('#file-list').onauxclick = event => {
   if (event.button !== 1) return;
@@ -3302,8 +3512,21 @@ $('#file-list').onauxclick = event => {
 };
 $('#file-list').oncontextmenu = event => {
   const row = event.target.closest('[data-path]'); if (!row || row.dataset.parent === 'true') return;
-  event.preventDefault(); active().clickedDirectory = null; active().selected = new Set([row.dataset.path]); renderFiles();
-  fileMenu(row.dataset.path, { folder: row.dataset.directory === 'true', point: { x: event.clientX, y: event.clientY } }).catch(error => notice(error.message));
+  event.preventDefault();
+  const tab = active(), point = { x: event.clientX, y: event.clientY };
+  tab.clickedDirectory = null;
+  if (!tab.selected.has(row.dataset.path)) selectFileRow(tab, row);
+  const paths = selectedPaths(tab);
+  if (paths.length > 1) {
+    const rows = [...$('#file-list').querySelectorAll('.selected')];
+    showDirectoryMenu(`${paths.length} selected`, [
+      ['Open in new tabs', () => openFileSelection(rows, tab)],
+      ['Rename…', () => run('files-rename')],
+      ['Copy', () => { clipboardFiles = { paths, cut: false }; }],
+      ['Cut', () => { clipboardFiles = { paths, cut: true }; }],
+      ['Move to Trash…', () => trashFiles(paths)],
+    ], { point });
+  } else fileMenu(row.dataset.path, { folder: row.dataset.directory === 'true', point }).catch(error => notice(error.message));
 };
 let typeAhead = '', typeTimer;
 installFileDrag({
@@ -3311,17 +3534,12 @@ installFileDrag({
   pathsFor(row) {
     const tab = active();
     tab.clickedDirectory = null;
-    if (!tab.selected.has(row.dataset.path)) tab.selected = new Set([row.dataset.path]);
-    for (const item of $('#file-list').querySelectorAll('[data-path]')) {
-      item.classList.toggle('selected', tab.selected.has(item.dataset.path));
-      item.setAttribute('aria-selected', String(tab.selected.has(item.dataset.path)));
-    }
-    renderedFileRows = null;
+    if (!tab.selected.has(row.dataset.path)) selectFileRow(tab, row);
     return selectedPaths();
   },
 });
 function iconRowStep(rows, current, direction) {
-  if (current < 0) return rows[0];
+  if (current < 0) return rows[1] || rows[0];
   const origin = rows[current].getBoundingClientRect();
   const center = origin.left + origin.width / 2;
   let best, height = Infinity, distance = Infinity;
@@ -3336,25 +3554,35 @@ function iconRowStep(rows, current, direction) {
   return best;
 }
 function handleFilesKey(event, target) {
-  if (event.ctrlKey || event.metaKey || event.altKey) return;
   const rows = [...$('#file-list').querySelectorAll('[data-path]')], tab = active();
-  const current = rows.findIndex(row => tab.selected.has(row.dataset.path));
+  let current = rows.findIndex(row => row.dataset.path === tab.fileCursor);
+  if (current < 0) current = rows.findIndex(row => tab.selected.has(row.dataset.path));
   const row = target?.closest('[data-path]') || rows[current];
+  if ((event.ctrlKey || event.metaKey) && event.key === ' ' && !event.altKey && row) {
+    selectFileRow(tab, row, { toggle: true });
+    return true;
+  }
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
   const icons = tab.filesView === 'icons';
   const vertical = ['ArrowDown', 'ArrowUp'].includes(event.key);
   let action, selection;
-  if (event.key === 'ArrowRight' && event.shiftKey && rows[current]?.dataset.directory === 'true' && rows[current].dataset.parent !== 'true') action = () => toggleFolder(rows[current], true);
+  if (event.key === 'Escape' && (tab.selected.size || tab.fileSelectionMode)) action = () => {
+    tab.selected.clear();
+    setFileSelectionMode(false, tab);
+  };
+  else if (event.key === 'ArrowRight' && event.shiftKey && rows[current]?.dataset.directory === 'true' && rows[current].dataset.parent !== 'true') action = () => toggleFolder(rows[current], true);
   else if (event.key === 'ArrowLeft' && tab.folders.get(row?.dataset.path)?.open) action = () => toggleFolder(row, false);
   else if (event.key === 'Home') selection = rows[0];
   else if (event.key === 'End') selection = rows.at(-1);
   else if (vertical && icons) selection = iconRowStep(rows, current, event.key === 'ArrowDown' ? 1 : -1);
   else if (vertical || (icons && ['ArrowLeft', 'ArrowRight'].includes(event.key))) {
     const step = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1;
-    selection = rows[Math.max(0, Math.min(rows.length - 1, current + step))];
+    selection = current < 0 && step > 0 ? rows[1] || rows[0]
+      : rows[Math.max(0, Math.min(rows.length - 1, current + step))];
   } else if (event.key === 'Backspace' || (event.key === 'ArrowLeft' && !event.repeat)) action = () => navigateFiles(parent(tab.cwd));
   else if (event.key === 'Enter') {
-    clearTimeout(pdfClickTimer);
-    if (!event.repeat) action = () => openFileSelection(rows.filter(row => tab.selected.has(row.dataset.path)), tab);
+    if (!event.repeat) action = () => openFileSelection(tab.selected.size
+      ? rows.filter(item => tab.selected.has(item.dataset.path)) : row ? [row] : [], tab);
   } else if (event.key === 'ArrowRight') {
     if (rows[current]) action = () => openFileRow(rows[current], tab);
   } else if (target && event.key.length === 1) {
@@ -3363,8 +3591,8 @@ function handleFilesKey(event, target) {
   } else return;
   tab.clickedDirectory = null;
   if (selection) {
-    tab.selected = new Set([selection.dataset.path]); renderFiles();
-    $('#file-list').querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
+    selectFileRow(tab, selection, { range: event.shiftKey });
+    selection.scrollIntoView({ block: 'nearest' });
   }
   if (action) Promise.resolve().then(action).catch(error => notice(error.message));
   return true;

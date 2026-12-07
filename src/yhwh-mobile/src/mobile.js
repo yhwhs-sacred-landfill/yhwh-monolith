@@ -75,7 +75,7 @@ export function installMobile(app, storage) {
     storageButton.type = 'button';
     storageButton.className = 'mobile-storage-action';
     storageButton.dataset.command = android ? 'mobile-shared-storage' : 'mobile-open-folder';
-    document.querySelector('#files .directory-shortcuts').after(storageButton);
+    document.querySelector('#files .navigation-buttons').after(storageButton);
   }
   const updateStorageButton = () => {
     if (!storageButton) return;
@@ -122,8 +122,8 @@ export function installMobile(app, storage) {
     <button data-command="mobile-back" aria-label="Back">
       <span class="mobile-nav-icon" aria-hidden="true">${fileIcons.back}</span><small>Back</small>
     </button>
-    <button data-command="add-name" aria-label="Add name">
-      <span class="mobile-nav-icon" aria-hidden="true">${fileIcons.newFile}</span><small>Add name</small>
+    <button data-command="new-file" aria-label="New file">
+      <span class="mobile-nav-icon" aria-hidden="true">${fileIcons.newFile}</span><small>New file</small>
     </button>
     <button data-command="logos">
       <span class="mobile-nav-icon shell-icon" aria-hidden="true">~ $</span><small>logos</small>
@@ -268,7 +268,7 @@ export function installMobile(app, storage) {
     const locations = android ? [[sharedLabel(), 'mobile-shared-storage'], ['App files', 'mobile-app-files']]
       : ios ? [['Open folder…', 'mobile-open-folder']] : [];
     const leave = app.active().worldRoot ? [['Leave folder root', 'leave-world']] : [];
-    menu('YHWH', [...locations, ['Places', 'places'], ['Find a file', 'open-file'], ['Eternal', 'eternal'], ['Shell directories (~ . @ /)', 'shell-directory-help'], ...leave, ['Commands', 'palette'], ['Settings', 'settings'], ['Help and shortcuts', 'help'], ['Hotkeys', 'hotkeys'], ['In the margins', 'margins'], ['Inbox', 'inbox'], ['Import files…', 'mobile-import'], ['Export or share file…', 'mobile-share'], ['Files and backups', 'mobile-guide']]).append(merchShortcut);
+    menu('YHWH', [...locations, ['grep · Search files', 'grep'], ['sed · Rename files', 'sed'], ['Places', 'places'], ['Add name', 'add-name'], ['Eternal', 'eternal'], ['Shell directories (~ . @ /)', 'shell-directory-help'], ...leave, ['Commands', 'palette'], ['Settings', 'settings'], ['Help and shortcuts', 'help'], ['Hotkeys', 'hotkeys'], ['In the margins', 'margins'], ['Inbox', 'inbox'], ['Import files…', 'mobile-import'], ['Export or share file…', 'mobile-share'], ['Files and backups', 'mobile-guide']]).append(merchShortcut);
   });
   command('mobile-guide', 'Mobile files and backups', () => {
     const location = android

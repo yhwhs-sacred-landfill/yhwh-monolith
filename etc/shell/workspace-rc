@@ -1,0 +1,128 @@
+# Shared Bash startup for the native workspaces, also sourced in config-only mode.
+
+__yhwh_workspace_is_rc() {
+    [[ -f $1 && -r $1 ]] || return 1
+    local metadata owner mode
+    metadata=$(builtin command -p stat -L -c '%u:%a' -- "$1" 2>/dev/null) ||
+        metadata=$(builtin command -p stat -L -f '%u:%Lp' "$1" 2>/dev/null) || return 1
+    owner=${metadata%:*} mode=${metadata#*:}
+    [[ $owner == "$UID" || $owner == 0 ]] && [[ $mode != *[!0-7]* && -n $mode ]] &&
+        (( (8#$mode & 022) == 0 ))
+}
+
+# The desktop's settings editor uses these unprefixed names in scoped rc files.
+__yhwh_workspace_settings_names=(theme file_manager terminal sidebar_width terminal_height panel_resize_pixels
+    show_hidden terminal_font_size terminal_scrollback font_size shell shell_first mouse mouse_sensitivity editor_mode autosave
+    backend_agent backend_permissions backend_reasoning genesis_background recordings_directory stripe_payment_link)
+
+__yhwh_workspace_settings() {
+    local name config_name i=0
+    for name in "${__yhwh_workspace_settings_names[@]}"; do
+        config_name=yhwh_$name
+        if [[ $1 == before ]]; then
+            __yhwh_workspace_settings_before[i]=${!name-}
+            __yhwh_workspace_settings_before[i+1]=${!name+x}
+            __yhwh_workspace_settings_before[i+2]=${!config_name-}
+            __yhwh_workspace_settings_before[i+3]=${!config_name+x}
+        elif [[ -n ${!name+x} && ( ${!name} != "${__yhwh_workspace_settings_before[i]}" ||
+            -z ${__yhwh_workspace_settings_before[i+1]} ) &&
+            ${!config_name-} == "${__yhwh_workspace_settings_before[i+2]}" &&
+            ${!config_name+x} == "${__yhwh_workspace_settings_before[i+3]}" ]]; then
+            printf -v "$config_name" '%s' "${!name}"
+        fi
+        (( i += 4 ))
+    done
+}
+
+__yhwh_workspace_pwd=$PWD
+if [[ ${__yhwh_workspace_home_loaded:-} != 1 && ${YHWH_NO_SHELL_RC:-} != 1 && -n ${HOME:-} ]]; then
+    if [[ ${yhwh_home_rc:-yes} != no ]] && __yhwh_workspace_is_rc "$HOME/.bashrc"; then . "$HOME/.bashrc"; fi
+    if [[ ${__yhwh_bshrc_loaded:-} != 1 ]] && __yhwh_workspace_is_rc "$HOME/.bshrc"; then . "$HOME/.bshrc"; fi
+    builtin cd -- "$__yhwh_workspace_pwd" || return 0
+fi
+__yhwh_workspace_physical=$(builtin pwd -P) || return 0
+__yhwh_workspace_prefixes=("${YHWH_RUNTIME_ROOT:-}" "${YHWH_SYSTEM_CONFIG:-/etc/yhwh}"
+    "${YHWH_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/yhwh}" "${YHWH_USER_PREFIX:-$HOME/.yhwh}")
+__yhwh_workspace_bases=("${__yhwh_workspace_prefixes[@]}")
+__yhwh_workspace_scope=("/etc/settings.d/rc")
+__yhwh_workspace_directory=/
+__yhwh_workspace_remaining=${__yhwh_workspace_physical#/}
+__yhwh_workspace_scope_dir=/etc/settings.d
+__yhwh_workspace_guest=
+while :; do
+    if [[ -z ${__yhwh_workspace_guest:-} && ! -e ${__yhwh_workspace_directory%/}/.yhwh-oci ]]; then
+        __yhwh_workspace_prefixes+=("${__yhwh_workspace_directory%/}/.yhwh")
+        __yhwh_workspace_bases+=("$__yhwh_workspace_directory")
+    else
+        __yhwh_workspace_guest=1
+    fi
+    [[ -n $__yhwh_workspace_remaining ]] || break
+    __yhwh_workspace_part=${__yhwh_workspace_remaining%%/*}
+    __yhwh_workspace_directory=${__yhwh_workspace_directory%/}/$__yhwh_workspace_part
+    __yhwh_workspace_scope_dir+=/@$__yhwh_workspace_part
+    __yhwh_workspace_scope+=("$__yhwh_workspace_scope_dir/rc")
+    if [[ $__yhwh_workspace_remaining == */* ]]; then
+        __yhwh_workspace_remaining=${__yhwh_workspace_remaining#*/}
+    else
+        __yhwh_workspace_remaining=
+    fi
+done
+
+__yhwh_workspace_seen=()
+__yhwh_workspace_previous_rc=
+for __yhwh_workspace_i in "${!__yhwh_workspace_prefixes[@]}"; do
+    __yhwh_workspace_prefix=${__yhwh_workspace_prefixes[__yhwh_workspace_i]}
+    [[ -n $__yhwh_workspace_prefix ]] || continue
+    [[ $__yhwh_workspace_prefix == /* ]] || __yhwh_workspace_prefix=$__yhwh_workspace_pwd/$__yhwh_workspace_prefix
+    [[ -d $__yhwh_workspace_prefix ]] || continue
+    for __yhwh_workspace_item in "${__yhwh_workspace_seen[@]}"; do
+        [[ $__yhwh_workspace_item != "$__yhwh_workspace_prefix" ]] || continue 2
+    done
+    __yhwh_workspace_seen+=("$__yhwh_workspace_prefix")
+    export YHWH_PREFIX=$__yhwh_workspace_prefix
+    __yhwh_workspace_base=${__yhwh_workspace_bases[__yhwh_workspace_i]}
+    [[ $__yhwh_workspace_base == /* ]] || __yhwh_workspace_base=$__yhwh_workspace_pwd/$__yhwh_workspace_base
+    builtin cd -- "$__yhwh_workspace_base" || continue
+
+    __yhwh_workspace_rc=$YHWH_PREFIX/etc/profile
+    if __yhwh_workspace_is_rc "$__yhwh_workspace_rc"; then . "$__yhwh_workspace_rc"; fi
+    __yhwh_workspace_rc=${yhwh_bashrc_file:-etc/bashrc}
+    [[ $__yhwh_workspace_rc == /* ]] || __yhwh_workspace_rc=$YHWH_PREFIX/$__yhwh_workspace_rc
+    if [[ $__yhwh_workspace_rc != "$__yhwh_workspace_previous_rc" ]] &&
+        __yhwh_workspace_is_rc "$__yhwh_workspace_rc"; then
+        __yhwh_workspace_previous_rc=$__yhwh_workspace_rc
+        . "$__yhwh_workspace_rc"
+    fi
+    for __yhwh_workspace_suffix in "${__yhwh_workspace_scope[@]}"; do
+        __yhwh_workspace_rc=$YHWH_PREFIX$__yhwh_workspace_suffix
+        if __yhwh_workspace_is_rc "$__yhwh_workspace_rc"; then
+            __yhwh_workspace_settings before
+            . "$__yhwh_workspace_rc"
+            __yhwh_workspace_settings after
+        fi
+    done
+    if [[ ${YHWH_CONFIG_ONLY:-} != 1 ]]; then
+        __yhwh_workspace_completion=${yhwh_completions_directory:-lib/bash/completions}
+        [[ $__yhwh_workspace_completion == /* ]] || __yhwh_workspace_completion=$YHWH_PREFIX/$__yhwh_workspace_completion
+        if [[ $__yhwh_workspace_completion != "${YHWH_RUNTIME_ROOT:-}/lib/bash/completions" ]]; then
+            for __yhwh_workspace_rc in "$__yhwh_workspace_completion"/*; do
+                if __yhwh_workspace_is_rc "$__yhwh_workspace_rc"; then . "$__yhwh_workspace_rc"; fi
+            done
+        fi
+    fi
+done
+builtin cd -- "$__yhwh_workspace_pwd" || :
+
+if [[ -n ${YHWH_RC:-} ]]; then
+    __yhwh_workspace_rc=$YHWH_RC
+    [[ $__yhwh_workspace_rc == /* ]] || __yhwh_workspace_rc=$PWD/$__yhwh_workspace_rc
+    if __yhwh_workspace_is_rc "$__yhwh_workspace_rc"; then . "$__yhwh_workspace_rc"; fi
+fi
+
+unset __yhwh_workspace_pwd __yhwh_workspace_physical __yhwh_workspace_prefixes \
+    __yhwh_workspace_bases __yhwh_workspace_scope \
+    __yhwh_workspace_directory __yhwh_workspace_remaining __yhwh_workspace_scope_dir __yhwh_workspace_guest \
+    __yhwh_workspace_part __yhwh_workspace_seen __yhwh_workspace_previous_rc __yhwh_workspace_i \
+    __yhwh_workspace_prefix __yhwh_workspace_item __yhwh_workspace_rc __yhwh_workspace_completion \
+    __yhwh_workspace_suffix __yhwh_workspace_base __yhwh_workspace_settings_names __yhwh_workspace_settings_before
+unset -f __yhwh_workspace_is_rc __yhwh_workspace_settings

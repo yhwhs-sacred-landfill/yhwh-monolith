@@ -172,7 +172,10 @@ async function main() {
       await page.locator('.initial-shell-dialog[open]').waitFor();
       await page.keyboard.press('Escape');
       await touch.detach();
-      await page.locator('#mobile-nav [data-command="add-name"]').tap();
+      await page.locator('#mobile-nav [data-command="new-file"]').tap();
+      await page.waitForFunction(() => window.YHWH.active().file?.name === 'Nameless');
+      await page.locator('#mobile-nav [data-command="mobile-actions"]').tap();
+      await page.locator('#mobile-dialog').getByRole('button', { name: 'Add name', exact: true }).tap();
       const nameForm = page.locator('#dialog[open] .names-form');
       await nameForm.locator('[name="kind"]').selectOption('place');
       await nameForm.locator('[name="type"]').selectOption('civ');
@@ -190,9 +193,17 @@ async function main() {
       await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('Imported 1'));
       await page.locator('#mobile-nav [data-command="toggle-files"]').tap();
       if (device.width < 800) assert.equal(await dot.isVisible(), false);
+      assert.equal(await page.locator('#location').isVisible(), false);
+      await page.getByRole('button', { name: 'Select files', exact: true }).tap();
+      await page.locator('#file-list [data-path="/Nameless"] .file-name').tap();
+      assert.equal(await page.locator('#file-count').isVisible(), false);
+      await page.locator('#file-list [data-path="/notes.md"] .file-name').tap();
+      assert.equal(await page.locator('#file-count').textContent(), '2 selected');
+      await page.getByRole('button', { name: 'Done selecting', exact: true }).tap();
       const expandFiles = page.getByRole('button', { name: 'Expand file manager' });
       await expandFiles.tap();
       assert.equal(await page.locator('#workspace').getAttribute('data-expanded'), 'files');
+      assert.equal(await page.locator('#location').isVisible(), true);
       if (device.width < 800) assert.equal(await page.locator('#file-list .file-row .file-size').first().isVisible(), false);
       await expandFiles.tap();
       assert.equal(await page.locator('#workspace').getAttribute('data-expanded'), '');
@@ -494,6 +505,7 @@ async function main() {
         opened: () => page.evaluate(() => window.openedMerchLinks),
         screenshot: path.join(artifacts, `${device.name}-merch-setup.png`),
       });
+      await require('../../test/file-tools-ui.cjs')(page, { mobile: true, screenshot: path.join(artifacts, `${device.name}-sed-preview.png`) });
       assert.deepEqual(errors, []);
       await context.close(); console.log(`Passed ${device.name}: import, editor, tabs, settings, verses, persistence, recovery, touch file moves, PDF, all five YHWH levels, and merch.`);
     }

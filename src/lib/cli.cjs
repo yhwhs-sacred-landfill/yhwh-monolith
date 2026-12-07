@@ -7,7 +7,7 @@ const anchor = require('./tab-anchor.cjs');
 const prompts = require('./prompt-cli.cjs');
 const workflows = ['begin','review','run','add','commit'];
 const files = ['create','read','append','prepend','list','search','move','rename','config'];
-const interfaces = ['default','three','obsidian','sinammon','tty'];
+const interfaces = ['default','three','obsidian','sinammon','tty','shaddai','shdi'];
 const builtins = ['open', 'inbox', 'keys', 'un', 'nu', 'cd', 'go', 'cvnt', 'rc', 'prefix', 'name', 'get', 'set', 'ps', 'internals',
   'commands', 'completion', ...workflows, ...prompts.commands, ...files];
 const commandNames = () => [...new Set([...builtins, ...commands().keys()])].sort();

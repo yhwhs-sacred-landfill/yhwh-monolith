@@ -17,7 +17,9 @@ if [[ ${YHWH_NO_SHELL_RC:-} != 1 ]]; then
     fi
 fi
 [[ -f "${YHWH_BUNDLED_COMPLETION:-}" ]] && . "$YHWH_BUNDLED_COMPLETION"
-if [[ -f "${YHWH_PREFIX_SHELL:-}" ]]; then
+if [[ -r "${YHWH_NATIVE_WORKSPACE_RC:-}" ]]; then
+    __yhwh_workspace_home_loaded=1 . "$YHWH_NATIVE_WORKSPACE_RC"
+elif [[ -f "${YHWH_PREFIX_SHELL:-}" ]]; then
     eval "$("${YHWH_NODE:-node}" "$YHWH_PREFIX_SHELL")"
 elif [[ -r "${YHWH_SHADDAI_PROFILE:-}" ]]; then
     . "$YHWH_SHADDAI_PROFILE"

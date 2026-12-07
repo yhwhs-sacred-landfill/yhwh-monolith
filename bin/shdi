@@ -2,11 +2,4 @@
 set -eu
 
 root=$(dirname -- "$(dirname -- "$(realpath -- "$0")")")
-program=$root/var/tmp/yhwh/shdi/shdi
-if [ ! -x "$program" ]; then
-    "${MAKE:-make}" --no-print-directory -C "$root/lib/shdi" all
-fi
-
-export YHWH_RUNTIME_ROOT="$root"
-export PATH="$root/bin:$PATH"
-exec "$program" "$@"
+exec "$root/lib/shdi/launch" shdi "$@"

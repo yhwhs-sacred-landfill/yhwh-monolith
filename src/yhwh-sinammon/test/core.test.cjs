@@ -149,6 +149,13 @@ test('the pipe bridge shares desktop files, prefix configuration and terminal op
   send({ type: 'open', args: ['--open=notes.md', '--tab=tab'], cwd });
   assert.deepEqual((await waitFor(message => message.type === 'event' && message.channel === 'open')).value,
     { path: filename, tab: 'tab', theme: null, profiles: false });
+  await call('terminal:run', 'tab', 'sleep 30 & task=$!; printf "<quit-guard-%s>\\n" started; wait "$task"');
+  await waitFor(message => message.channel === 'terminal' && message.value.data?.includes('<quit-guard-started>'));
+  const quitting = call('window:close');
+  const confirmation = await waitFor(message => message.type === 'native' && message.operation === 'confirmQuit');
+  send({ type: 'nativeReply', id: confirmation.id, value: false });
+  await quitting;
+  assert.ok(!messages.some(message => message.type === 'close'));
   await call('focus:close', 'tab');
   send({ type: 'quit' });
   assert.equal((await waitFor(message => message.type === 'event' && message.channel === 'command')).value, 'quit');

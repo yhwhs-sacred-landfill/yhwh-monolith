@@ -4,11 +4,18 @@
 
 #include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define KEY_LENGTH 96
@@ -220,6 +227,28 @@ const char *shdi_config_value(const struct ShdiConfig *config, const char *name)
     return NULL;
 }
 
+bool shdi_config_bool(const struct ShdiConfig *config, const char *name, bool fallback)
+{
+    const char *value = shdi_config_value(config, name);
+    if (!value) return fallback;
+    if (!strcasecmp(value, "true") || !strcasecmp(value, "on") || !strcasecmp(value, "yes") || !strcmp(value, "1"))
+        return true;
+    if (!strcasecmp(value, "false") || !strcasecmp(value, "off") || !strcasecmp(value, "no") || !strcmp(value, "0"))
+        return false;
+    return fallback;
+}
+
+int shdi_config_integer(const struct ShdiConfig *config, const char *name, int fallback, int min, int max)
+{
+    const char *value = shdi_config_value(config, name);
+    if (!value || !*value) return fallback;
+    char *end;
+    errno = 0;
+    long number = strtol(value, &end, 10);
+    if (errno || *end || number < min || number > max) return fallback;
+    return (int)number;
+}
+
 const struct ShdiBinding *shdi_binding_entry(const struct ShdiConfig *config,
                                              const char *combo, const char *scope)
 {
@@ -365,79 +394,151 @@ static bool rc_binding(struct ShdiConfig *layer, char *line)
     if (!keys || !action || !valid_name(action, false) || (scope && !valid_scope(scope))
         || strtok_r(NULL, " \t", &state) || !canonical(keys, combo))
         return true;
-    if (!bind_key(layer, combo, scope ? scope : "", action, NULL, true))
+    if (!bind_key(layer, combo, scope ? scope : "", action, NULL, false))
         return false;
     layer->bindings[layer->binding_count - 1].from_home = true;
     return true;
 }
 
-static char *literal(char *word)
+static bool read_comments(struct ShdiConfig *bindings, const char *path)
 {
-    if (*word == '\'' || *word == '"') {
-        char quote = *word++;
-        char *end = strchr(word, quote);
-        if (!end || (*trim(end + 1) && *trim(end + 1) != '#'))
-            return NULL;
-        *end = '\0';
-        if (quote == '"' && strpbrk(word, "$`\\"))
-            return NULL;
-        return word;
-    }
-    char *end = word + strcspn(word, " \t");
-    if (*end && *trim(end) != '#')
-        return NULL;
-    *end = '\0';
-    return strpbrk(word, "$`\\;|&<>(){}\x27\"") ? NULL : word;
-}
-
-static bool read_home(struct ShdiConfig *config, struct ShdiConfig *bindings, const char *home)
-{
-    char *filename = join(home, ".bshrc");
-    if (!filename)
-        return false;
-    FILE *file = open_text(filename, true);
-    free(filename);
+    FILE *file = path ? open_text(path, true) : NULL;
     if (!file)
         return true;
     char *line = NULL;
     size_t capacity = 0;
-    bool ok = true, in_array = false;
+    bool ok = true;
     while (ok && getline(&line, &capacity, file) >= 0) {
         char *text = trim(line);
-        if (*text == '#') {
-            text = trim(text + 1);
-            if (!strncmp(text, "yhwh-key", 8) && isspace((unsigned char)text[8]))
-                ok = rc_binding(bindings, text + 9);
-            continue;
-        }
-        if (in_array) {
-            if (*text == ')') {
-                in_array = false;
-            } else if ((*text == '\'' || *text == '"') && (text = literal(text))) {
-                ok = rc_binding(bindings, text);
-            }
-            continue;
-        }
-        if (!strncmp(text, "export ", 7))
-            text = trim(text + 7);
-        else if (!strncmp(text, "declare -a ", 11))
-            text = trim(text + 11);
-        if (strncmp(text, "yhwh_", 5))
-            continue;
-        char *equals = strchr(text + 5, '=');
-        if (!equals)
-            continue;
-        *equals = '\0';
-        const char *name = text + 5;
-        char *value = equals + 1;
-        if (!strcmp(name, "keys") && *value == '(' && (!*trim(value + 1) || *trim(value + 1) == '#')) {
-            in_array = true;
-        } else if (valid_name(name, true) && (value = literal(value))) {
-            ok = set_value(config, name, value);
-        }
+        if (*text != '#') continue;
+        text = trim(text + 1);
+        if (!strncmp(text, "yhwh-key", 8) && isspace((unsigned char)text[8]))
+            ok = rc_binding(bindings, text + 9);
     }
     free(line);
     fclose(file);
+    return ok;
+}
+
+static const char config_script[] =
+    "__yhwh_startup=$1; shift\n"
+    "if [[ -r $__yhwh_startup ]]; then . \"$__yhwh_startup\" 3>&-; fi\n"
+    "for __yhwh_name in ${!yhwh_@}; do\n"
+    "  [[ $__yhwh_name == yhwh_keys ]] || builtin printf 'S%s=%s\\0' \"${__yhwh_name#yhwh_}\" \"${!__yhwh_name-}\" >&3\n"
+    "done\n"
+    "builtin printf 'K%s\\0' \"${yhwh_keys[@]}\" >&3\n"
+    "builtin printf '\\0' >&3\n"
+    "builtin trap - EXIT\n";
+
+static void config_child(int output, const char *root, const char *cwd, const char *startup)
+{
+    int null = open("/dev/null", O_RDWR);
+    if (setsid() < 0 || null < 0 || chdir(cwd) < 0 || dup2(null, STDIN_FILENO) < 0
+        || dup2(null, STDOUT_FILENO) < 0 || dup2(null, STDERR_FILENO) < 0)
+        _exit(126);
+    if (null > STDERR_FILENO) close(null);
+    if (dup2(output, 3) < 0) _exit(126);
+    if (output != 3) close(output);
+    setenv("YHWH_CONFIG_ONLY", "1", 1);
+    setenv("YHWH_RUNTIME_ROOT", root, 1);
+    unsetenv("BASH_ENV");
+    const char *bash = getenv("YHWH_BASH");
+    if (!bash || !*bash) bash = "bash";
+    execlp(bash, bash, "--noprofile", "--norc", "-c", config_script, "yhwh-config", startup, (char *)NULL);
+    _exit(127);
+}
+
+static int64_t monotonic_ms(void)
+{
+    struct timespec now = {0};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static bool read_shell(struct ShdiConfig *config, struct ShdiConfig *bindings, const char *root,
+                       const char *cwd, const char *startup)
+{
+    int fd[2];
+    if (pipe(fd) < 0) return true;
+    pid_t child = fork();
+    if (child == 0) {
+        close(fd[0]);
+        config_child(fd[1], root, cwd, startup);
+    }
+    close(fd[1]);
+    if (child < 0) {
+        close(fd[0]);
+        return true;
+    }
+    char *data = malloc(RC_LIMIT);
+    const int64_t deadline = monotonic_ms() + 5000;
+    size_t size = 0;
+    bool complete = false;
+    while (data && size < RC_LIMIT) {
+        int64_t remaining = deadline - monotonic_ms();
+        if (remaining <= 0) break;
+        struct pollfd ready = { .fd = fd[0], .events = POLLIN };
+        int polled = poll(&ready, 1, (int)remaining);
+        if (polled < 0 && errno == EINTR) continue;
+        if (polled <= 0) break;
+        ssize_t bytes = read(fd[0], data + size, RC_LIMIT - size);
+        if (bytes < 0 && errno == EINTR) continue;
+        if (bytes <= 0) break;
+        size += (size_t)bytes;
+        if (size >= 2 && !data[size - 1] && !data[size - 2]) {
+            complete = true;
+            break;
+        }
+    }
+    close(fd[0]);
+    pid_t finished = 0;
+    const struct timespec delay = { .tv_nsec = 1000000 };
+    while (complete && !finished && monotonic_ms() < deadline) {
+        finished = waitpid(child, NULL, WNOHANG);
+        if (finished < 0 && errno == EINTR) finished = 0;
+        if (!finished) nanosleep(&delay, NULL);
+    }
+    if (!finished) {
+        kill(-child, SIGKILL);
+        kill(child, SIGKILL);
+        while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {}
+    }
+    bool ok = data != NULL;
+    for (size_t offset = 0; ok && complete && offset < size && data[offset];) {
+        char *entry = data + offset;
+        offset += strlen(entry) + 1;
+        if (*entry == 'K') ok = rc_binding(bindings, entry + 1);
+        if (*entry != 'S') continue;
+        char *equals = strchr(entry + 1, '=');
+        if (equals) {
+            *equals = '\0';
+            if (valid_name(entry + 1, true)) ok = set_value(config, entry + 1, equals + 1);
+        }
+    }
+    free(data);
+    return ok;
+}
+
+static bool load_shell_config(struct ShdiConfig *config, struct ShdiConfig *bindings,
+                              const char *root, const char *cwd, const char *home)
+{
+    const char *skip = getenv("YHWH_NO_SHELL_RC");
+    bool use_home = home && *home && (!skip || strcmp(skip, "1"));
+    char *bashrc = use_home ? join(home, ".bashrc") : NULL;
+    char *bshrc = use_home ? join(home, ".bshrc") : NULL;
+    char *startup = join(root, "etc/shell/workspace-rc");
+    const char *shared_rc = getenv("YHWH_RC");
+    char *scoped_rc = shared_rc && *shared_rc
+        ? (*shared_rc == '/' ? strdup(shared_rc) : join(cwd, shared_rc)) : NULL;
+    const char *host_rc = getenv("yhwh_home_rc");
+    bool read_bashrc = !host_rc || strcmp(host_rc, "no");
+    bool ok = startup && read_shell(config, bindings, root, cwd, startup)
+        && (!read_bashrc || read_comments(bindings, bashrc))
+        && read_comments(bindings, bshrc) && read_comments(bindings, scoped_rc);
+    free(bashrc);
+    free(bshrc);
+    free(startup);
+    free(scoped_rc);
     return ok;
 }
 
@@ -496,39 +597,39 @@ static bool load_panels(struct ShdiConfig *config)
     return true;
 }
 
-bool shdi_config_load(struct ShdiConfig *config, const char *root, const char *cwd)
+static bool load_legacy_keys(struct ShdiConfig *config, const char *cwd, const char *keydir, const char *home)
 {
-    *config = (struct ShdiConfig){0};
-    struct ShdiConfig home_bindings = {0};
-    const char *home = getenv("HOME");
+    if (keydir[0] == '/') return scan_keys(config, "", keydir);
     const char *system = getenv("YHWH_SYSTEM_CONFIG");
     const char *user = getenv("YHWH_CONFIG_HOME");
     const char *prefix = getenv("YHWH_USER_PREFIX");
     const char *xdg = getenv("XDG_CONFIG_HOME");
     char *home_user = xdg && *xdg ? join(xdg, "yhwh") : home && *home ? join(home, ".config/yhwh") : NULL;
     char *home_prefix = home && *home ? join(home, ".yhwh") : NULL;
-    bool ok = !home || !*home || read_home(config, &home_bindings, home);
-    const char *keydir = shdi_config_value(config, "keys_directory");
-    if (!keydir || !*keydir)
-        keydir = "etc/keys";
+    const char *user_dir = user && *user ? user : home_user;
+    const char *user_prefix = prefix && *prefix ? prefix : home_prefix;
+    bool ok = scan_keys(config, system && *system ? system : "/etc/yhwh", keydir)
+        && (!user_dir || scan_keys(config, user_dir, keydir))
+        && (!user_prefix || (user_dir && !strcmp(user_dir, user_prefix)) || scan_keys(config, user_prefix, keydir))
+        && load_ancestors(config, cwd, keydir);
+    free(home_user);
+    free(home_prefix);
+    return ok;
+}
 
+bool shdi_config_load(struct ShdiConfig *config, const char *root, const char *cwd)
+{
+    *config = (struct ShdiConfig){0};
+    struct ShdiConfig home_bindings = {0};
+    const char *home = getenv("HOME");
+    bool ok = load_shell_config(config, &home_bindings, root, cwd, home);
+    const char *keydir = shdi_config_value(config, "keys_directory");
     ok = ok && bind_key(config, "f10", "", "quit", NULL, false)
         && bind_key(config, "alt/p", "", "palette", NULL, false)
         && scan_keys(config, root, "etc/keys")
-        && scan_keys(config, system && *system ? system : "/etc/yhwh", keydir);
-    const char *user_dir = user && *user ? user : home_user;
-    const char *user_prefix = prefix && *prefix ? prefix : home_prefix;
-    if (ok && user_dir)
-        ok = scan_keys(config, user_dir, keydir);
-    if (ok && user_prefix && (!user_dir || strcmp(user_dir, user_prefix)))
-        ok = scan_keys(config, user_prefix, keydir);
-    if (ok && *keydir != '/')
-        ok = load_ancestors(config, cwd, keydir) && load_panels(config);
-    else if (ok)
-        ok = load_panels(config);
+        && (!keydir || !*keydir || load_legacy_keys(config, cwd, keydir, home))
+        && load_panels(config);
     bool merged = merge_layer(config, &home_bindings);
-    free(home_user);
-    free(home_prefix);
     if (!ok || !merged) {
         shdi_config_free(config);
         return false;

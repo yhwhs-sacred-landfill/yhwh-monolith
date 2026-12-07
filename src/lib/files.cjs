@@ -77,10 +77,22 @@ async function create(filename, directory = false) {
   return path.resolve(filename);
 }
 
-async function move(source, destination) {
+async function move(source, destination, { rename = false } = {}) {
   // rename() overwrites on Unix. The GUI and CLI must not silently destroy a
   // different file when a title is edited.
   await fs.lstat(destination).then(() => { throw new Error('A file with that name already exists.'); }, error => { if (error.code !== 'ENOENT') throw error; });
+  if (rename && process.platform === 'linux') {
+    // GNU mv uses RENAME_NOREPLACE on Linux. -T keeps a concurrently created
+    // directory from turning the destination into a move inside that directory.
+    const before = await fs.lstat(source, { bigint: true });
+    await exec('mv', ['-nT', '--', source, destination]);
+    const old = await fs.lstat(source, { bigint: true }).catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (old?.dev === before.dev && old?.ino === before.ino) throw new Error('A file with that name already exists.');
+    return destination;
+  }
   try { await fs.rename(source, destination); }
   catch (error) {
     if (error.code !== 'EXDEV') throw error;

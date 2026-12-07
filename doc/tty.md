@@ -1,9 +1,9 @@
 # Shaddai
 
-From the repository root, `make tty` opens the Python workspace in your
-terminal. Use `make tty OPEN=PATH` to open a directory or file, `make tty-build`
-to build the console diagnostic and renderer, and `make tty-check` to run the
-PTY tests.
+From the repository root, `make tty` opens Shaddai’s native C workspace.
+Use `make tty OPEN=PATH` to open a directory or file, `make tty-build` to build
+the native runtime, and `make tty-check` to test both terminal interfaces.
+`make shdi` opens the same runtime with the graphical YHWH layout.
 
 **F1 Help** opens the scrollable key guide from any pane. In Files, `:help`
 and `:keys` open the same guide. F12 opens the searchable Hotkeys list. Esc returns
@@ -20,8 +20,8 @@ Files, `q` and `:quit` also work.
   Press `e` to open the selected file in Vim in Files. The built-in editor
   opens in Vim Normal mode by default. Press `i` to insert text and Esc to
   return to Normal. Use `v` to select, `/` to search, `u` to undo, and Ctrl+R
-  to redo. **Settings → Files and editor → Editor keys** offers Vim, Plain,
-  Emacs, Nano, and Auto. Choose Plain for direct typing with workspace shortcuts.
+  to redo. Set `yhwh_editor_mode=plain` in your shell rc for direct typing
+  with workspace shortcuts.
 - **Focus.** Ctrl+H/J/K/L moves within Files and the default editor.
   Alt+H/J/K/L moves between panes. F6 and Shift+F6 cycle visible panes.
   Ctrl+Alt+1/2/3 opens Editor, Files, or Terminal. Plain Tab completes
@@ -53,7 +53,7 @@ Files, `q` and `:quit` also work.
 The file manager stays on the left and the terminal docks under the editor.
 The expanded file manager shows a Ranger-style listing with a file preview and
 a Places column when the terminal is wide enough. Use Alt+Shift+H/J/K/L to
-move an open divider. **Settings → Pane sizing** specifies the step in pixels,
+move an open divider. The `yhwh_panel_resize_pixels` assignment specifies the step in pixels,
 which Shaddai rounds to cells. The outer terminal supplies the actual key
 sequences. Ctrl+number requires distinct modified key sequences, such as
 CSI-u or modifyOtherKeys. The project's NixOS console keymap sends CSI-u for
@@ -63,8 +63,8 @@ A mouse click opens a file or unfolds and selects a directory. A second click
 on the same directory or Enter enters it. Ctrl-click toggles a selection,
 Shift-click selects a range, and right-click opens the row menu. The editor
 and shell support drag selection. A numbered console uses the host's GPM
-service. A PTY uses the outer terminal's mouse protocol. Settings → Appearance
-can toggle mouse input and change the theme.
+service. A PTY uses the outer terminal's mouse protocol. Set `yhwh_mouse=false`
+or `yhwh_theme=light` in your shell rc.
 
 The Terminal pane header contains **Terminal**, **Initial**, and **Eternal**.
 In a narrow pane, choose the mode from the current mode's menu. Shell tabs
@@ -92,17 +92,14 @@ find . -name '*.mp4' -print0 | xargs -0 -r shaddai play --
 ```
 
 In a Shaddai shell, another `shaddai play` command appends files while the
-player is open. Opening a video installs `mpv` through an available package
-manager if needed. Linux consoles use DRM pixels when available with terminal
-colors as a fallback. The **Pixel demos** command or `:demo` opens a desktop
-scene and a set of color ramps in the same player.
+player is open. Video uses `mpv` and `ffmpeg`. Linux consoles use DRM pixels when available
+with terminal colors as a fallback.
 
 Press Space to pause, `n` or `p` to change files, and `q` or Esc to close the
 player. Left and Right seek by 5 seconds. Add Shift for 3 seconds, Alt for 10
 seconds, Ctrl for 60 seconds, or Ctrl+Alt for 5 minutes. Use `h/l`, `j/k`, or
 `H/L` for the 3, 10, and 60 second jumps if your console keymap limits modified
-arrows. Ctrl+Up/Down adjusts volume. Customize
-the bindings in `etc/mpv-input.conf` under your Shaddai config prefix.
+arrows. Ctrl+Up/Down adjusts volume. Set custom shortcuts in the `yhwh_keys` array with the `video` scope.
 
 ## Graphical console
 
@@ -113,15 +110,16 @@ shortcuts work in this mode. The cursor moves in pixels and clicks use its
 visible position. `vision` from the embedded shell borrows the display and
 returns it on exit.
 
-**Settings → Appearance → Mouse sensitivity** sets the graphical console's
-pointer speed. Choose a preset or enter a whole percentage from 50% to 400%.
-The default is 200%, twice the previous speed. Changes apply immediately and
-are saved as `mouse_sensitivity` under `[ui]` in Shaddai's configuration.
-Terminal emulators control their own pointer speed.
+Set `yhwh_mouse_sensitivity` to a percentage from 50 to 400 in your shell
+startup file. The default is 200. Terminal emulators control their own
+pointer speed.
 
-If direct graphics are unavailable, Shaddai tries mpv's DRM output and then
-the character-cell interface. Use `yhwh tty --text` to start in that interface.
-Shaddai also uses it when launched inside a terminal emulator.
+Both native clients select DRM/KMS for an active numbered Linux console when
+the device and FreeType renderer are available. A PTY uses the color cell
+renderer. Use `--text` to force the cell renderer on a console or `--drm` to
+require graphics and report a device error. On NixOS, checkout launches can
+build the renderer through the bundled Nix shell when the system profile
+lacks the FreeType development files.
 
 ## Screen recording
 
@@ -140,16 +138,17 @@ terminals that consume the chord.
 
 ## Console fonts
 
-On a numbered Linux console, use F7 and F8 or **Browse console fonts** in
-Settings to change the kernel console's bitmap font. To use antialiased fonts
-from a console with FbTerm and an accessible framebuffer, run
-`shaddai --smooth --font-size 18`.
+Set `yhwh_terminal_font` to a font file and `yhwh_terminal_font_size` to
+its pixel size. For the Linux kernel’s bitmap console, `shaddai-fonts`
+previews the available fonts. With FbTerm and an accessible framebuffer,
+`shaddai --smooth --font-size 18` opens the cell workspace in FbTerm.
 
 ## Directories and configuration
 
 The file bar shows `~`, `@`, and `/`, alongside the menu for assigning
 directories. **Add name** creates places and things from Files or the Initial.
-**Places** opens or changes the enabled prefix list. The `/` action opens an
+Ctrl+N creates and opens `Nameless` in the current directory, with a number if
+that name is taken. **Places** opens or changes the enabled prefix list. The `/` action opens an
 ordinary directory as a folder root. Type `:` in Files or in Vim Normal mode
 for a command line. Tab completes names and paths in commands such as `:open`,
 `:cd`, and `:edit`. Shift+Tab steps backward through matches. Try `:commands`
@@ -161,12 +160,12 @@ available. If a shell shortcut changes directory, Files follows it. Browsing
 to a folder in Files updates Bash at its prompt.
 The **--prefix** menu opens the
 real `bin`, `lib`, `etc`, `etc/profile`, and `~/.bashrc`, or prints
-`PATH`. Use **Settings → Terminal → Focus shell at startup** or
-`yhwh_shell_first=true` in `etc/profile` to land directly in the shell.
+`PATH`. Set `yhwh_terminal=true` and `yhwh_shell_first=true` in an rc file to
+land directly in the shell.
 
 A normal launch uses your current directory. Use `shaddai --launcher` for
-launcher shortcuts. It opens the global **Settings → Files and editor → Default
-directory**, which defaults to your home directory and is shared with desktop.
+launcher shortcuts. It opens `yhwh_default_directory` from your shell rc,
+which defaults to your home directory.
 
 Use **YHWH-ness · levels and upgrades** in the command palette to switch levels,
 read the welcome passages, or try the Pro and Elite previews. The terminal
@@ -192,13 +191,12 @@ The package also provides the `el-shaddai` launcher.
 The prefix includes `yhwh-tty`. Use `yhwh tty [PATH]`, `yhwh shaddai [PATH]`,
 or `YHWH_INTERFACE=tty yhwh open [PATH]`.
 
-Clients share YHWH prefix files and executable [key bindings](keys.md).
-Use ordinary Bash assignments such as `yhwh_autosave=true` in `~/.bshrc` or
-`etc/profile`. To use an existing Bash startup file from every Unix client,
-set `yhwh_bashrc_file="$HOME/src/exec/etc/bashrc"` in a prefix profile.
-Shaddai-specific settings such as console fonts can still use
-`~/.config/shaddai/etc/config.toml`. Set `mode = "plain"` under `[editor]`
-there for direct typing, or use `mode = "auto"` to follow `$EDITOR`.
+Both native clients source `~/.bashrc`, `~/.bshrc`, and Bash rc files
+in YHWH prefixes. Put workspace preferences and keybindings in those files
+with your ordinary shell aliases, functions, and exports. Use `YHWH_RC`
+or `--rc FILE` to source one more shared file. Use F5 to reload workspace
+settings. See [shared shell startup](../lib/shdi/README.md#shared-shell-startup)
+for sources, precedence, and examples.
 
 From a Shaddai shell, `shaddai PATH` sends the path back
 to the current tab through `YHWH_TTY_SOCKET`. With YHWH available, `yhwh open PATH`

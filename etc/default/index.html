@@ -43,7 +43,8 @@
   <div class="workspace workspace-split mod-root" id="workspace">
     <nav class="ribbon side-dock-ribbon" aria-label="Tools">
       <button data-command="toggle-files" title="File manager (Ctrl+Shift+E)" aria-label="Toggle file manager">▤</button>
-      <button data-command="open-file" title="Open file (Ctrl+O)" aria-label="Open file">⌕</button>
+      <button class="ribbon-file-tool" data-command="grep" title="grep · Search paths or file contents">grep</button>
+      <button class="ribbon-file-tool" data-command="sed" title="sed · Preview and rename files">sed</button>
       <button data-command="toggle-terminal" title="Toggle terminal (Ctrl+`)" aria-label="Toggle terminal">›_</button>
       <button data-command="palette" title="Command palette (Ctrl+P)" aria-label="Command palette">:</button>
       <button data-command="margins" title="In the margins" aria-label="In the margins">≡</button>
@@ -54,21 +55,20 @@
     </nav>
     <div id="navigation-area" class="navigation-area">
       <section id="files" class="file-manager workspace-leaf" aria-label="File manager">
-        <header class="pane-header"><span>Files</span><div><button data-command="add-name" title="Add name (Ctrl+N)">Add name</button><button data-command="expand-files" data-file-icon="maximize" title="Expand file manager (Ctrl+D)" aria-label="Expand file manager"></button></div></header>
-        <div class="navigation-buttons">
+        <header class="navigation-buttons">
           <button data-command="files-back" data-file-icon="back" title="Back" aria-label="Back"></button><button data-command="forward" data-file-icon="forward" title="Forward" aria-label="Forward"></button><button data-command="parent" data-file-icon="parent" title="Parent directory" aria-label="Parent directory"></button>
+          <span id="files-cwd" dir="auto"></span>
           <form id="location-form"><span class="location-dot" aria-hidden="true">.</span><input id="location" aria-label="Current directory" spellcheck="false"><span id="location-label" dir="auto" aria-hidden="true"></span></form>
-          <button class="places-control" data-command="places">Places</button>
-        </div>
-        <div class="directory-shortcuts" role="group" aria-label="Shell directories">
-          <button type="button" data-command="home" aria-label="Go to home directory"><span aria-hidden="true">~</span><small dir="auto"></small></button>
-          <button type="button" data-command="anchor-directory" aria-label="Go to working bookmark"><span aria-hidden="true">@</span><small dir="auto"></small></button>
-          <button type="button" data-command="root-directory" aria-label="Go to root directory"><span aria-hidden="true">/</span><small dir="auto"></small></button>
-          <button type="button" class="directory-more" data-command="directory-actions" title="Shell directory actions" aria-label="Shell directory actions" aria-haspopup="true" aria-expanded="false">…</button>
-        </div>
-        <div class="file-filter"><input id="file-filter" placeholder="Filter files…" aria-label="Filter files"><div class="file-views" role="group" aria-label="Files view"><button type="button" data-command="files-view-icons" data-file-icon="grid" title="Icon view" aria-label="Icon view" aria-pressed="false"></button><button type="button" data-command="files-view-list" data-file-icon="list" title="List view" aria-label="List view" aria-pressed="true"></button></div><button data-command="toggle-hidden" data-file-icon="hidden" title="Show hidden files" aria-label="Show hidden files"></button></div>
+          <button data-command="expand-files" data-file-icon="maximize" title="Expand or restore file manager (Ctrl+D)" aria-label="Expand file manager" aria-pressed="false"></button>
+          <button type="button" data-command="directory-actions" data-file-icon="more" title="Directory actions" aria-label="Directory actions" aria-haspopup="true" aria-expanded="false"></button>
+        </header>
+        <div class="file-filter"><input id="file-filter" placeholder="Filter files…" aria-label="Filter files"><div class="file-views" role="group" aria-label="Files view"><button type="button" data-command="files-view-icons" data-file-icon="grid" title="Icon view" aria-label="Icon view" aria-pressed="false"></button><button type="button" data-command="files-view-list" data-file-icon="list" title="List view" aria-label="List view" aria-pressed="true"></button></div><button data-command="toggle-hidden" data-file-icon="hidden" title="Show hidden files" aria-label="Show hidden files"></button><button type="button" data-command="files-select-mode" data-file-icon="select" title="Select files" aria-label="Select files" aria-pressed="false" hidden></button></div>
         <div id="file-list" role="listbox" tabindex="0" aria-label="Directory contents" aria-multiselectable="true"></div>
-        <footer class="directory-footer"><span id="file-count"></span><button data-command="refresh" data-file-icon="refresh" title="Refresh" aria-label="Refresh directory"></button></footer>
+        <p id="file-count" role="status" hidden></p>
+        <footer class="directory-footer" aria-label="Working bookmark">
+          <button type="button" data-command="anchor-directory" aria-label="Go to working bookmark"><span aria-hidden="true">@</span><small dir="auto"></small></button>
+          <button type="button" data-command="anchor-here">Set @ here</button>
+        </footer>
         <div id="directory-menu" class="directory-menu" popover="auto" role="menu" aria-label="Directory actions"></div>
       </section>
       <div class="resize-handle sidebar-resize" role="separator" aria-label="Resize file manager"></div>

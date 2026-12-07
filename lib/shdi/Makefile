@@ -6,8 +6,9 @@ CFLAGS ?= -O2 -Wall -Wextra
 SHDI_RASTER ?= auto
 SHDI_KMS ?= 1
 
-SOURCES := main.c layout.c input.c screen.c files.c document.c content.c terminal.c config.c raster.c record.c
+SOURCES := main.c layout.c backdrop.c input.c screen.c files.c document.c content.c terminal.c config.c raster.c record.c navigation.c
 HEADERS := $(wildcard *.h)
+SHDI_LIBS := -lm
 SYSTEM := $(shell uname -s)
 PRESENTATION := text
 ifneq ($(filter $(SYSTEM),Linux FreeBSD OpenBSD NetBSD DragonFly),)
@@ -36,13 +37,16 @@ endif
 
 PROGRAM := $(BUILD)/$(PRESENTATION)/shdi
 
-.PHONY: all check
+.PHONY: all program check
 all: $(PROGRAM)
 	@if [ "$(PRESENTATION)/shdi" != "$$(readlink "$(BUILD)/shdi" 2>/dev/null)" ]; then \
 	    set -e; temporary="$(BUILD)/.shdi.$$$$"; trap 'rm -f -- "$$temporary"' EXIT; \
 	    ln -s "$(PRESENTATION)/shdi" "$$temporary"; \
 	    mv -f "$$temporary" "$(BUILD)/shdi"; \
 	fi
+
+program: $(PROGRAM)
+	@printf '%s\n' '$(abspath $(PROGRAM))'
 
 $(PROGRAM): $(SOURCES) $(HEADERS) Makefile
 	@mkdir -p "$(dir $@)"

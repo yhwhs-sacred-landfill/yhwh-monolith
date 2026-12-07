@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+root=$(dirname -- "$(dirname -- "$(realpath -- "$0")")")
+exec "$root/bin/shdi" "$@"

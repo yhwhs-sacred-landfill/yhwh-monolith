@@ -7,6 +7,8 @@
 
 #ifdef SHDI_HAVE_FREETYPE
 
+#include "backdrop.h"
+
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_SYNTHESIS_H
@@ -23,6 +25,7 @@
 #include <linux/kd.h>
 #include <linux/vt.h>
 #include <signal.h>
+#include <sys/ioctl.h>
 
 struct scanout;
 struct scanout *shaddai_kms_open(const char *, uint32_t *, uint32_t *);
@@ -30,7 +33,14 @@ int shaddai_kms_present(struct scanout *, const uint8_t *, const struct drm_clip
 void shaddai_kms_close(struct scanout *);
 #endif
 
-enum { FACE_LIMIT = 20, GLYPH_CACHE = 512, PIXEL_LIMIT = 8192 };
+enum { FACE_LIMIT = 20, GLYPH_CACHE = 512, PIXEL_LIMIT = 8192, POINTER_PIXELS = 28 };
+
+static bool shaddai_style;
+
+void shdi_raster_set_shaddai(bool enabled)
+{
+    shaddai_style = enabled;
+}
 
 typedef struct {
     wchar_t code;
@@ -45,13 +55,13 @@ struct ShdiRaster {
     FT_Face faces[FACE_LIMIT];
     unsigned face_count;
     Glyph glyphs[GLYPH_CACHE];
-    uint32_t *image;
+    uint32_t *image, *backdrop;
     Cell *last;
     int font_size;
     int width, height, padding_x, padding_y;
     int cell_width, cell_height, ascent;
     int cols, rows, cursor_x, cursor_y;
-    bool cursor, redraw;
+    bool cursor, redraw, shaddai, auto_font, navigation_grid;
 #ifdef USE_KMS
     struct scanout *scanout;
     char *card;
@@ -59,6 +69,8 @@ struct ShdiRaster {
     struct sigaction previous_release, previous_acquire;
     int tty, tty_number, events[2];
     bool owns_vt, handlers;
+    int pointer_x, pointer_y, painted_x, painted_y;
+    bool pointer, pointer_painted;
 #endif
 };
 
@@ -136,8 +148,43 @@ static int ceil_px(FT_Pos value)
     return (int)((value + 63) / 64);
 }
 
+static bool metrics(ShdiRaster *raster)
+{
+    FT_Face primary = raster->faces[0];
+    const FT_Size_Metrics *metrics = &primary->size->metrics;
+    raster->cell_width = ceil_px(metrics->max_advance);
+    if (FT_Load_Char(primary, 'M', FT_LOAD_DEFAULT) == 0)
+        raster->cell_width = ceil_px(primary->glyph->advance.x);
+    int ascent = ceil_px(metrics->ascender);
+    int descent = ceil_px(-metrics->descender);
+    raster->cell_height = ceil_px(metrics->height);
+    if (raster->shaddai)
+        raster->cell_height = raster->font_size + (raster->font_size / 3 > 5 ? raster->font_size / 3 : 5);
+    if (raster->cell_height < ascent + descent)
+        raster->cell_height = ascent + descent;
+    raster->ascent = ascent + (raster->cell_height - ascent - descent) / 2;
+    return raster->cell_width > 0 && raster->cell_height > 0;
+}
+
+static void shaddai_fonts(ShdiRaster *raster)
+{
+    if (add_font(raster, "/run/current-system/sw/share/fonts/truetype/IBMPlexMono-Regular.ttf"))
+        return;
+    FILE *match = popen("fc-match -f '%{file}\\n' 'IBM Plex Mono:style=Regular' 2>/dev/null", "r");
+    if (!match) return;
+    char *path = NULL;
+    size_t capacity = 0;
+    if (getline(&path, &capacity, match) >= 0) {
+        path[strcspn(path, "\r\n")] = '\0';
+        add_font(raster, path);
+    }
+    free(path);
+    pclose(match);
+}
+
 static ShdiRaster *raster_new(const char *font, int pixels)
 {
+    bool automatic = !pixels;
     if (!pixels)
         pixels = 16;
     if (pixels < 6 || pixels > 128) {
@@ -152,6 +199,8 @@ static ShdiRaster *raster_new(const char *font, int pixels)
     raster->events[0] = raster->events[1] = -1;
 #endif
     raster->font_size = pixels;
+    raster->shaddai = shaddai_style;
+    raster->auto_font = automatic;
     if (FT_Init_FreeType(&raster->library)) {
         free(raster);
         errno = EIO;
@@ -162,24 +211,15 @@ static ShdiRaster *raster_new(const char *font, int pixels)
         errno = ENOENT;
         return NULL;
     }
+    if (!raster->face_count && raster->shaddai)
+        shaddai_fonts(raster);
     host_fonts(raster);
     if (!raster->face_count) {
         shdi_raster_close(raster);
         errno = ENOENT;
         return NULL;
     }
-    FT_Face primary = raster->faces[0];
-    const FT_Size_Metrics *metrics = &primary->size->metrics;
-    raster->cell_width = ceil_px(metrics->max_advance);
-    if (FT_Load_Char(primary, 'M', FT_LOAD_DEFAULT) == 0)
-        raster->cell_width = ceil_px(primary->glyph->advance.x);
-    int ascent = ceil_px(metrics->ascender);
-    int descent = ceil_px(-metrics->descender);
-    raster->cell_height = ceil_px(metrics->height);
-    if (raster->cell_height < ascent + descent)
-        raster->cell_height = ascent + descent;
-    raster->ascent = ascent + (raster->cell_height - ascent - descent) / 2;
-    if (raster->cell_width < 1 || raster->cell_height < 1) {
+    if (!metrics(raster)) {
         shdi_raster_close(raster);
         errno = EINVAL;
         return NULL;
@@ -194,16 +234,28 @@ static bool raster_buffer(ShdiRaster *raster, int width, int height, int cols, i
         errno = EINVAL;
         return false;
     }
+    uint32_t *image = calloc((size_t)width * height, sizeof *image);
+    Cell *last = calloc((size_t)cols * rows, sizeof *last);
+    if (!image || !last) {
+        free(image);
+        free(last);
+        return false;
+    }
+    free(raster->image);
+    free(raster->last);
+    free(raster->backdrop);
+    raster->backdrop = NULL;
     raster->width = width;
     raster->height = height;
     raster->cols = cols;
     raster->rows = rows;
     raster->padding_x = (width - cols * raster->cell_width) / 2;
     raster->padding_y = (height - rows * raster->cell_height) / 2;
-    raster->image = calloc((size_t)width * height, sizeof *raster->image);
-    raster->last = calloc((size_t)cols * rows, sizeof *raster->last);
+    raster->image = image;
+    raster->last = last;
+    raster->navigation_grid = false;
     raster->redraw = true;
-    return raster->image && raster->last;
+    return true;
 }
 
 ShdiRaster *shdi_raster_snapshot(const char *font, int pixels, int cols, int rows)
@@ -213,8 +265,9 @@ ShdiRaster *shdi_raster_snapshot(const char *font, int pixels, int cols, int row
         return NULL;
     }
     ShdiRaster *raster = raster_new(font, pixels);
-    if (raster && !raster_buffer(raster, cols * raster->cell_width,
-                                rows * raster->cell_height, cols, rows)) {
+    int margin = raster && raster->shaddai ? 24 : 0;
+    if (raster && !raster_buffer(raster, cols * raster->cell_width + margin,
+                                rows * raster->cell_height + margin, cols, rows)) {
         int error = errno;
         shdi_raster_close(raster);
         errno = error;
@@ -246,17 +299,21 @@ static bool active_console(int fd, int tty_number)
 
 static bool open_console(ShdiRaster *raster)
 {
-    const char *tty = ttyname(STDIN_FILENO);
-    int number;
-    char extra;
-    if (!tty || sscanf(tty, "/dev/tty%d%c", &number, &extra) != 1 || number < 1) {
+    int number = shdi_console_number(STDIN_FILENO);
+    if (!number) {
         errno = ENOTTY;
         return false;
     }
-    raster->tty = open(tty, O_RDWR | O_NOCTTY | O_CLOEXEC);
+    raster->tty = fcntl(STDIN_FILENO, F_DUPFD_CLOEXEC, 3);
     if (raster->tty < 0)
         return false;
     raster->tty_number = number;
+    return true;
+}
+
+static bool claim_console(ShdiRaster *raster)
+{
+    int number = raster->tty_number;
     if (!active_console(raster->tty, number) || tcgetpgrp(raster->tty) != getpgrp()) {
         errno = EBUSY;
         return false;
@@ -265,7 +322,15 @@ static bool open_console(ShdiRaster *raster)
     if (ioctl(raster->tty, KDGETMODE, &tty_mode) < 0
         || ioctl(raster->tty, VT_GETMODE, &raster->previous_vt) < 0)
         return false;
-    if (tty_mode != KD_TEXT || raster->previous_vt.mode != VT_AUTO || console_signal_fd >= 0) {
+    if (tty_mode != KD_TEXT || raster->previous_vt.mode != VT_AUTO) {
+        errno = EBUSY;
+        return false;
+    }
+    struct vt_mode mode = { .mode = VT_PROCESS, .relsig = SIGUSR1, .acqsig = SIGUSR2 };
+    if (ioctl(raster->tty, VT_SETMODE, &mode) < 0)
+        return false;
+    raster->owns_vt = true;
+    if (!active_console(raster->tty, raster->tty_number)) {
         errno = EBUSY;
         return false;
     }
@@ -274,6 +339,10 @@ static bool open_console(ShdiRaster *raster)
 
 static bool track_console(ShdiRaster *raster)
 {
+    if (console_signal_fd >= 0) {
+        errno = EBUSY;
+        return false;
+    }
     if (pipe(raster->events) < 0)
         return false;
     for (int i = 0; i < 2; i++)
@@ -292,14 +361,6 @@ static bool track_console(ShdiRaster *raster)
     }
     raster->handlers = true;
     console_signal_fd = raster->events[1];
-    struct vt_mode mode = { .mode = VT_PROCESS, .relsig = SIGUSR1, .acqsig = SIGUSR2 };
-    if (ioctl(raster->tty, VT_SETMODE, &mode) < 0)
-        return false;
-    raster->owns_vt = true;
-    if (!active_console(raster->tty, raster->tty_number)) {
-        errno = EBUSY;
-        return false;
-    }
     return true;
 }
 
@@ -324,6 +385,70 @@ static struct scanout *open_card(const char *card, uint32_t *width, uint32_t *he
         errno = error;
     return scanout;
 }
+
+static int within(int value, int low, int high)
+{
+    return value < low ? low : value > high ? high : value;
+}
+
+static bool set_console_grid(ShdiRaster *raster, int width, int height)
+{
+    if (width < 1 || height < 1 || width > PIXEL_LIMIT || height > PIXEL_LIMIT) {
+        errno = EINVAL;
+        return false;
+    }
+    if (raster->shaddai && raster->auto_font) {
+        int pixels = within((height * 22 + 500) / 1000, 13, 72);
+        if (raster->font_size != pixels) {
+            raster->font_size = pixels;
+            for (unsigned i = 0; i < raster->face_count; i++)
+                FT_Set_Pixel_Sizes(raster->faces[i], 0, (unsigned)pixels);
+            for (unsigned i = 0; i < GLYPH_CACHE; i++) {
+                free(raster->glyphs[i].alpha);
+                raster->glyphs[i] = (Glyph){0};
+            }
+        }
+    }
+    if (!metrics(raster)) {
+        errno = EINVAL;
+        return false;
+    }
+    int margin = raster->shaddai ? (height / 45 > 12 ? height / 45 : 12) : 0;
+    int horizontal = width - 2 * margin, vertical = height - 2 * margin;
+    int cols = within(horizontal / raster->cell_width, 0, 512);
+    int rows = within(vertical / raster->cell_height, 0, 256);
+    struct winsize grid;
+    if (raster->shaddai && ioctl(raster->tty, TIOCGWINSZ, &grid) == 0) {
+        /* Legacy Shaddai gives each console mouse cell room on the display. */
+        if (grid.ws_col && cols > grid.ws_col) {
+            cols = grid.ws_col;
+            raster->cell_width = horizontal / cols;
+        }
+        if (grid.ws_row && rows > grid.ws_row) {
+            int previous = raster->cell_height;
+            rows = grid.ws_row;
+            raster->cell_height = vertical / rows;
+            raster->ascent += (raster->cell_height - previous) / 2;
+        }
+    }
+    raster->pointer = raster->pointer_painted = false;
+    return raster_buffer(raster, width, height, cols, rows);
+}
+
+static void drop_scanout(ShdiRaster *raster)
+{
+    if (raster->scanout) {
+        shaddai_kms_close(raster->scanout);
+        raster->scanout = NULL;
+    }
+}
+
+static bool start_scanout(ShdiRaster *raster)
+{
+    uint32_t width, height;
+    raster->scanout = open_card(raster->card, &width, &height);
+    return raster->scanout && set_console_grid(raster, (int)width, (int)height);
+}
 #endif
 
 ShdiRaster *shdi_raster_drm(const char *card, const char *font, int pixels)
@@ -336,14 +461,10 @@ ShdiRaster *shdi_raster_drm(const char *card, const char *font, int pixels)
     ShdiRaster *raster = raster_new(font, pixels);
     if (!raster)
         return NULL;
-    uint32_t width, height;
     if (card && *card)
         raster->card = strdup(card);
     if ((card && *card && !raster->card)
-        || !open_console(raster) || !(raster->scanout = open_card(card, &width, &height))
-        || !raster_buffer(raster, (int)width, (int)height, (int)width / raster->cell_width,
-                          (int)height / raster->cell_height)
-        || !track_console(raster)) {
+        || !open_console(raster) || !track_console(raster) || !claim_console(raster) || !start_scanout(raster)) {
         int error = errno;
         shdi_raster_close(raster);
         errno = error;
@@ -385,25 +506,14 @@ bool shdi_raster_service(ShdiRaster *raster)
         while ((count = read(raster->events[0], requests, sizeof requests)) > 0) {
             for (ssize_t i = 0; i < count; i++) {
                 if (requests[i] == 'r') {
-                    if (raster->scanout) {
-                        shaddai_kms_close(raster->scanout);
-                        raster->scanout = NULL;
-                    }
+                    drop_scanout(raster);
                     if (ioctl(raster->tty, VT_RELDISP, 1) < 0)
                         return false;
                 } else {
                     if (ioctl(raster->tty, VT_RELDISP, VT_ACKACQ) < 0)
                         return false;
-                    if (!raster->scanout) {
-                        uint32_t width, height;
-                        raster->scanout = open_card(raster->card, &width, &height);
-                        if (!raster->scanout)
-                            return false;
-                        if (width != (uint32_t)raster->width || height != (uint32_t)raster->height) {
-                            errno = EINVAL;
-                            return false;
-                        }
-                    }
+                    if (!raster->scanout && !start_scanout(raster))
+                        return false;
                     raster->redraw = true;
                 }
             }
@@ -417,15 +527,40 @@ bool shdi_raster_service(ShdiRaster *raster)
     return true;
 }
 
+bool shdi_raster_suspend(ShdiRaster *raster)
+{
+#ifdef USE_KMS
+    if (raster && raster->owns_vt) {
+        drop_scanout(raster);
+        if (ioctl(raster->tty, VT_SETMODE, &raster->previous_vt) < 0)
+            return false;
+        raster->owns_vt = false;
+        char pending[16];
+        while (read(raster->events[0], pending, sizeof pending) > 0) {}
+    }
+#else
+    (void)raster;
+#endif
+    return true;
+}
+
+bool shdi_raster_resume(ShdiRaster *raster)
+{
+#ifdef USE_KMS
+    if (raster && raster->handlers && !raster->owns_vt)
+        return claim_console(raster) && start_scanout(raster);
+#else
+    (void)raster;
+#endif
+    return true;
+}
+
 void shdi_raster_close(ShdiRaster *raster)
 {
     if (!raster)
         return;
 #ifdef USE_KMS
-    if (raster->scanout)
-        shaddai_kms_close(raster->scanout);
-    if (raster->owns_vt)
-        ioctl(raster->tty, VT_SETMODE, &raster->previous_vt);
+    shdi_raster_suspend(raster);
     if (raster->handlers) {
         console_signal_fd = -1;
         sigaction(SIGUSR1, &raster->previous_release, NULL);
@@ -445,6 +580,7 @@ void shdi_raster_close(ShdiRaster *raster)
     FT_Done_FreeType(raster->library);
     free(raster->last);
     free(raster->image);
+    free(raster->backdrop);
     free(raster);
 }
 
@@ -588,6 +724,20 @@ static void paint_braille(ShdiRaster *raster, Rect cell, unsigned dots, uint32_t
     }
 }
 
+static bool paint_rule(ShdiRaster *raster, Rect cell, wchar_t code, uint32_t ink)
+{
+    /* A line still reaches the cell edge when adjacent cells use different fonts. */
+    int x = cell.x, y = cell.y, width = cell.w, height = cell.h;
+    if (code == L'─' || code == L'━')
+        fill(raster, x, y + height / 2, width, code == L'━' && height > 2 ? 2 : 1, ink);
+    else if (code == L'│')
+        fill(raster, x + width / 2, y, 1, height, ink);
+    else if (code == L'▏')
+        fill(raster, x, y, width / 8 > 1 ? width / 8 : 1, height, ink);
+    else return false;
+    return true;
+}
+
 static void paint_cell(ShdiRaster *raster, const Cell *cell, int x, int y)
 {
     if (!cell->width)
@@ -604,7 +754,7 @@ static void paint_cell(ShdiRaster *raster, const Cell *cell, int x, int y)
         wchar_t code = cell->text[i];
         if (code >= 0x2800 && code <= 0x28ff)
             paint_braille(raster, area, (unsigned)code - 0x2800, ink);
-        else if (code != L' ')
+        else if (code != L' ' && !paint_rule(raster, area, code, ink))
             paint_glyph(raster, cached_glyph(raster, code, cell->ink.attrs), area, ink, i > 0);
     }
     if (cell->ink.attrs & INK_UNDERLINE)
@@ -619,6 +769,134 @@ static bool same_cell(const Cell *a, const Cell *b)
         && a->ink.attrs == b->ink.attrs && !wcscmp(a->text, b->text);
 }
 
+#ifdef USE_KMS
+static Rect pointer_rect(const ShdiRaster *raster, int x, int y)
+{
+    int pixels = within(raster->cell_height, 13, POINTER_PIXELS);
+    return (Rect){x, y, within(raster->width - x, 0, pixels), within(raster->height - y, 0, pixels)};
+}
+
+static struct drm_clip_rect clip(Rect area)
+{
+    return (struct drm_clip_rect){area.x, area.y, area.x + area.w, area.y + area.h};
+}
+
+static bool pointer_pixel(int x, int y)
+{
+    return x >= 0 && y >= 0 &&
+        ((x * 2 <= y * 3 && y < 13) || (x * 3 <= (22 - y) * 2 && y >= 13 && x <= 4) ||
+         (y >= 11 && y <= 24 && x >= (y - 11) / 2 && x <= (y - 11) / 2 + 4));
+}
+
+static bool present_damage(ShdiRaster *raster, struct drm_clip_rect *damage, size_t count)
+{
+    if (!raster->scanout || !active_console(raster->tty, raster->tty_number)) {
+        if (raster->owns_vt && !raster->scanout)
+            raster->redraw = true;
+        return true;
+    }
+    int x = raster->pointer_x / 100, y = raster->pointer_y / 100;
+    bool moved = raster->pointer != raster->pointer_painted ||
+        (raster->pointer && (x != raster->painted_x || y != raster->painted_y));
+    if (moved && raster->pointer_painted)
+        damage[count++] = clip(pointer_rect(raster, raster->painted_x, raster->painted_y));
+    Rect area = pointer_rect(raster, x, y);
+    if (moved && raster->pointer)
+        damage[count++] = clip(area);
+    if (!count)
+        return true;
+
+    /* Composite the pointer for scanout and keep the backing image unchanged. */
+    uint32_t under[POINTER_PIXELS * POINTER_PIXELS];
+    if (raster->pointer) {
+        int scale = within(raster->cell_height, 13, POINTER_PIXELS);
+        uint32_t color = raster->shaddai ? 0x7ce8e0 : 0xefefef;
+        for (int py = 0; py < area.h; py++) {
+            uint32_t *pixels = raster->image + (size_t)(area.y + py) * raster->width + area.x;
+            memcpy(under + py * POINTER_PIXELS, pixels, (size_t)area.w * sizeof *under);
+            for (int px = 0; px < area.w; px++) {
+                int sx = px * 26 / scale - 1, sy = py * 26 / scale - 1;
+                if (pointer_pixel(sx, sy))
+                    pixels[px] = color;
+                else if (pointer_pixel(sx - 1, sy) || pointer_pixel(sx + 1, sy) ||
+                         pointer_pixel(sx, sy - 1) || pointer_pixel(sx, sy + 1))
+                    pixels[px] = 0x0a1624;
+            }
+        }
+    }
+
+    bool okay = shaddai_kms_present(raster->scanout, (const uint8_t *)raster->image, damage, count) == 0;
+    if (raster->pointer)
+        for (int py = 0; py < area.h; py++) {
+            uint32_t *pixels = raster->image + (size_t)(area.y + py) * raster->width + area.x;
+            memcpy(pixels, under + py * POINTER_PIXELS, (size_t)area.w * sizeof *under);
+        }
+    if (okay) {
+        raster->pointer_painted = raster->pointer;
+        raster->painted_x = x;
+        raster->painted_y = y;
+    }
+    return okay;
+}
+#endif
+
+void shdi_raster_pointer(ShdiRaster *raster, int grid_cols, int grid_rows, int x, int y,
+                         int dx, int dy, int sensitivity, int *col, int *row)
+{
+#ifdef USE_KMS
+    if (raster && raster->owns_vt) {
+        int width = raster->cell_width * raster->cols, height = raster->cell_height * raster->rows;
+        int ox = raster->padding_x * 100, oy = raster->padding_y * 100;
+        if (!raster->pointer) {
+            int cols = grid_cols > 0 ? grid_cols : raster->cols;
+            int rows = grid_rows > 0 ? grid_rows : raster->rows;
+            raster->pointer_x = ox + (int)((int64_t)(2 * within(x, 1, cols) - 1) * width * 50 / cols);
+            raster->pointer_y = oy + (int)((int64_t)(2 * within(y, 1, rows) - 1) * height * 50 / rows);
+        } else {
+            sensitivity = within(sensitivity, 50, 400);
+            int step_x = raster->cell_width / 3, step_y = raster->cell_height / 3;
+            raster->pointer_x += dx * (step_x > 0 ? step_x : 1) * sensitivity;
+            raster->pointer_y += dy * (step_y > 0 ? step_y : 1) * sensitivity;
+        }
+        raster->pointer_x = within(raster->pointer_x, ox, ox + width * 100 - 1);
+        raster->pointer_y = within(raster->pointer_y, oy, oy + height * 100 - 1);
+        raster->pointer = true;
+        *col = (raster->pointer_x - ox) / (raster->cell_width * 100);
+        *row = (raster->pointer_y - oy) / (raster->cell_height * 100);
+        return;
+    }
+#endif
+    (void)raster;
+    (void)grid_cols;
+    (void)grid_rows;
+    (void)dx;
+    (void)dy;
+    (void)sensitivity;
+    *col = x - 1;
+    *row = y - 1;
+}
+
+bool shdi_raster_pointer_present(ShdiRaster *raster)
+{
+#ifdef USE_KMS
+    if (raster && (raster->pointer || raster->pointer_painted) && !raster->redraw) {
+        struct drm_clip_rect damage[2];
+        return present_damage(raster, damage, 0);
+    }
+#else
+    (void)raster;
+#endif
+    return true;
+}
+
+bool shdi_raster_pointer_clear(ShdiRaster *raster)
+{
+#ifdef USE_KMS
+    if (raster) raster->pointer = false;
+#endif
+    return shdi_raster_pointer_present(raster);
+}
+
 bool shdi_raster_present(ShdiRaster *raster, const Screen *screen)
 {
     if (!screen->cells || screen->cols != raster->cols || screen->rows != raster->rows) {
@@ -626,18 +904,33 @@ bool shdi_raster_present(ShdiRaster *raster, const Screen *screen)
         return false;
     }
 #ifdef USE_KMS
-    if (!shdi_raster_service(raster))
-        return false;
     if (raster->owns_vt && (!raster->scanout || !active_console(raster->tty, raster->tty_number))) {
         raster->redraw = true;
         return true;
     }
-    struct drm_clip_rect damage[256];
+    struct drm_clip_rect damage[256 + 2];
     size_t damaged = 0;
 #endif
-    bool full = raster->redraw;
-    if (full)
-        fill(raster, 0, 0, raster->width, raster->height, screen->cells[0].ink.bg);
+    bool full = raster->redraw || raster->navigation_grid != screen->navigation_grid;
+    if (raster->navigation_grid != screen->navigation_grid) {
+        raster->navigation_grid = screen->navigation_grid;
+        if (screen->navigation_grid) {
+            raster->backdrop = malloc((size_t)raster->width * raster->height * sizeof *raster->backdrop);
+            if (raster->backdrop)
+                shaddai_backdrop(raster->backdrop, raster->width, raster->height, raster->padding_x,
+                                raster->padding_y, raster->cell_width, raster->cell_height,
+                                raster->cols, raster->rows);
+        } else {
+            free(raster->backdrop);
+            raster->backdrop = NULL;
+        }
+    }
+    if (full) {
+        if (raster->backdrop)
+            memcpy(raster->image, raster->backdrop, (size_t)raster->width * raster->height * sizeof *raster->image);
+        else
+            fill(raster, 0, 0, raster->width, raster->height, screen->cells[0].ink.bg);
+    }
     for (int y = 0; y < screen->rows; y++) {
         const Cell *cells = screen->cells + y * screen->cols;
         const Cell *prior = raster->last + y * screen->cols;
@@ -661,9 +954,17 @@ bool shdi_raster_present(ShdiRaster *raster, const Screen *screen)
         if (last + 1 < screen->cols && (cells[last].width == 2 || prior[last].width == 2))
             last++;
         int top = raster->padding_y + y * raster->cell_height;
-        for (int x = first; x <= last; x++)
-            fill(raster, raster->padding_x + x * raster->cell_width, top,
-                 raster->cell_width, raster->cell_height, cells[x].ink.bg);
+        for (int x = first; x <= last; x++) {
+            int left = raster->padding_x + x * raster->cell_width;
+            if ((cells[x].ink.attrs & INK_BACKDROP) && raster->backdrop) {
+                for (int py = top; py < top + raster->cell_height; py++) {
+                    size_t offset = (size_t)py * raster->width + left;
+                    memcpy(raster->image + offset, raster->backdrop + offset,
+                           (size_t)raster->cell_width * sizeof *raster->image);
+                }
+            } else
+                fill(raster, left, top, raster->cell_width, raster->cell_height, cells[x].ink.bg);
+        }
         for (int x = first; x <= last; x++)
             paint_cell(raster, &cells[x], x, y);
         if (screen->cursor && screen->cursor_y == y && screen->cursor_x >= first && screen->cursor_x <= last) {
@@ -679,12 +980,12 @@ bool shdi_raster_present(ShdiRaster *raster, const Screen *screen)
 #endif
     }
 #ifdef USE_KMS
-    if (raster->scanout && damaged) {
+    if (raster->scanout) {
         if (full) {
             damage[0] = (struct drm_clip_rect){0, 0, (uint16_t)raster->width, (uint16_t)raster->height};
             damaged = 1;
         }
-        if (shaddai_kms_present(raster->scanout, (const uint8_t *)raster->image, damage, damaged) < 0) {
+        if (!present_damage(raster, damage, damaged)) {
             raster->redraw = true;
             return false;
         }
@@ -719,6 +1020,11 @@ bool shdi_raster_write_ppm(const ShdiRaster *raster, FILE *stream)
 
 #else
 
+void shdi_raster_set_shaddai(bool enabled)
+{
+    (void)enabled;
+}
+
 ShdiRaster *shdi_raster_snapshot(const char *font, int pixels, int cols, int rows)
 {
     (void)font;
@@ -748,6 +1054,43 @@ int shdi_raster_event_fd(const ShdiRaster *raster)
 }
 
 bool shdi_raster_service(ShdiRaster *raster)
+{
+    (void)raster;
+    return true;
+}
+
+bool shdi_raster_suspend(ShdiRaster *raster)
+{
+    (void)raster;
+    return true;
+}
+
+bool shdi_raster_resume(ShdiRaster *raster)
+{
+    (void)raster;
+    return true;
+}
+
+void shdi_raster_pointer(ShdiRaster *raster, int grid_cols, int grid_rows, int x, int y,
+                         int dx, int dy, int sensitivity, int *col, int *row)
+{
+    (void)raster;
+    (void)grid_cols;
+    (void)grid_rows;
+    (void)dx;
+    (void)dy;
+    (void)sensitivity;
+    *col = x - 1;
+    *row = y - 1;
+}
+
+bool shdi_raster_pointer_present(ShdiRaster *raster)
+{
+    (void)raster;
+    return true;
+}
+
+bool shdi_raster_pointer_clear(ShdiRaster *raster)
 {
     (void)raster;
     return true;
