@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, clipboard, safeStorage } = require('electron');
 const { mkdirSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -7,6 +7,7 @@ const ui = require('../../lib/text.cjs').text(require('../../../etc/default/text
 const { userDirectory } = require('./config.cjs');
 const createSession = require('./session.cjs');
 const { createMerchBrowser } = require('./merch-browser.cjs');
+const { createHouseCredentials } = require('./house-credentials.cjs');
 const { createScreenRecorder } = require('./screen-recorder.cjs');
 const { binnamonWindowShape } = require('../../lib/binnamon-shape.mjs');
 
@@ -36,6 +37,7 @@ const session = createSession({
   },
   send(channel, message) { if (window && !window.isDestroyed()) window.webContents.send(channel, message); },
   shell, clipboard, merch: merch.call,
+  houseCredentials: createHouseCredentials(profile, safeStorage),
   record: () => recorder.toggle(),
   async choose(kind, directory, title) {
     const result = await dialog.showOpenDialog(window, { title, defaultPath: directory, properties: [kind === 'directory' ? 'openDirectory' : 'openFile'] });

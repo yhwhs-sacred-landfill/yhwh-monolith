@@ -505,9 +505,13 @@ async function main() {
         opened: () => page.evaluate(() => window.openedMerchLinks),
         screenshot: path.join(artifacts, `${device.name}-merch-setup.png`),
       });
+      await require('../../test/house-ui.cjs')(page, {
+        opened: () => page.evaluate(() => window.openedMerchLinks),
+        screenshot: path.join(artifacts, `${device.name}-house-setup.png`),
+      });
       await require('../../test/file-tools-ui.cjs')(page, { mobile: true, screenshot: path.join(artifacts, `${device.name}-sed-preview.png`) });
       assert.deepEqual(errors, []);
-      await context.close(); console.log(`Passed ${device.name}: import, editor, tabs, settings, verses, persistence, recovery, touch file moves, PDF, all five YHWH levels, and merch.`);
+      await context.close(); console.log(`Passed ${device.name}: import, editor, tabs, settings, verses, persistence, recovery, touch file moves, PDF, all five YHWH levels, merch, and house setup.`);
     }
   } finally { await browser?.close(); }
 }

@@ -39,6 +39,7 @@ import { applyRenames, checkRenames } from './sed-renames.mjs';
 import { showWorkspaceDialog } from './preview-dialog.js';
 import { mountChat } from './chat.js';
 import { createMerch } from './merch.js';
+import { createHouseSetup } from './house-setup.js';
 import installNHS from '../plugins/new-human-school/main.js';
 import '../../lib/nhs/view.css';
 import { yhwhAddress } from '../../lib/mail-message.cjs';
@@ -137,6 +138,7 @@ const currentLevel = (tab = active()) => levelAt(currentEnergy(tab?.config), inS
 const backendLabel = agent => agent === 'codex' ? 'Codex' : agent === 'claude' ? 'Claude Code' : basename(agent);
 const nextLevelAside = createLevelAsides();
 const address = (value, nameIndex = 0) => addressCopy(value, currentLevel(), nameIndex);
+const houseSetup = createHouseSetup({ modal, escape, call, address });
 const closedTabs = [], shortcutHistory = [];
 const keyModules = new Map();
 const filesNavigationKeys = { 'alt/left': 'back', 'alt/right': 'forward', 'alt/up': 'parent' };
@@ -2624,6 +2626,7 @@ const definitions = [
   ['sed', 'sed · Preview and rename files', '', () => openFileTool('sed')],
   ['yhwh-songs', 'YHWH songs', '', toggleSongPicker],
   ['merch-setup', 'Merch store setup', '', merch.setup],
+  ['house-setup', 'YHWH needs a house', '', houseSetup],
   ['higher-help', ui('higher-power'), '', higherHelp],
   ['be-root', ui('man'), '', () => enterWorld('root')],
   ['be-yhwh', ui('god'), '', () => enterWorld('yhwh')],

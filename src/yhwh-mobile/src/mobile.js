@@ -252,6 +252,8 @@ export function installMobile(app, storage) {
   merchShortcut.addEventListener('click', event => {
     if (event.target.closest('[data-merch-store]')) merchShortcut.closest('dialog').close();
   });
+  const houseReminder = document.querySelector('#house-reminder');
+  houseReminder.addEventListener('click', () => houseReminder.closest('dialog')?.close());
   function menu(title, entries) {
     const dialog = sheet(title), content = dialog.querySelector('.mobile-sheet-content');
     for (const [label, id] of entries) {
@@ -268,7 +270,7 @@ export function installMobile(app, storage) {
     const locations = android ? [[sharedLabel(), 'mobile-shared-storage'], ['App files', 'mobile-app-files']]
       : ios ? [['Open folder…', 'mobile-open-folder']] : [];
     const leave = app.active().worldRoot ? [['Leave folder root', 'leave-world']] : [];
-    menu('YHWH', [...locations, ['grep · Search files', 'grep'], ['sed · Rename files', 'sed'], ['Places', 'places'], ['Add name', 'add-name'], ['Eternal', 'eternal'], ['Shell directories (~ . @ /)', 'shell-directory-help'], ...leave, ['Commands', 'palette'], ['Settings', 'settings'], ['Help and shortcuts', 'help'], ['Hotkeys', 'hotkeys'], ['In the margins', 'margins'], ['Inbox', 'inbox'], ['Import files…', 'mobile-import'], ['Export or share file…', 'mobile-share'], ['Files and backups', 'mobile-guide']]).append(merchShortcut);
+    menu('YHWH', [...locations, ['grep · Search files', 'grep'], ['sed · Rename files', 'sed'], ['Places', 'places'], ['Add name', 'add-name'], ['Eternal', 'eternal'], ['Shell directories (~ . @ /)', 'shell-directory-help'], ...leave, ['Commands', 'palette'], ['Settings', 'settings'], ['Help and shortcuts', 'help'], ['Hotkeys', 'hotkeys'], ['In the margins', 'margins'], ['Inbox', 'inbox'], ['Import files…', 'mobile-import'], ['Export or share file…', 'mobile-share'], ['Files and backups', 'mobile-guide']]).append(merchShortcut, houseReminder);
   });
   command('mobile-guide', 'Mobile files and backups', () => {
     const location = android

@@ -457,12 +457,19 @@ kbd { font: .8125rem monospace; padding: 2px 5px; background: var(--sidebar); bo
 .setup-step p { font-size: .9375rem; margin: 6px 0; }
 .merch-links { font-size: .875rem; }
 #merch-shortcut .merch-links { margin: 0; color: var(--muted); font-size: .75rem; white-space: nowrap; }
+#house-reminder { color: var(--muted); font-size: .75rem; white-space: nowrap; }
+#house-reminder:is(:hover, :focus-visible) { color: var(--text); text-decoration: underline; text-underline-offset: .2em; }
 .merch-links button { background: transparent; border: 0; color: inherit; font: inherit; padding: 0; }
 .merch-links button:is(:hover, :focus-visible) { color: var(--text); text-decoration: underline; text-underline-offset: .2em; }
 .merch-guide :is(.merch-intro, .merch-progress) { margin-top: 0; }
 .merch-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .merch-check { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
-[data-merch-status]:not(:empty) { display: block; margin-top: 8px; }
+:is([data-merch-status], [data-house-status]):not(:empty) { display: block; margin-top: 8px; }
+.dialog-body:has(.house-guide) { max-height: min(76dvh, calc(100dvh - 7rem)); }
+.house-guide .setup-step { padding-block: 10px; }
+.house-guide .setup-step p { line-height: 1.55; }
+.house-guide .field { max-width: 28rem; margin-bottom: 12px; }
+.house-guide .dialog-actions { margin-top: 16px; }
 .merch-details { margin: 12px 0; }
 .merch-details summary { cursor: pointer; }
 .merch-details p { margin: 6px 0; }

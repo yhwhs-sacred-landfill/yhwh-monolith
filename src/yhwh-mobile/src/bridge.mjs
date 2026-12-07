@@ -11,6 +11,7 @@ import { planName } from '../../lib/names.mjs';
 import { parseBooks } from '../../lib/world-books.cjs';
 import { bundledSongURL, createLocalModeSongs } from './mode-songs.mjs';
 import { merchTarget } from '../../lib/merch-sites.cjs';
+import { unavailableCredentials } from '../../lib/house-setup.cjs';
 import { avatarRole, avatarRoles, decodeAvatar } from '../../lib/avatar-format.mjs';
 
 export const HOME = '/';
@@ -460,6 +461,7 @@ export function createMobileBridge({
       if (action === 'open') return merchBrowser(merchTarget(id, request).url);
       throw new Error('Provider form filling and mail verification require the desktop service browser.');
     },
+    'house:credentials': unavailableCredentials,
     'world:quotes': () => fanMail,
     'world:books': name => {
       if (!Object.hasOwn(bookLists, name)) throw new Error('Unknown library.');

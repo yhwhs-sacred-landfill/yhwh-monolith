@@ -261,6 +261,12 @@ Merch store setup** reopens either guide where you left off. After you save a
 public URL, its word in **YHWH merch!** opens the shop. A shop can turn up once
 in the local Inbox during work.
 
+The status bar’s **YHWH needs a house** button opens a checklist for GoDaddy and
+Cloudflare authorization and a hosting plan for `thedynamiclinker.com` and
+`wethenameless.com` after Obsidian Publish. Electron verifies read-only access
+to both domains before saving a token with the OS keyring. If the keyring is
+unavailable, use the provider dashboard and mark your progress in the guide.
+
 From the repo root, `make world-develop` registers a desktop launcher for the
 live checkout. `make world-install` registers one for the dedicated package.
 Both launchers are named **YHWH**. Both use 曰: light on dark for development,

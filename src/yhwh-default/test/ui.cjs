@@ -1120,6 +1120,10 @@ process.stdin.on('data', chunk => {
       screenshot: path.join(artifacts, '18-merch-setup.png'),
     });
     console.log('✓ embedded merch guides, signup and address autofill, email verification, progress, storefront previews and local Inbox letter');
+    const houseUI = require('../../test/house-ui.cjs');
+    await houseUI.prepareDesktop(app);
+    await houseUI(page, { verifyCredential: true, screenshot: path.join(artifacts, '19-house-setup.png') });
+    console.log('✓ house setup reminder, domain review and local hosting plan');
     await require('../../test/file-tools-ui.cjs')(page, { screenshot: path.join(artifacts, '19-sed-preview.png') });
     console.log('✓ internal grep result navigation and F2 bulk rename');
     await quit();

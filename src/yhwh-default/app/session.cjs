@@ -32,6 +32,7 @@ const { createGrepJobs } = require('../../lib/grep-search.mjs');
 const grep = require('./grep.cjs');
 const { songs } = require('../../lib/levels.cjs');
 const { desktopRecording } = require('../../lib/desktop-recording.cjs');
+const { unavailableCredentials } = require('../../lib/house-setup.cjs');
 const connectBinnamon = require('./binnamon.cjs');
 const nativeTerminals = require('./native-terminals.cjs');
 
@@ -723,6 +724,7 @@ module.exports = function createSession(platform, { profile, interfaceName, medi
       if (action === 'mode') return 'unavailable';
       throw new Error('This interface needs an in-app service browser for merch. Use YHWH desktop or mobile.');
     }));
+    handle('house:credentials', platform.houseCredentials || unavailableCredentials);
     handle('external', async url => {
       const parsed = new URL(url);
       if (!['https:', 'http:', 'mailto:'].includes(parsed.protocol)) throw new Error(ui("only-web-and-email-links-can-open-externally-"));

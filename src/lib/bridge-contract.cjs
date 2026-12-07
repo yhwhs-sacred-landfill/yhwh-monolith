@@ -8,7 +8,7 @@ const callChannels = [
   'file:move', 'file:copy', 'file:trash', 'file:external', 'file:reveal', 'clipboard:path', 'clipboard:text', 'choose',
   'editor:language-rule', 'editor:language-feedback',
   'choose:save', 'settings:save', 'config:open', 'config:reload', 'avatar:get', 'avatar:set', 'avatar:reset', 'words:save', 'plugins', 'circus',
-  'external', 'mail', 'merch', 'words:read', 'offering:piece', 'window:close', 'verse:catalog', 'verse:chapter', 'verse:get',
+  'external', 'mail', 'merch', 'house:credentials', 'words:read', 'offering:piece', 'window:close', 'verse:catalog', 'verse:chapter', 'verse:get',
   'verse:random', 'verse:commentary', 'keys:run', 'keys:shell', 'keys:save',
   'terminal:open', 'terminal:external', 'terminal:close', 'terminal:run', 'terminal:layout', 'eternal:open', 'shell:prefix', 'shell:settings', 'shell:covenant',
   'name:create', 'prefix:list', 'prefix:set', 'exodus:first-root', 'song:control', 'song:video', 'screen-recording:toggle',
