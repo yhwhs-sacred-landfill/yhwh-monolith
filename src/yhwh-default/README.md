@@ -6,7 +6,7 @@ Build, install and launch commands are defined in [the application guide](../../
 
 ## Profile pictures
 
-Click the picture in the title bar or open **Settings → Profiles** to choose or restore the User and Root pictures. The Root picture appears when YHWH runs with operating-system administrator privileges. Binnamon opens the same settings through **System Settings → Profile Pictures**. Both interfaces share picture changes when they use the same YHWH configuration directory. A different Unix login uses its own configuration.
+Click the picture in the title bar or open **Settings → Profiles** to choose or restore the User and Root pictures. The Root picture appears when YHWH runs with operating-system administrator privileges. Benammon opens the same settings through **System Settings → Profile Pictures**. Both interfaces share picture changes when they use the same YHWH configuration directory. A different Unix login uses its own configuration.
 
 On a Unix host, use `yhwh-default avatar get user`, `yhwh-default avatar set root /path/to/picture.jpg`, or `yhwh-default avatar reset root`. Choosing a JPEG, PNG, GIF, or WebP copies it into the configuration directory. The graphical picker resizes images over 1 MiB.
 
