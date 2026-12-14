@@ -239,3 +239,7 @@ nsh universe:
 	+@$(MAKE) -C "$(ROOT)/../zan" $@
 bootstrap-check bootstrap-chroot bootstrap-chroot-lord bootstrap-qemu bootstrap-qemu-lord bootstrap-lord bootstrap-generate bootstrap-independent:
 	+@$(MAKE) -C "$(ROOT)/../zan/src/bootstrap" $(@:bootstrap-%=%)
+
+
+.PHONY: db
+db: ; @cat -- README.md
